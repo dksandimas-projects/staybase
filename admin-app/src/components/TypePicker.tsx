@@ -58,25 +58,35 @@ export function TypePicker({
     [roomTypes, counts]
   );
 
-  const available = withMeta.filter((t) => !value.includes(t.value));
-  const picked = value
-    .map((v) => withMeta.find((t) => t.value === v))
-    .filter((t): t is PickerRoomType & { activeCount: number } => Boolean(t));
+  const picked = useMemo(() => {
+    const seen = new Set<string>();
+    const result: Array<PickerRoomType & { activeCount: number }> = [];
+    for (const v of value) {
+      if (seen.has(v)) continue;
+      const match = withMeta.find((t) => t.value === v);
+      if (!match) continue;
+      seen.add(v);
+      result.push(match);
+    }
+    return result;
+  }, [value, withMeta]);
+  const pickedValues = useMemo(() => picked.map((t) => t.value), [picked]);
+  const available = withMeta.filter((t) => !pickedValues.includes(t.value));
 
   function add(typeValue: string) {
     const meta = withMeta.find((t) => t.value === typeValue);
     if (!meta || meta.activeCount <= 0) return;
-    if (value.length >= maxItems) return;
-    if (value.includes(typeValue)) return;
-    onChange([...value, typeValue]);
+    if (pickedValues.length >= maxItems) return;
+    if (pickedValues.includes(typeValue)) return;
+    onChange([...pickedValues, typeValue]);
   }
 
   function remove(typeValue: string) {
-    onChange(value.filter((v) => v !== typeValue));
+    onChange(pickedValues.filter((v) => v !== typeValue));
   }
 
   function move(index: number, direction: -1 | 1) {
-    const next = [...value];
+    const next = [...pickedValues];
     const target = index + direction;
     if (target < 0 || target >= next.length) return;
     [next[index], next[target]] = [next[target], next[index]];
@@ -130,7 +140,7 @@ export function TypePicker({
                     <button
                       type="button"
                       onClick={() => add(t.value)}
-                      disabled={disabled || value.length >= maxItems}
+                      disabled={disabled || picked.length >= maxItems}
                       className="inline-flex min-h-[28px] items-center gap-1 rounded border border-primary px-2 py-0.5 text-[10px] font-semibold text-primary transition hover:bg-primary-light disabled:opacity-40 disabled:cursor-not-allowed"
                     >
                       <ArrowRight size={11} />
@@ -149,14 +159,14 @@ export function TypePicker({
             <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Featured on homepage</p>
             <span
               className={`rounded-full px-2 py-0.5 text-[9px] font-bold ${
-                value.length === 0
+                picked.length === 0
                   ? "bg-gray-100 text-gray-500"
-                  : value.length >= maxItems
+                  : picked.length >= maxItems
                     ? "bg-primary-light text-primary-dark"
                     : "bg-amber-50 text-amber-700"
               }`}
             >
-              {value.length} / {maxItems}
+              {picked.length} / {maxItems}
             </span>
           </div>
           {picked.length === 0 ? (

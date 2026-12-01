@@ -7564,6 +7564,9 @@ adminPreviousCallRoomIdRef.current = nextCall?.roomId ?? null;
           ? (homepageRaw.services as typeof seed.homepage.services)
           : seed.homepage.services,
         featuredTypeValues: (() => {
+          const validTypeValues = roomTypes.length > 0 ? new Set(roomTypes.map((t) => t.value)) : null;
+          const filterValid = (vals: string[]) =>
+            validTypeValues ? vals.filter((v, i) => validTypeValues.has(v) && vals.indexOf(v) === i) : vals;
           // Prefer the new `featuredTypeValues` field. If absent
           // and the doc still carries the legacy
           // `featuredRoomIds` (pre-migration), map each id to its
@@ -7572,7 +7575,9 @@ adminPreviousCallRoomIdRef.current = nextCall?.roomId ?? null;
           // one-time migration — the next admin save writes the
           // new field and the old one is dropped.
           if (Array.isArray(homepageRaw.featuredTypeValues)) {
-            return homepageRaw.featuredTypeValues as string[];
+            return filterValid(
+              (homepageRaw.featuredTypeValues as unknown[]).filter((v): v is string => typeof v === "string")
+            );
           }
           if (Array.isArray(homepageRaw.featuredRoomIds) && roomTypes.length > 0) {
             const typeByValue = new Map(roomTypes.map((t) => [t.value, t.value]));
@@ -7588,7 +7593,7 @@ adminPreviousCallRoomIdRef.current = nextCall?.roomId ?? null;
             }
             if (derived.length > 0) return derived;
           }
-          return seed.homepage.featuredTypeValues;
+          return filterValid(seed.homepage.featuredTypeValues);
         })(),
         sectionHeaders: {
           ...seed.homepage.sectionHeaders,

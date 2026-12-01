@@ -4315,7 +4315,10 @@ export function SettingsPage() {
         ...(websiteContent.homepage || {}),
         amenities: homepageAmenities,
         services: homepageServices,
-        featuredTypeValues: homepageFeaturedTypeValues,
+        featuredTypeValues: homepageFeaturedTypeValues.filter(
+          (v, i, arr) =>
+            arr.indexOf(v) === i && (roomTypes.length === 0 || roomTypes.some((t) => t.value === v))
+        ),
         sparkRewards: {
           ...((websiteContent.homepage?.sparkRewards as Record<string, unknown>) || {}),
           isEnabled: sparkRewardsEnabled,

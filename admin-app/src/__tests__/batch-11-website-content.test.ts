@@ -375,8 +375,10 @@ describe("Website Content editors — list-shaped homepage content", () => {
     expect(typePickerSrc).toMatch(/activeCount/);
     expect(typePickerSrc).toMatch(/activeRoomCounts/);
     // The Add button is disabled when the type has no active
-    // rooms OR the cap has been reached.
-    expect(typePickerSrc).toMatch(/disabled=\{disabled \|\| value\.length >= maxItems\}/);
+    // rooms OR the cap has been reached (counting only valid
+    // picked types, not stale/unmatched slugs).
+    expect(typePickerSrc).toMatch(/disabled=\{disabled \|\| picked\.length >= maxItems\}/);
+    expect(typePickerSrc).toMatch(/\{picked\.length\} \/ \{maxItems\}/);
   });
 
   it("shared/constants exports KNOWN_CONTENT_ICONS + MAX_FEATURED_TYPES", () => {
