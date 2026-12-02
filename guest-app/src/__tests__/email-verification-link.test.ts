@@ -135,4 +135,23 @@ describe("the guest email-verification link (§3.20 + §3.21)", () => {
     expect(handler).toContain("/verify-email");
     expect(handler).toContain('searchParams.get("oobCode")');
   });
+
+  it("re-fetches My Stays when emailVerified flips and recovers from a stale 403 EMAIL_NOT_VERIFIED token", () => {
+    const staysPage = read("pages/StaysPage.tsx");
+    expect(staysPage).toContain("refreshAuthUser");
+    expect(staysPage).toContain('result?.code === "EMAIL_NOT_VERIFIED"');
+    expect(staysPage).toContain("getIdToken(true)");
+    expect(staysPage).toMatch(/\[user,\s*isEmailVerified\]/);
+    expect(staysPage).toContain("needsEmailVerification");
+
+    const rewardsPage = read("pages/RewardsPage.tsx");
+    expect(rewardsPage).toContain("refreshAuthUser");
+    expect(rewardsPage).toContain('result?.code === "EMAIL_NOT_VERIFIED"');
+    expect(rewardsPage).toContain("getIdToken(true)");
+  });
+
+  it("does not hide EmailVerifyBanner for unverified accounts based on providerData", () => {
+    const banner = read("components/EmailVerifyBanner.tsx");
+    expect(banner).not.toContain("isEmailProvider");
+  });
 });

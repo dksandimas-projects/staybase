@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { Calendar, Sparkles, ArrowRight, HelpCircle, Loader2, AlertCircle, CheckCircle2, Clock } from "lucide-react";
 import config from "@config";
+import { auth } from "../firebase/config";
 import { AccountLayout } from "../components/AccountLayout";
 import { StatusBadge } from "../components/StatusBadge";
 import { EmailVerifyBanner } from "../components/EmailVerifyBanner";
@@ -61,24 +62,75 @@ function toDateStr(value: any): string {
 }
 
 export function StaysPage() {
-  const { user } = useGuestAuth();
+  const { user, refreshAuthUser } = useGuestAuth();
   const [stays, setStays] = useState<StayRecord[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
+  const [needsEmailVerification, setNeedsEmailVerification] = useState(false);
+
+  const isEmailVerified = user?.emailVerified === true;
 
   useEffect(() => {
-    if (!user) { setIsLoading(false); return; }
+    if (!user) {
+      setIsLoading(false);
+      setNeedsEmailVerification(false);
+      return;
+    }
 
     let cancelled = false;
+    setIsLoading(true);
+    setLoadError("");
+    setNeedsEmailVerification(false);
+
     async function fetchStays() {
       try {
-        setLoadError("");
-        const idToken = await user!.getIdToken();
-        const response = await fetch("/api/members/stays", {
+        // If the client still sees `emailVerified === false`, check Firebase
+        // once before calling `/api/members/stays` in case the guest verified
+        // in another tab or device. If still unverified, skip the doomed 403
+        // and let `EmailVerifyBanner` guide them.
+        if (!user!.emailVerified) {
+          await refreshAuthUser();
+          if (cancelled) return;
+          if (auth.currentUser?.emailVerified !== true) {
+            setStays([]);
+            setNeedsEmailVerification(true);
+            return;
+          }
+        }
+
+        const activeUser = auth.currentUser || user!;
+        let idToken = await activeUser.getIdToken();
+        let response = await fetch("/api/members/stays", {
           method: "GET",
           headers: { Authorization: `Bearer ${idToken}` }
         });
-        const result = await response.json().catch(() => null);
+        let result = await response.json().catch(() => null);
+
+        // Firebase caches ID tokens for up to 1 hour and `user.reload()` does
+        // not mint a new JWT automatically. If the server rejects a stale token
+        // with 403 EMAIL_NOT_VERIFIED, force-refresh the user + token and retry
+        // once before treating the email as unverified.
+        if (response.status === 403 && result?.code === "EMAIL_NOT_VERIFIED") {
+          await refreshAuthUser();
+          if (cancelled) return;
+          if (auth.currentUser?.emailVerified === true) {
+            idToken = await auth.currentUser.getIdToken(true);
+            response = await fetch("/api/members/stays", {
+              method: "GET",
+              headers: { Authorization: `Bearer ${idToken}` }
+            });
+            result = await response.json().catch(() => null);
+          }
+        }
+
+        if (response.status === 403 && result?.code === "EMAIL_NOT_VERIFIED") {
+          if (!cancelled) {
+            setStays([]);
+            setNeedsEmailVerification(true);
+          }
+          return;
+        }
+
         if (!response.ok || !result?.success) {
           throw new Error(result?.error || "We could not load your stays right now.");
         }
@@ -98,7 +150,10 @@ export function StaysPage() {
     }
     fetchStays();
     return () => { cancelled = true; };
-  }, [user]);
+    // `isEmailVerified` is a primitive boolean so clicking "I already verified"
+    // (which mutates `auth.currentUser` in place) re-triggers the fetch.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user, isEmailVerified]);
 
   const upcomingStays = stays.filter((s) => ["pending", "payment-uploaded", "payment-confirmed", "confirmed", "checked-in"].includes(s.status));
   const pastStays = stays.filter((s) => s.status === "checked-out");
@@ -113,7 +168,7 @@ export function StaysPage() {
         /api/members/stays). The banner explains why and
         offers a Resend action.
       */}
-      {user?.emailVerified === false && (
+      {(user?.emailVerified === false || needsEmailVerification) && (
         <div className="mb-6">
           <EmailVerifyBanner reason="past-stays" />
         </div>
@@ -123,7 +178,7 @@ export function StaysPage() {
           <Loader2 size={24} className="animate-spin mr-2" />
           <span className="text-sm">Loading your stays...</span>
         </div>
-      ) : loadError ? (
+      ) : needsEmailVerification ? null : loadError ? (
         <div className="rounded-card bg-white p-5 shadow-sm ring-1 ring-red-100 sm:p-8">
           <div className="flex items-start gap-3 text-red-700">
             <AlertCircle size={18} className="mt-0.5 shrink-0" />

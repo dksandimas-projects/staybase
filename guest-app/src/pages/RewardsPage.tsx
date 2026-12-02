@@ -13,7 +13,7 @@ import { getDateKeyInTimezone } from "@spark-inn/shared";
 // of crashing the render.
 import type { LevelDef } from "@spark-inn/shared";
 import config from "@config";
-import { db } from "../firebase/config";
+import { auth, db } from "../firebase/config";
 import { AccountLayout } from "../components/AccountLayout";
 import { GhostButton } from "../components/GhostButton";
 import { EmailVerifyBanner } from "../components/EmailVerifyBanner";
@@ -103,7 +103,7 @@ function toDateStr(value: any): string {
 }
 
 export function RewardsPage() {
-  const { user, memberProfile } = useGuestAuth();
+  const { user, memberProfile, refreshAuthUser } = useGuestAuth();
   const [transactions, setTransactions] = useState<PointsTransaction[]>([]);
   // Per Phase 7 (2026-10-13): live subscription to reward
   // vouchers owned by this member. Empty when the program is
@@ -262,12 +262,24 @@ export function RewardsPage() {
     setEarlyCheckInSent(null);
     (async () => {
       try {
-        const idToken = await user!.getIdToken();
-        const response = await fetch("/api/members/stays", {
+        let idToken = await user!.getIdToken();
+        let response = await fetch("/api/members/stays", {
           method: "GET",
           headers: { Authorization: `Bearer ${idToken}` }
         });
-        const result = await response.json().catch(() => null);
+        let result = await response.json().catch(() => null);
+        if (response.status === 403 && result?.code === "EMAIL_NOT_VERIFIED") {
+          await refreshAuthUser();
+          if (cancelled) return;
+          if (auth.currentUser?.emailVerified === true) {
+            idToken = await auth.currentUser.getIdToken(true);
+            response = await fetch("/api/members/stays", {
+              method: "GET",
+              headers: { Authorization: `Bearer ${idToken}` }
+            });
+            result = await response.json().catch(() => null);
+          }
+        }
         if (!response.ok || !result?.success) {
           throw new Error(result?.error || "Unable to load your bookings.");
         }

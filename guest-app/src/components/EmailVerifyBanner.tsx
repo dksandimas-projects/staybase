@@ -35,12 +35,10 @@ export function EmailVerifyBanner({ reason = "past-stays" }: EmailVerifyBannerPr
 
   // Defensive: caller should only mount this when
   // `user.emailVerified === false`, but bail if not.
+  // Google sign-in accounts arrive with `emailVerified === true`, so this
+  // check already hides the banner for them while still showing it for any
+  // unverified account that `/api/members/stays` will reject.
   if (!user || user.emailVerified !== false) return null;
-
-  // Only email/password users can have an unverified email —
-  // Google sign-in is verified by Firebase at the provider level.
-  const isEmailProvider = user.providerData.some((p) => p.providerId === "password");
-  if (!isEmailProvider) return null;
 
   const handleResend = async () => {
     setResendState("sending");

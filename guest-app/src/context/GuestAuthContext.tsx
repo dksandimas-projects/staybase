@@ -456,7 +456,11 @@ export function GuestAuthProvider({ children }: { children: ReactNode }) {
     }
     await sendCustomVerificationEmail(current);
     await current.reload();
+    if (auth.currentUser?.emailVerified === true) {
+      await current.getIdToken(true);
+    }
     setUser(auth.currentUser);
+    setVerificationNonce((n) => n + 1);
   };
 
   // Refreshes the Firebase user from the server (re-reads
