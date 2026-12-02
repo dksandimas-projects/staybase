@@ -144094,7 +144094,7 @@ var VERSION2;
 var init_VERSION = __esm({
   "../shared/VERSION.ts"() {
     "use strict";
-    VERSION2 = "2.33.1";
+    VERSION2 = "2.36.2";
   }
 });
 
@@ -230532,7 +230532,7 @@ function sparkRewardsEmailVerificationEmail(data) {
     title: "Verify your email address",
     intro: `Dear ${greetingName}, thank you for joining ${escapeHtml2(hotel_config_default.rewardsName)}! Please verify your email address to complete your account registration.`,
     body: `
-      ${callout2("warm", "Unlock Member Privileges", "Verifying your email address links your past bookings to your account, enables early check-in requests, and activates member rates on future stays.")}
+      ${callout2("warm", "Unlock Member Privileges", "Verifying your email address links your past bookings to your account, enables early check-in requests (subject to availability), and activates member rates on future stays.")}
       ${card("Verification link", `
         <p style="margin: 0 0 16px; color: #374151; font-size: 14px; line-height: 1.6;">
           Click the button below to verify your email address (<strong>${escapeHtml2(data.email)}</strong>). If you didn't create an account with ${escapeHtml2(hotel_config_default.brandName)}, you can safely ignore this message.

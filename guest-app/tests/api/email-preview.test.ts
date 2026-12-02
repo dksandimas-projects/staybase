@@ -94,7 +94,8 @@ describe("POST /api/email/preview handler", () => {
   test.each([
     ["corporate-inquiry-confirmation", "Acme Tech Solutions Inc."],
     ["contact-inquiry", "Airport transfer availability"],
-    ["contact-confirmation", "Airport transfer availability"]
+    ["contact-confirmation", "Airport transfer availability"],
+    ["spark-rewards-email-verification", "early check-in requests (subject to availability)"]
   ])("returns rendered HTML for %s template", async (template, expectedContent) => {
     const req: any = {
       method: "POST",

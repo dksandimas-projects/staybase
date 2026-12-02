@@ -2198,7 +2198,7 @@ function sparkRewardsEmailVerificationEmail(data: { guestName?: string; email: s
     title: "Verify your email address",
     intro: `Dear ${greetingName}, thank you for joining ${escapeHtml(config.rewardsName)}! Please verify your email address to complete your account registration.`,
     body: `
-      ${callout("warm", "Unlock Member Privileges", "Verifying your email address links your past bookings to your account, enables early check-in requests, and activates member rates on future stays.")}
+      ${callout("warm", "Unlock Member Privileges", "Verifying your email address links your past bookings to your account, enables early check-in requests (subject to availability), and activates member rates on future stays.")}
       ${card("Verification link", `
         <p style="margin: 0 0 16px; color: #374151; font-size: 14px; line-height: 1.6;">
           Click the button below to verify your email address (<strong>${escapeHtml(data.email)}</strong>). If you didn't create an account with ${escapeHtml(config.brandName)}, you can safely ignore this message.
