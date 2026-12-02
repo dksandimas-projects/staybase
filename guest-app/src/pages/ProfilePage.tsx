@@ -8,6 +8,7 @@ import { GhostButton } from "../components/GhostButton";
 import { Modal } from "../components/Modal";
 import { EmailVerifyBanner } from "../components/EmailVerifyBanner";
 import { brandAsset } from "../utils/brand";
+import { formatMemberSince } from "../utils/memberSince";
 import { useGuestAuth } from "../context/GuestAuthContext";
 import { doc, updateDoc } from "firebase/firestore";
 import { updateProfile, updatePassword, EmailAuthProvider, reauthenticateWithCredential } from "firebase/auth";
@@ -237,7 +238,7 @@ export function ProfilePage() {
               <div className="mt-5 flex min-w-0 items-center gap-4 border-t border-white/20 pt-4 text-xs opacity-70">
                 <span className="flex min-w-0 items-start gap-1.5">
                   <Calendar size={12} className="mt-0.5 shrink-0" />
-                  Member since {memberProfile.memberSince ? new Date(memberProfile.memberSince).toLocaleDateString(config.locale, { month: "short", year: "numeric" }) : "—"}
+                  Member since {formatMemberSince(memberProfile.memberSince, config.locale)}
                 </span>
               </div>
             </div>

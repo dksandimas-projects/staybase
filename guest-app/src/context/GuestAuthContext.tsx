@@ -23,6 +23,7 @@ import { auth, db } from "../firebase/config";
 // legacy pre-Phase-2 member still parses through the snapshot
 // listener without a schema migration.
 import type { LevelDef } from "@spark-inn/shared";
+import { normalizeMemberSince } from "../utils/memberSince";
 
 export interface MemberProfile {
   uid: string;
@@ -323,7 +324,7 @@ export function GuestAuthProvider({ children }: { children: ReactNode }) {
           isActive: data.isActive !== false,
           rewardsPoints: data.rewardsPoints || 0,
           tier: data.tier || "standard",
-          memberSince: data.memberSince || "",
+          memberSince: normalizeMemberSince(data.memberSince),
           authProvider: data.authProvider || "",
           photoUrl: data.photoUrl || user.photoURL || ""
         });
@@ -350,7 +351,7 @@ export function GuestAuthProvider({ children }: { children: ReactNode }) {
         isActive: data.isActive !== false,
         rewardsPoints: data.rewardsPoints || 0,
         tier: data.tier || "standard",
-        memberSince: data.memberSince || "",
+        memberSince: normalizeMemberSince(data.memberSince),
         authProvider: data.authProvider || "",
         photoUrl: data.photoUrl || user.photoURL || ""
       });
