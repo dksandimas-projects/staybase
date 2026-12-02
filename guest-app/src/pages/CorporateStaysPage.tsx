@@ -536,6 +536,7 @@ export function CorporateStaysPage() {
           </motion.div>
 
           <motion.div
+            key={accommodationTypes.map((t) => t.value).join(",")}
             className="grid gap-8 md:grid-cols-2 lg:grid-cols-3"
             variants={staggerContainer}
             {...entranceProps}

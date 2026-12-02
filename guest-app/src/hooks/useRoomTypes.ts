@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useMemo } from "react";
 import {
   applyRoomTypeDefaults,
   DEFAULT_BED_SETUPS,
@@ -47,147 +47,135 @@ interface UseRoomTypesResult {
 // SERVER-side on the corporate booking path.
 export function useRoomTypes(): UseRoomTypesResult {
   const { config, isLoading, error: configError } = usePublicHotelConfig();
-  const [roomTypes, setRoomTypes] = useState<RoomTypeEntry[]>(() =>
-    DEFAULT_ROOM_TYPES.map((t) => ({
-      ...t,
-      imageUrls: [...t.imageUrls],
-      amenities: [...t.amenities],
-      bedSetupValues: Array.isArray(t.bedSetupValues) ? [...t.bedSetupValues] : []
-    }))
-  );
-  const [seasonalRateOverrides, setSeasonalRateOverrides] = useState<SeasonalRateOverride[]>([]);
-  // Per SR-01..05 (2026-10-12): the catalog state mirrors
-  // the room-types pattern. Seed defaults so a fresh project
-  // (no settings doc) renders the screenshot-accurate UI.
-  const [bedSetups, setBedSetups] = useState<BedSetupOption[]>(() =>
-    DEFAULT_BED_SETUPS.map((o) => ({ ...o }))
-  );
-  const [bookingPreferences, setBookingPreferences] = useState<BookingPreferenceOption[]>(() =>
-    DEFAULT_BOOKING_PREFERENCES.map((o) => ({ ...o }))
-  );
-  const [error, setError] = useState<Error | null>(null);
 
-  useEffect(() => {
-    if (!config) {
-      if (configError) setError(new Error(configError));
-      return;
+  // Derive catalog state synchronously from `config` via `useMemo` instead of
+  // mirroring it through `useState` + `useEffect`. A `useEffect` mirror leaves
+  // a render frame where `loading` has already flipped to `false` while
+  // `roomTypes` still holds `DEFAULT_ROOM_TYPES`, which flashes seed types and
+  // strands newly-keyed live cards inside Framer Motion stagger containers.
+  const roomTypes = useMemo<RoomTypeEntry[]>(() => {
+    const raw = Array.isArray(config?.roomTypes) ? (config.roomTypes as unknown[]) : [];
+    if (!config || raw.length === 0) {
+      return DEFAULT_ROOM_TYPES.map((t) => ({
+        ...t,
+        imageUrls: [...t.imageUrls],
+        amenities: [...t.amenities],
+        bedSetupValues: Array.isArray(t.bedSetupValues) ? [...t.bedSetupValues] : []
+      }));
     }
-    const raw = Array.isArray(config.roomTypes) ? (config.roomTypes as unknown[]) : [];
-    if (raw.length === 0) {
-      setRoomTypes(
-        DEFAULT_ROOM_TYPES.map((t) => ({
-          ...t,
-          imageUrls: [...t.imageUrls],
-          amenities: [...t.amenities],
-          bedSetupValues: Array.isArray(t.bedSetupValues) ? [...t.bedSetupValues] : []
-        }))
-      );
-    } else {
-      const normalized: RoomTypeEntry[] = raw
-        .filter((entry): entry is Record<string, unknown> => Boolean(entry) && typeof entry === "object")
-        .map((entry) => {
-          const fallback = DEFAULT_ROOM_TYPES.find((d) => d.value === entry.value);
-          // Per CHD-02/05 + EXB-01: every guest-side room-type
-          // read must retain and normalize the child-cap and
-          // extra-bed fields. The historical manual mapping
-          // dropped all three, which made every live type look
-          // like `maxChildren: 0` with no extra-bed allowance.
-          return applyRoomTypeDefaults({
-            value: String(entry.value ?? ""),
-            label: String(entry.label ?? entry.value ?? ""),
-            shortLabel: String(entry.shortLabel ?? entry.label ?? entry.value ?? ""),
-            imageUrls: Array.isArray(entry.imageUrls)
-              ? (entry.imageUrls as unknown[]).filter((u): u is string => typeof u === "string")
-              : [],
-            // Per W3.7 — bed, description, amenities, capacity,
-            // and rates all live on the type. Fall back to the
-            // DEFAULT_ROOM_TYPES seed for legacy entries that
-            // may not yet have the W3.7 fields.
-            bedDefinition: String(entry.bedDefinition ?? fallback?.bedDefinition ?? ""),
-            description: String(entry.description ?? fallback?.description ?? ""),
-            amenities: Array.isArray(entry.amenities)
-              ? (entry.amenities as unknown[]).filter((a): a is string => typeof a === "string")
-              : (fallback?.amenities ?? []),
-            maxCapacity: Number(entry.maxCapacity) || fallback?.maxCapacity || 1,
-            maxChildren: entry.maxChildren,
-            pricePerNight: Number(entry.pricePerNight) || fallback?.pricePerNight || 0,
-            weekendRate: Number(entry.weekendRate) || fallback?.weekendRate || 0,
-            // Per F09 / SEC-6 (2026-10-22): the public projection
-            // never carries `corporateRate` — the negotiated
-            // corporate ladder must not reach a browser. The
-            // corporate rate is resolved server-side on the
-            // corporate booking path.
-            corporateRate: 0,
-            maxExtraBeds: entry.maxExtraBeds ?? fallback?.maxExtraBeds,
-            extraBedRate: entry.extraBedRate ?? fallback?.extraBedRate,
-            // Per SR-01..05 (2026-10-12): the per-type
-            // bed-set-up subset. `applyRoomTypeDefaults`
-            // also normalizes this field — pass it through
-            // explicitly here so the local mapping + the
-            // helper agree on the wire shape.
-            //
-            // Per OCT-M2 (2026-10-20, decision #290): this
-            // field must NOT fall back to the
-            // `DEFAULT_ROOM_TYPES` seed. The seed was the one
-            // place the guest client and the server
-            // disagreed:
-            //
-            //   | Surface            | Field absent → |
-            //   |--------------------|---------------|
-            //   | Guest `useRoomTypes` | seed defaults |
-            //   | Shared normalizer   | `[]`          |
-            //   | Admin mapper        | `[]`          |
-            //   | Server              | `[]`          |
-            //
-            // The server VALIDATES the guest's choice against
-            // the STORED type's subset, so for a room type
-            // saved before SR-01 shipped (2026-10-12) the guest
-            // was offered `large-bed` / `twin-beds` and the
-            // server rejected BOTH with a 400 — and because the
-            // radio group had no "no preference" escape, every
-            // option 400'd and the guest was stuck with a
-            // filled-in form they could not submit.
-            //
-            // The guest now matches the server (and the admin
-            // mapper, and the shared normalizer): a stored type
-            // with no `bedSetupValues` offers NO bed set-up
-            // options, so the group does not render at all and
-            // the guest can never pick an un-offered value.
-            //
-            // The `raw.length === 0` branch above is a
-            // different case — the hotel has no stored room
-            // types at all, so the whole catalog is the
-            // seed — and it keeps the seed's own
-            // `bedSetupValues`.
-            bedSetupValues: Array.isArray(entry.bedSetupValues)
-              ? (entry.bedSetupValues as unknown[]).filter((v): v is string => typeof v === "string")
-              : []
-          });
-        })
-        .filter((t) => t.value.length > 0);
-      setRoomTypes(normalized);
-    }
-    setSeasonalRateOverrides(normalizeSeasonalRateOverrides(config.seasonalRateOverrides));
-    // Per SR-01..05 (2026-10-12): the catalog
-    // hydration mirrors the room-types pattern. The
-    // admin's write to `settings/hotelConfig.bedSetups`
-    // / `.bookingPreferences` reaches us on the same
-    // payload.
-    //
-    // Per SR-01 follow-up (2026-11-18): both catalogs
-    // resolve through the SHARED helpers, so the client
-    // and the server read the absent-vs-empty distinction
-    // the same way — an ABSENT field keeps the shipped
-    // defaults, an EXPLICITLY EMPTY field renders
-    // NOTHING (the hotel cleared it; deleting every entry
-    // used to be a no-op on the public booking form).
-    setBedSetups(resolveBedSetupOptions(config.bedSetups));
-    setBookingPreferences(resolveBookingPreferenceOptions(config.bookingPreferences));
-    setError(null);
+
+    return raw
+      .filter((entry): entry is Record<string, unknown> => Boolean(entry) && typeof entry === "object")
+      .map((entry) => {
+        const fallback = DEFAULT_ROOM_TYPES.find((d) => d.value === entry.value);
+        // Per CHD-02/05 + EXB-01: every guest-side room-type
+        // read must retain and normalize the child-cap and
+        // extra-bed fields. The historical manual mapping
+        // dropped all three, which made every live type look
+        // like `maxChildren: 0` with no extra-bed allowance.
+        return applyRoomTypeDefaults({
+          value: String(entry.value ?? ""),
+          label: String(entry.label ?? entry.value ?? ""),
+          shortLabel: String(entry.shortLabel ?? entry.label ?? entry.value ?? ""),
+          imageUrls: Array.isArray(entry.imageUrls)
+            ? (entry.imageUrls as unknown[]).filter((u): u is string => typeof u === "string")
+            : [],
+          // Per W3.7 — bed, description, amenities, capacity,
+          // and rates all live on the type. Fall back to the
+          // DEFAULT_ROOM_TYPES seed for legacy entries that
+          // may not yet have the W3.7 fields.
+          bedDefinition: String(entry.bedDefinition ?? fallback?.bedDefinition ?? ""),
+          description: String(entry.description ?? fallback?.description ?? ""),
+          amenities: Array.isArray(entry.amenities)
+            ? (entry.amenities as unknown[]).filter((a): a is string => typeof a === "string")
+            : (fallback?.amenities ?? []),
+          maxCapacity: Number(entry.maxCapacity) || fallback?.maxCapacity || 1,
+          maxChildren: entry.maxChildren,
+          pricePerNight: Number(entry.pricePerNight) || fallback?.pricePerNight || 0,
+          weekendRate: Number(entry.weekendRate) || fallback?.weekendRate || 0,
+          // Per F09 / SEC-6 (2026-10-22): the public projection
+          // never carries `corporateRate` — the negotiated
+          // corporate ladder must not reach a browser. The
+          // corporate rate is resolved server-side on the
+          // corporate booking path.
+          corporateRate: 0,
+          maxExtraBeds: entry.maxExtraBeds ?? fallback?.maxExtraBeds,
+          extraBedRate: entry.extraBedRate ?? fallback?.extraBedRate,
+          // Per SR-01..05 (2026-10-12): the per-type
+          // bed-set-up subset. `applyRoomTypeDefaults`
+          // also normalizes this field — pass it through
+          // explicitly here so the local mapping + the
+          // helper agree on the wire shape.
+          //
+          // Per OCT-M2 (2026-10-20, decision #290): this
+          // field must NOT fall back to the
+          // `DEFAULT_ROOM_TYPES` seed. The seed was the one
+          // place the guest client and the server
+          // disagreed:
+          //
+          //   | Surface            | Field absent → |
+          //   |--------------------|---------------|
+          //   | Guest `useRoomTypes` | seed defaults |
+          //   | Shared normalizer   | `[]`          |
+          //   | Admin mapper        | `[]`          |
+          //   | Server              | `[]`          |
+          //
+          // The server VALIDATES the guest's choice against
+          // the STORED type's subset, so for a room type
+          // saved before SR-01 shipped (2026-10-12) the guest
+          // was offered `large-bed` / `twin-beds` and the
+          // server rejected BOTH with a 400 — and because the
+          // radio group had no "no preference" escape, every
+          // option 400'd and the guest was stuck with a
+          // filled-in form they could not submit.
+          //
+          // The guest now matches the server (and the admin
+          // mapper, and the shared normalizer): a stored type
+          // with no `bedSetupValues` offers NO bed set-up
+          // options, so the group does not render at all and
+          // the guest can never pick an un-offered value.
+          //
+          // The `raw.length === 0` branch above is a
+          // different case — the hotel has no stored room
+          // types at all, so the whole catalog is the
+          // seed — and it keeps the seed's own
+          // `bedSetupValues`.
+          bedSetupValues: Array.isArray(entry.bedSetupValues)
+            ? (entry.bedSetupValues as unknown[]).filter((v): v is string => typeof v === "string")
+            : []
+        });
+      })
+      .filter((t) => t.value.length > 0);
   }, [config]);
 
+  const seasonalRateOverrides = useMemo<SeasonalRateOverride[]>(
+    () => (config ? normalizeSeasonalRateOverrides(config.seasonalRateOverrides) : []),
+    [config]
+  );
 
-return { roomTypes, seasonalRateOverrides, bedSetups, bookingPreferences, loading: isLoading, error };
+  // Per SR-01..05 (2026-10-12) + SR-01 follow-up (2026-11-18): both catalogs
+  // resolve through the SHARED helpers, so the client and the server read the
+  // absent-vs-empty distinction the same way — an ABSENT field keeps the
+  // shipped defaults, an EXPLICITLY EMPTY field renders NOTHING.
+  const bedSetups = useMemo<BedSetupOption[]>(
+    () => (config ? resolveBedSetupOptions(config.bedSetups) : DEFAULT_BED_SETUPS.map((o) => ({ ...o }))),
+    [config]
+  );
+
+  const bookingPreferences = useMemo<BookingPreferenceOption[]>(
+    () =>
+      config
+        ? resolveBookingPreferenceOptions(config.bookingPreferences)
+        : DEFAULT_BOOKING_PREFERENCES.map((o) => ({ ...o })),
+    [config]
+  );
+
+  const error = useMemo<Error | null>(
+    () => (!config && configError ? new Error(configError) : null),
+    [config, configError]
+  );
+
+  return { roomTypes, seasonalRateOverrides, bedSetups, bookingPreferences, loading: isLoading, error };
 }
 
 export function getRoomTypeImages(types: RoomTypeEntry[], typeValue: string): string[] {

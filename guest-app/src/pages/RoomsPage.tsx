@@ -59,12 +59,16 @@ export function RoomsPage() {
     }
   };
 
+  // Use `animate="visible"` rather than `whileInView="visible"` with
+  // `viewport: { once: true }`: the grid is above the fold and holds dynamic
+  // room-type cards. With `whileInView` + `once: true`, any card mounted after
+  // the viewport trigger fires (e.g. a cache-bust refetch) inherits
+  // `initial="hidden"` and stays stuck at `opacity: 0` as an empty grid gap.
   const entranceProps = shouldReduceMotion
     ? {}
     : {
         initial: "hidden",
-        whileInView: "visible",
-        viewport: { once: true, margin: "-80px" }
+        animate: "visible"
       };
 
   return (
