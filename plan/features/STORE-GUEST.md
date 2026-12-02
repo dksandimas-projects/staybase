@@ -53,7 +53,7 @@ The store is accessible from the guest intercom page via QR scan. Guests browse 
 - [x] Search and category filters compose with AND semantics; show the filtered result count and a one-action clear/reset control
 - [x] Category chips scroll horizontally on narrow screens, retain a minimum 44px touch target, and expose selected state accessibly
 - [x] Filtering never changes or clears cart contents; filter state remains stable while the mounted intercom page switches between Shop, Chat, cart, and checkout views
-- [x] Available matches sort alphabetically before out-of-stock matches
+- [x] Available matches sort alphabetically before out-of-stock matches by default (**Featured**), with an optional **In stock only** filter toggle and sort selector (**Featured**, **Price: Low to High**, **Price: High to Low**, **Name A–Z**, **Name Z–A**)
 - [x] No-match state says that no items match the current filters and offers **Clear filters**; it is distinct from the unavailable/empty-store state
 
 ## Data & Logic Checklist

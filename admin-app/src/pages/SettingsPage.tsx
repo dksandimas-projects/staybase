@@ -144,7 +144,7 @@ import {
   // Per SET-SBG-01 (2026-10-12, settings-sidebar-grouping):
   // `Megaphone` for the "Marketing & Reach" group header and
   // `Shield` for the back-of-house "Admin" group header.
-  Megaphone, Shield
+  Megaphone, Shield, Search, ArrowUpDown
 } from "lucide-react";
 import config from "@config";
 import { auth } from "../firebase/auth";
@@ -159,6 +159,16 @@ import { useBreakpoint } from "../utils/useBreakpoint";
 import { getApiBaseUrl, isStagingAdminEnvironment } from "../utils/apiBaseUrl";
 import { ListEditor, type ListEditorItem } from "../components/ListEditor";
 import { TypePicker } from "../components/TypePicker";
+import {
+  ADMIN_STORE_SORT_OPTIONS,
+  ADMIN_STORE_STATUS_OPTIONS,
+  ADMIN_STORE_STOCK_OPTIONS,
+  filterAndSortAdminStoreItems,
+  hasActiveAdminStoreFilters,
+  type AdminStoreSortOption,
+  type AdminStoreStatusFilter,
+  type AdminStoreStockFilter
+} from "../utils/storeCatalogView";
 
 type TabId = "hotel" | "payment" | "sources" | "roomtypes" | "preferences" | "branding" | "website" | "seo" | "rewards" | "breakfast" | "addons" | "store" | "email" | "intercom" | "legal" | "staff" | "environment" | "discounts" | "holds";
 type SettingsSaveKey = "hotel" | "branding" | "website" | "seo" | "rewards" | "breakfast" | "store" | "intercom" | "legal" | "discounts" | "holds" | "vat";
@@ -3438,7 +3448,11 @@ export function SettingsPage() {
     if (fresh && fresh !== photoTarget) setPhotoTarget(fresh);
   }, [roomTypes, photoTarget]);
   const [isStoreItemModalOpen, setIsStoreItemModalOpen] = useState(false);
+  const [storeSearch, setStoreSearch] = useState("");
   const [storeCategoryFilter, setStoreCategoryFilter] = useState<StoreCategory | "all">("all");
+  const [storeStatusFilter, setStoreStatusFilter] = useState<AdminStoreStatusFilter>("all");
+  const [storeStockFilter, setStoreStockFilter] = useState<AdminStoreStockFilter>("all");
+  const [storeSort, setStoreSort] = useState<AdminStoreSortOption>("name-asc");
   const [storeItemPhotoDataUrl, setStoreItemPhotoDataUrl] = useState("");
   const [storeItemPhotoFile, setStoreItemPhotoFile] = useState<File | null>(null);
   const [storeItemPhotoStatus, setStoreItemPhotoStatus] = useState("");
@@ -5217,9 +5231,30 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
   };
 
   const editingStoreItem = storeItems.find(item => item.id === editingStoreItemId) ?? null;
-  const filteredStoreItems = storeCategoryFilter === "all"
-    ? storeItems
-    : storeItems.filter(item => item.category === storeCategoryFilter);
+  const filteredStoreItems = useMemo(
+    () =>
+      filterAndSortAdminStoreItems(storeItems, {
+        search: storeSearch,
+        category: storeCategoryFilter,
+        status: storeStatusFilter,
+        stock: storeStockFilter,
+        sort: storeSort,
+        lowStockThreshold: Number(lowStockThreshold || 0)
+      }),
+    [storeItems, storeSearch, storeCategoryFilter, storeStatusFilter, storeStockFilter, storeSort, lowStockThreshold]
+  );
+  const hasActiveStoreFilters = hasActiveAdminStoreFilters({
+    search: storeSearch,
+    category: storeCategoryFilter,
+    status: storeStatusFilter,
+    stock: storeStockFilter
+  });
+  const clearStoreFilters = () => {
+    setStoreSearch("");
+    setStoreCategoryFilter("all");
+    setStoreStatusFilter("all");
+    setStoreStockFilter("all");
+  };
 
   const countRoomsUsingType = (typeValue: string) => rooms.filter((room) => room.type === typeValue).length;
 
@@ -8127,32 +8162,124 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                   </div>
                 </div>
 
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    className={`min-h-[34px] rounded-full border px-3 text-[10px] font-bold transition ${
-                      storeCategoryFilter === "all"
-                        ? "border-primary bg-primary-light text-primary"
-                        : "border-gray-200 bg-white text-gray-600 hover:border-primary"
-                    }`}
-                    onClick={() => setStoreCategoryFilter("all")}
-                  >
-                    All Items
-                  </button>
-                  {storeCategories.map((category) => (
-                    <button
-                      key={category.value}
-                      type="button"
-                      className={`min-h-[34px] rounded-full border px-3 text-[10px] font-bold transition ${
-                        storeCategoryFilter === category.value
-                          ? "border-primary bg-primary-light text-primary"
-                          : "border-gray-200 bg-white text-gray-600 hover:border-primary"
-                      }`}
-                      onClick={() => setStoreCategoryFilter(category.value)}
+                <div className="space-y-3">
+                  <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_auto_auto_auto]">
+                    <div className="relative sm:col-span-2 lg:col-span-1">
+                      <Search
+                        size={14}
+                        aria-hidden="true"
+                        className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
+                      />
+                      <input
+                        type="search"
+                        inputMode="search"
+                        value={storeSearch}
+                        onChange={(e) => setStoreSearch(e.target.value)}
+                        placeholder="Search catalog by name or description"
+                        aria-label="Search store catalog"
+                        className="min-h-[44px] w-full rounded-lg border border-gray-250 bg-white pl-9 pr-9 text-xs text-gray-900 placeholder:text-gray-400 outline-none transition focus:border-primary focus:ring-2 focus:ring-primary-light"
+                      />
+                      {storeSearch.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setStoreSearch("")}
+                          aria-label="Clear catalog search"
+                          className="absolute right-2 top-1/2 -translate-y-1/2 inline-flex h-7 w-7 items-center justify-center rounded-full text-gray-400 transition hover:bg-gray-100 hover:text-gray-700"
+                        >
+                          <X size={14} aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+
+                    <select
+                      value={storeStatusFilter}
+                      onChange={(e) => setStoreStatusFilter(e.target.value as AdminStoreStatusFilter)}
+                      aria-label="Filter catalog by status"
+                      className="min-h-[44px] rounded-lg border border-gray-250 bg-white px-3 text-xs font-semibold text-gray-700 outline-none transition focus:border-primary focus:ring-2 focus:ring-primary-light"
                     >
-                      {category.label}
-                    </button>
-                  ))}
+                      {ADMIN_STORE_STATUS_OPTIONS.map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+
+                    <select
+                      value={storeStockFilter}
+                      onChange={(e) => setStoreStockFilter(e.target.value as AdminStoreStockFilter)}
+                      aria-label="Filter catalog by stock"
+                      className="min-h-[44px] rounded-lg border border-gray-250 bg-white px-3 text-xs font-semibold text-gray-700 outline-none transition focus:border-primary focus:ring-2 focus:ring-primary-light"
+                    >
+                      {ADMIN_STORE_STOCK_OPTIONS.map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+
+                    <div className="relative flex items-center">
+                      <ArrowUpDown
+                        size={13}
+                        aria-hidden="true"
+                        className="pointer-events-none absolute left-3 text-gray-400"
+                      />
+                      <select
+                        value={storeSort}
+                        onChange={(e) => setStoreSort(e.target.value as AdminStoreSortOption)}
+                        aria-label="Sort store catalog"
+                        className="min-h-[44px] w-full rounded-lg border border-gray-250 bg-white pl-8 pr-3 text-xs font-semibold text-gray-700 outline-none transition focus:border-primary focus:ring-2 focus:ring-primary-light"
+                      >
+                        {ADMIN_STORE_SORT_OPTIONS.map((option) => (
+                          <option key={option.value} value={option.value}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        aria-pressed={storeCategoryFilter === "all"}
+                        className={`min-h-[36px] rounded-full border px-3 text-[10px] font-bold transition ${
+                          storeCategoryFilter === "all"
+                            ? "border-primary bg-primary-light text-primary"
+                            : "border-gray-200 bg-white text-gray-600 hover:border-primary"
+                        }`}
+                        onClick={() => setStoreCategoryFilter("all")}
+                      >
+                        All Items
+                      </button>
+                      {storeCategories.map((category) => (
+                        <button
+                          key={category.value}
+                          type="button"
+                          aria-pressed={storeCategoryFilter === category.value}
+                          className={`min-h-[36px] rounded-full border px-3 text-[10px] font-bold transition ${
+                            storeCategoryFilter === category.value
+                              ? "border-primary bg-primary-light text-primary"
+                              : "border-gray-200 bg-white text-gray-600 hover:border-primary"
+                          }`}
+                          onClick={() => setStoreCategoryFilter(category.value)}
+                        >
+                          {category.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    {hasActiveStoreFilters && (
+                      <button
+                        type="button"
+                        onClick={clearStoreFilters}
+                        className="inline-flex min-h-[36px] items-center gap-1 rounded-lg px-2.5 text-[10px] font-bold text-primary transition hover:bg-primary-light/50"
+                      >
+                        <X size={12} aria-hidden="true" />
+                        Clear filters
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 <div className="grid gap-3 lg:grid-cols-2">
@@ -8223,11 +8350,30 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                   ))}
                   {filteredStoreItems.length === 0 ? (
                     <div className="rounded-xl border border-dashed border-gray-250 bg-gray-50 p-8 text-center lg:col-span-2">
-                      <Package size={24} className="mx-auto text-gray-400" />
-                      <h5 className="mt-3 text-sm font-bold text-gray-900">No {selectedStoreCategoryLabel.toLowerCase()} yet</h5>
-                      <p className="mx-auto mt-1 max-w-md text-[10px] leading-relaxed text-gray-500">
-                        Add an item in this category or switch back to all items to view the full catalog.
-                      </p>
+                      {storeItems.length > 0 && hasActiveStoreFilters ? (
+                        <>
+                          <Search size={24} className="mx-auto text-gray-400" aria-hidden="true" />
+                          <h5 className="mt-3 text-sm font-bold text-gray-900">No items match your filters</h5>
+                          <p className="mx-auto mt-1 max-w-md text-[10px] leading-relaxed text-gray-500">
+                            Try a different search term or reset your active category, status, and stock filters.
+                          </p>
+                          <button
+                            type="button"
+                            onClick={clearStoreFilters}
+                            className="mt-4 inline-flex min-h-[44px] items-center justify-center rounded-lg bg-primary px-4 text-xs font-bold text-white shadow-sm transition hover:bg-primary-dark"
+                          >
+                            Clear filters
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <Package size={24} className="mx-auto text-gray-400" />
+                          <h5 className="mt-3 text-sm font-bold text-gray-900">No {selectedStoreCategoryLabel.toLowerCase()} yet</h5>
+                          <p className="mx-auto mt-1 max-w-md text-[10px] leading-relaxed text-gray-500">
+                            Add an item in this category or switch back to all items to view the full catalog.
+                          </p>
+                        </>
+                      )}
                     </div>
                   ) : null}
                 </div>

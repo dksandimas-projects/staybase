@@ -3,7 +3,7 @@ import { useParams, useNavigate, useLocation, Link } from "react-router-dom";
 import {
   Send, Phone, ShoppingBag, MessageSquare, Plus, Minus, Trash2, X,
   ChevronRight, PhoneOff, Mic, MicOff, AlertCircle, Sparkles,
-  Upload, Info, Check, Loader2, Search
+  Upload, Info, Check, Loader2, Search, ArrowUpDown
 } from "lucide-react";
 import {
   addDoc,
@@ -76,6 +76,16 @@ interface StoreItem {
 // `admin-app/src/context/AdminContext.tsx` for the matching
 // server-side normalization).
 type StoreCategory = "drinks" | "snacks" | "toiletries" | "rentals" | "other";
+
+type GuestStoreSortOption = "featured" | "price-asc" | "price-desc" | "name-asc" | "name-desc";
+
+const GUEST_STORE_SORT_OPTIONS: readonly { value: GuestStoreSortOption; label: string }[] = [
+  { value: "featured", label: "Featured" },
+  { value: "price-asc", label: "Price: Low to High" },
+  { value: "price-desc", label: "Price: High to Low" },
+  { value: "name-asc", label: "Name (A–Z)" },
+  { value: "name-desc", label: "Name (Z–A)" }
+];
 
 const STORE_CATEGORY_VALUES: readonly StoreCategory[] = [
   "drinks",
@@ -348,17 +358,23 @@ export function IntercomPage() {
   // or removing items never clears the active filter.
   const [storeSearch, setStoreSearch] = useState<string>("");
   const [storeCategoryFilter, setStoreCategoryFilter] = useState<StoreCategory | "all">("all");
+  const [storeInStockOnly, setStoreInStockOnly] = useState<boolean>(false);
+  const [storeSort, setStoreSort] = useState<GuestStoreSortOption>("featured");
 
   // GSD-01: client-side filter + sort derived from the existing
   // real-time item snapshot — typing and category changes issue no
   // additional Firestore reads. Search matches name + description,
   // trimmed and case-insensitive; combined with the category chip
-  // via AND. Sort groups in-stock items (alphabetical) before
-  // out-of-stock items (alphabetical).
+  // and in-stock toggle via AND. Default "featured" sort groups
+  // in-stock items (alphabetical) before out-of-stock items.
   const filteredStoreItems = useMemo(() => {
     const normalizedQuery = storeSearch.trim().toLowerCase();
+    const isInStock = (item: StoreItem) => item.stock === null || item.stock > 0;
     const filtered = storeItems.filter((item) => {
       if (storeCategoryFilter !== "all" && item.category !== storeCategoryFilter) {
+        return false;
+      }
+      if (storeInStockOnly && !isInStock(item)) {
         return false;
       }
       if (normalizedQuery.length > 0) {
@@ -370,8 +386,19 @@ export function IntercomPage() {
       return true;
     });
 
-    const isInStock = (item: StoreItem) => item.stock === null || item.stock > 0;
     return [...filtered].sort((a, b) => {
+      if (storeSort === "price-asc") {
+        return a.price - b.price || a.name.localeCompare(b.name);
+      }
+      if (storeSort === "price-desc") {
+        return b.price - a.price || a.name.localeCompare(b.name);
+      }
+      if (storeSort === "name-asc") {
+        return a.name.localeCompare(b.name);
+      }
+      if (storeSort === "name-desc") {
+        return b.name.localeCompare(a.name);
+      }
       const aInStock = isInStock(a);
       const bInStock = isInStock(b);
       if (aInStock !== bInStock) {
@@ -379,7 +406,7 @@ export function IntercomPage() {
       }
       return a.name.localeCompare(b.name);
     });
-  }, [storeItems, storeSearch, storeCategoryFilter]);
+  }, [storeItems, storeSearch, storeCategoryFilter, storeInStockOnly, storeSort]);
 
   // GSD-01: only render category chips for categories that
   // actually exist in the live store catalog. Order follows
@@ -393,11 +420,12 @@ export function IntercomPage() {
     return STORE_CATEGORY_LABEL_ORDER.filter((category) => present.has(category));
   }, [storeItems]);
 
-  const hasActiveStoreFilters = storeSearch.trim().length > 0 || storeCategoryFilter !== "all";
+  const hasActiveStoreFilters = storeSearch.trim().length > 0 || storeCategoryFilter !== "all" || storeInStockOnly;
 
   const clearStoreFilters = () => {
     setStoreSearch("");
     setStoreCategoryFilter("all");
+    setStoreInStockOnly(false);
   };
   
   // Payment proof screenshot state — used for any non-`cod` /
@@ -2064,6 +2092,42 @@ export function IntercomPage() {
                       })}
                     </div>
                   )}
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      aria-pressed={storeInStockOnly}
+                      onClick={() => setStoreInStockOnly((prev) => !prev)}
+                      className={`min-h-[44px] inline-flex items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                        storeInStockOnly
+                          ? "border-primary bg-primary-light text-primary"
+                          : "border-gray-200 bg-white text-gray-700 hover:bg-gray-50"
+                      }`}
+                    >
+                      {storeInStockOnly && <Check size={13} aria-hidden="true" />}
+                      In stock only
+                    </button>
+
+                    <div className="relative ml-auto flex items-center">
+                      <ArrowUpDown
+                        size={13}
+                        aria-hidden="true"
+                        className="pointer-events-none absolute left-3 text-gray-400"
+                      />
+                      <select
+                        value={storeSort}
+                        onChange={(event) => setStoreSort(event.target.value as GuestStoreSortOption)}
+                        aria-label="Sort shop items"
+                        className="min-h-[44px] rounded-lg border border-gray-200 bg-white pl-8 pr-3 text-xs font-semibold text-gray-700 outline-none transition focus:border-primary focus:ring-2 focus:ring-primary-light"
+                      >
+                        {GUEST_STORE_SORT_OPTIONS.map((option) => (
+                          <option key={option.value} value={option.value}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
 
                   <div className="flex items-center justify-between text-[11px] text-gray-500">
                     <span aria-live="polite">

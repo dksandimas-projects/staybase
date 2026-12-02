@@ -28,7 +28,7 @@ Settings is admin-only. Front Desk processes guest orders and billing from the o
 
 ### UI Checklist
 - [x] Item list — name, category, price, stock (count or "Unlimited"), status badge (Active/Inactive), edit + delete buttons
-- [x] Category filters — Drinks, Snacks, Toiletries, Rentals, Other
+- [x] Catalog search, filters, and sorting — trimmed, case-insensitive search across name and description with inline clear button; category pills (All Items, Drinks, Snacks, Toiletries, Rentals, Other); status filter (All statuses, Active, Inactive); stock filter (All stock, In stock, Low stock using `lowStockThreshold`, Out of stock, Unlimited); sort selector (Name A–Z / Z–A, Price Low–High / High–Low, Stock Low–High / High–Low, Newest first); one-click **Clear filters** and a distinct no-match empty state
 - [x] Add item modal — name, category, description (optional), price, stock quantity (number or toggle for unlimited), compressed photo upload preview, active toggle
 - [x] Edit item modal — same fields as add
 - [x] Delete item — confirmation prompt ("Orders referencing this item will not be affected")
