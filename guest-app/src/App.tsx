@@ -24,6 +24,7 @@ import { SignInPage } from "./pages/SignInPage";
 import { SignUpPage } from "./pages/SignUpPage";
 import { StaysPage } from "./pages/StaysPage";
 import { TermsPage } from "./pages/TermsPage";
+import { VerifyEmailPage } from "./pages/VerifyEmailPage";
 
 export function ScrollToTop() {
   const { pathname, search } = useLocation();
@@ -170,6 +171,14 @@ export function App() {
           element={
             <WithMeta title="Sign Up" description={`Create your ${config.brandName} guest account.`} noIndex>
               <SignUpPage />
+            </WithMeta>
+          }
+        />
+        <Route
+          path="/verify-email"
+          element={
+            <WithMeta title="Verify Email" description={`Verify your email address for ${config.rewardsName}.`} noIndex>
+              <VerifyEmailPage />
             </WithMeta>
           }
         />

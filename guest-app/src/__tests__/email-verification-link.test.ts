@@ -115,4 +115,24 @@ describe("the guest email-verification link (§3.20 + §3.21)", () => {
   it("re-runs the registration on the next sign-in with a verified address", () => {
     expect(authContext).toMatch(/auth\.currentUser\?\.emailVerified\s*!==\s*true/);
   });
+
+  it("does not auto-consume oobCode on the scanner-safe /verify-email page", () => {
+    expect(authContext).toContain('window.location.pathname === "/verify-email"');
+
+    const verifyPage = read("pages/VerifyEmailPage.tsx");
+    expect(verifyPage).toContain("applyActionCode");
+    expect(verifyPage).not.toContain("useEffect");
+
+    const appSrc = read("App.tsx");
+    expect(appSrc).toContain('path="/verify-email"');
+  });
+
+  it("routes emailed verification links through /verify-email instead of Firebase's auto-consuming handler", () => {
+    const handler = readFileSync(
+      resolve(srcRoot, "../server/handlers/members.ts"),
+      "utf8"
+    );
+    expect(handler).toContain("/verify-email");
+    expect(handler).toContain('searchParams.get("oobCode")');
+  });
 });

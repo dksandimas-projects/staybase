@@ -209,6 +209,10 @@ export function GuestAuthProvider({ children }: { children: ReactNode }) {
   // answer 403 EMAIL_NOT_VERIFIED.
   useEffect(() => {
     if (typeof window === "undefined") return;
+    // `/verify-email` is the scanner-safe confirmation page that requires an
+    // explicit user click before calling `applyActionCode` — do NOT auto-consume
+    // its `oobCode` on mount.
+    if (window.location.pathname === "/verify-email") return;
     const params = new URLSearchParams(window.location.search);
     const oobCode = params.get("oobCode");
     const justVerified = params.get("emailVerified") === "true";
@@ -457,13 +461,29 @@ export function GuestAuthProvider({ children }: { children: ReactNode }) {
 
   // Refreshes the Firebase user from the server (re-reads
   // `emailVerified`, `displayName`, etc.). Call after a page-focus
-  // event so a user who clicked the verification link in another
-  // tab sees the verified state without a manual sign-out.
+  // event, the "I already verified" button, or `/verify-email`
+  // confirmation so a user who verified sees the updated state and
+  // gets their past bookings linked without signing out.
   const refreshAuthUser = async () => {
     const current = auth.currentUser;
     if (!current) return;
     await current.reload();
+    if (auth.currentUser?.emailVerified === true) {
+      await current.getIdToken(true);
+      try {
+        window.localStorage.removeItem(PENDING_VERIFICATION_KEY);
+      } catch {
+        // Ignore storage errors.
+      }
+      await registerCurrentMember().catch((err) => {
+        console.error("Failed to link past stays after email verification:", err);
+      });
+    }
     setUser(auth.currentUser);
+    // `reload()` mutates `auth.currentUser` in place, so `setUser` with the
+    // same object reference may not trigger a re-render. Bumping the nonce
+    // ensures consumers (e.g. `EmailVerifyBanner`) observe `emailVerified`.
+    setVerificationNonce((n) => n + 1);
   };
 
   return (

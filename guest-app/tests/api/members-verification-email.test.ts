@@ -69,8 +69,8 @@ describe("handleSendVerificationEmail API Handler", () => {
     expect(mockGenerateEmailVerificationLink).not.toHaveBeenCalled();
   });
 
-  test("generates action link and sends custom Resend verification email when unverified", async () => {
-    mockGenerateEmailVerificationLink.mockResolvedValue("https://sparkinn.firebaseapp.com/__/auth/action?mode=verifyEmail&oobCode=12345");
+  test("generates scanner-safe /verify-email link and sends custom Resend verification email when unverified", async () => {
+    mockGenerateEmailVerificationLink.mockResolvedValue("https://sparkinn.firebaseapp.com/__/auth/action?mode=verifyEmail&oobCode=12345&apiKey=abc");
     mockSend.mockResolvedValue({ id: "resend_msg_123" });
 
     const req = {
@@ -94,14 +94,38 @@ describe("handleSendVerificationEmail API Handler", () => {
     expect(mockSend).toHaveBeenCalledWith(expect.objectContaining({
       to: "unverified@example.com",
       subject: expect.stringContaining("Verify your email address"),
-      html: expect.stringContaining("https://sparkinn.firebaseapp.com/__/auth/action?mode=verifyEmail&oobCode=12345")
+      html: expect.stringContaining("/verify-email?oobCode=12345")
     }));
+    const sentHtml = mockSend.mock.calls[0][0].html as string;
+    expect(sentHtml).not.toContain("/__/auth/action");
 
     expect(res.status).toHaveBeenCalledWith(200);
     expect(res.json).toHaveBeenCalledWith(expect.objectContaining({
       success: true,
       message: "Verification email sent successfully."
     }));
+  });
+
+  test("falls back to escaped raw Firebase link when oobCode is absent", async () => {
+    mockGenerateEmailVerificationLink.mockResolvedValue("https://sparkinn.firebaseapp.com/__/auth/action?mode=verifyEmail&lang=en");
+    mockSend.mockResolvedValue({ id: "resend_msg_fallback" });
+
+    const req = {
+      method: "POST",
+      user: {
+        uid: "user_fallback",
+        email: "fallback@example.com",
+        email_verified: false,
+        name: "Fallback Guest"
+      }
+    };
+    const res = createMockResponse();
+
+    await handleSendVerificationEmail(req, res);
+
+    const sentHtml = mockSend.mock.calls[0][0].html as string;
+    expect(sentHtml).toContain('href="https://sparkinn.firebaseapp.com/__/auth/action?mode=verifyEmail&amp;lang=en"');
+    expect(res.status).toHaveBeenCalledWith(200);
   });
 
   test("returns 500 if link generation fails", async () => {

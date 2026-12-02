@@ -1066,7 +1066,7 @@ function emailLayout(options: {
                     ? `<table role="presentation" cellspacing="0" cellpadding="0" style="margin: 28px 0 10px;">
                         <tr>
                           <td>
-                            <a class="button" href="${options.ctaUrl}" style="background: ${primary}; color: #ffffff; text-decoration: none; font-size: 15px; line-height: 1; font-weight: 800; padding: 15px 20px; border-radius: 8px; display: inline-block;">${escapeHtml(options.ctaLabel)}</a>
+                            <a class="button" href="${escapeHtml(options.ctaUrl)}" style="background: ${primary}; color: #ffffff; text-decoration: none; font-size: 15px; line-height: 1; font-weight: 800; padding: 15px 20px; border-radius: 8px; display: inline-block;">${escapeHtml(options.ctaLabel)}</a>
                           </td>
                         </tr>
                       </table>`
@@ -3352,7 +3352,7 @@ export async function handleEmailPreview(req: VercelRequest, res: VercelResponse
           html = sparkRewardsEmailVerificationEmail({
             guestName: "Maria Santos",
             email: "maria.santos@example.com",
-            verificationLink: siteUrl("/account/profile?emailVerified=true")
+            verificationLink: siteUrl("/verify-email?oobCode=sample-preview-code")
           });
           break;
         default:

@@ -144094,7 +144094,7 @@ var VERSION2;
 var init_VERSION = __esm({
   "../shared/VERSION.ts"() {
     "use strict";
-    VERSION2 = "2.36.2";
+    VERSION2 = "2.36.3";
   }
 });
 
@@ -229854,7 +229854,7 @@ function emailLayout(options) {
                 ${options.ctaLabel && options.ctaUrl ? `<table role="presentation" cellspacing="0" cellpadding="0" style="margin: 28px 0 10px;">
                         <tr>
                           <td>
-                            <a class="button" href="${options.ctaUrl}" style="background: ${primary}; color: #ffffff; text-decoration: none; font-size: 15px; line-height: 1; font-weight: 800; padding: 15px 20px; border-radius: 8px; display: inline-block;">${escapeHtml2(options.ctaLabel)}</a>
+                            <a class="button" href="${escapeHtml2(options.ctaUrl)}" style="background: ${primary}; color: #ffffff; text-decoration: none; font-size: 15px; line-height: 1; font-weight: 800; padding: 15px 20px; border-radius: 8px; display: inline-block;">${escapeHtml2(options.ctaLabel)}</a>
                           </td>
                         </tr>
                       </table>` : ""}
@@ -231338,7 +231338,7 @@ async function handleEmailPreview(req, res) {
           html = sparkRewardsEmailVerificationEmail({
             guestName: "Maria Santos",
             email: "maria.santos@example.com",
-            verificationLink: siteUrl("/account/profile?emailVerified=true")
+            verificationLink: siteUrl("/verify-email?oobCode=sample-preview-code")
           });
           break;
         default:
@@ -244506,11 +244506,23 @@ async function handleSendVerificationEmail(req, res) {
     }
     const email = authUser.email;
     const guestName = authUser.name || authUser.displayName || "";
+    const baseUrl2 = getServerBaseUrl();
     const actionCodeSettings = {
-      url: `${getServerBaseUrl()}/account/profile?emailVerified=true`,
+      url: `${baseUrl2}/account/profile?emailVerified=true`,
       handleCodeInApp: true
     };
-    const verificationLink = await adminAuth.generateEmailVerificationLink(email, actionCodeSettings);
+    const firebaseLink = await adminAuth.generateEmailVerificationLink(email, actionCodeSettings);
+    let verificationLink = firebaseLink;
+    try {
+      const parsed = new URL(firebaseLink);
+      const oobCode = parsed.searchParams.get("oobCode");
+      if (oobCode) {
+        const verifyUrl = new URL(`${baseUrl2}/verify-email`);
+        verifyUrl.searchParams.set("oobCode", oobCode);
+        verificationLink = verifyUrl.toString();
+      }
+    } catch {
+    }
     await sendVerificationEmailTrigger({
       guestName,
       email,

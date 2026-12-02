@@ -1744,12 +1744,33 @@ export async function handleSendVerificationEmail(req: any, res: any) {
     const email = authUser.email;
     const guestName = authUser.name || authUser.displayName || "";
 
+    const baseUrl = getServerBaseUrl();
     const actionCodeSettings = {
-      url: `${getServerBaseUrl()}/account/profile?emailVerified=true`,
+      url: `${baseUrl}/account/profile?emailVerified=true`,
       handleCodeInApp: true
     };
 
-    const verificationLink = await adminAuth.generateEmailVerificationLink(email, actionCodeSettings);
+    const firebaseLink = await adminAuth.generateEmailVerificationLink(email, actionCodeSettings);
+
+    // Route the email link through our own `/verify-email` confirmation page
+    // instead of Firebase's hosted `/__/auth/action` URL. Firebase's hosted
+    // handler auto-consumes the single-use `oobCode` on GET page load, so
+    // email security scanners (Microsoft Safe Links, Proofpoint, Mimecast,
+    // link previewers) burn the code before the guest clicks and Firebase
+    // then shows "expired or already used". `/verify-email` requires an
+    // explicit button click before calling `applyActionCode`.
+    let verificationLink = firebaseLink;
+    try {
+      const parsed = new URL(firebaseLink);
+      const oobCode = parsed.searchParams.get("oobCode");
+      if (oobCode) {
+        const verifyUrl = new URL(`${baseUrl}/verify-email`);
+        verifyUrl.searchParams.set("oobCode", oobCode);
+        verificationLink = verifyUrl.toString();
+      }
+    } catch {
+      // Fall back to the raw Firebase link if the URL shape is unexpected.
+    }
 
     await sendVerificationEmailTrigger({
       guestName,
