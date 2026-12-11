@@ -14,17 +14,13 @@ describe("Complimentary Enhancements (Dec 2026) — Admin App", () => {
       expect(contextSrc).toMatch(/extraBedCount:\s*typeof data\.extraBedCount === "number"/);
     });
 
-    it("BookingDrawerWorkspace renders compact header breakdown and exports 3-column BookingGuestBreakdownCard", () => {
+    it("BookingDrawerWorkspace renders compact header breakdown AND 3-column Guest Breakdown tile in the drawer header strip", () => {
+      expect(workspaceSrc).toMatch(/lg:grid-cols-3/);
       expect(workspaceSrc).toMatch(/data-testid="drawer-header-guest-breakdown"/);
-      expect(workspaceSrc).toMatch(/export function BookingGuestBreakdownCard/);
       expect(workspaceSrc).toMatch(/data-testid="booking-guest-breakdown-card"/);
       expect(workspaceSrc).toMatch(/data-testid="breakdown-adults"/);
       expect(workspaceSrc).toMatch(/data-testid="breakdown-children"/);
       expect(workspaceSrc).toMatch(/data-testid="breakdown-extra"/);
-    });
-
-    it("BookingsPage renders BookingGuestBreakdownCard inside the Overview tab", () => {
-      expect(bookingsPageSrc).toMatch(/<BookingGuestBreakdownCard booking=\{selectedBooking\} \/>/);
     });
   });
 
