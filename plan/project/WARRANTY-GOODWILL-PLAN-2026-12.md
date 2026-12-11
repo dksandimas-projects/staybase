@@ -9,11 +9,15 @@
 
 ---
 
-## Locked Decisions (2026-12-11)
+## Locked Decisions (2026-12-11 — Post `/grill-me`)
 
-- **Messenger Link (`#9`):** Icon right beside the Facebook icon in the Footer (`guest-app/src/components/Footer.tsx`), backed by a configurable `messengerUrl` in Admin Settings.
-- **Email Sender (`#12`):** Outbound `from` set to `noreply@sparkinnbohol.com` (all lowercase via `RESEND_FROM_EMAIL`), with configurable `Reply-To` defaulting to `sparkinn.reservations@gmail.com`.
-- **Intercom (`#5`):** Intermittent issue — audit and harden all checked-in paths end-to-end (guest QR resolution, config fetch isolation, server verification, room-status sync, and admin inbox visibility).
+- **Bug #3 (Carousel):** Per-photo loading spinner + shimmer overlay (no flash on cached images), error fallback, adjacent slide preloading, 44px Prev/Next targets.
+- **Bug #5 (Intercom):** Audit & harden all checked-in paths end-to-end; **auto-reopen** the room's Intercom thread on check-in AND always display every room with an active `checked-in` booking in the Active Inbox (even if `rooms.status` drifted).
+- **Bug #10 (Room Unblock):** One-click **"Unblock Room"** clears the room-level block (`status: "available"`, `blockedFrom: null`, `blockedTo: null`, `blockReason: ""`) **AND** cancels any active/overlapping `roomBlocks` for that room (with a confirmation note showing how many blocks will be cleared).
+- **Item #7 (Booking Drawer Guest Breakdown):** Hydrate `numAdults`, `numChildren`, `extraBedCount` in `AdminContext`; show compact breakdown in the drawer header (omitting zeros) **AND** a full 3-column breakdown card (Adults / Children / Extra Person) in the Overview tab.
+- **Item #8 (Booking Page Photo Layout):** Switch `/book` Step 1 room-type cards to a **stacked landscape layout** on both desktop & mobile (wide `16:9` / `16:10` photo banner on top, room details & rate below).
+- **Item #9 (Messenger Link):** Show a Messenger icon beside the Facebook icon in **both the Footer and Contact Us page**, backed by a configurable `messengerUrl` in Admin Settings (hidden automatically when blank).
+- **Item #12 (Email Sender & Reply-To):** Outbound `from` set to `noreply@sparkinnbohol.com` (all lowercase via `RESEND_FROM_EMAIL`), plus a **dedicated optional "Email Reply-To" field** in Settings (defaulting to `sparkinn.reservations@gmail.com`, falling back to Hotel Support Email if blank).
 
 ---
 
