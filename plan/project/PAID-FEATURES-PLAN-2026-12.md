@@ -24,6 +24,7 @@
    - 1-night late cancellation charge uses the **first night's room rate** (capped at booking subtotal for 1-night stays).
    - **Applies retroactively to existing un-cancelled bookings** (respecting any `corporate-override` snapshot), and on multi-room cancellations charges **1 night per cancelled room**.
    - **Partial deposit rule:** Retain up to what the guest actually paid (`retainedAmount = min(netCollected, penalty)`, `policyRefund = max(0, netCollected - penalty)`) — no extra invoice if their deposit was less than 1 night.
+   - **Guest Self-Cancellation Toggle (`guestCancellationEnabled`):** Instant-persisting toggle in Settings (default `true`). When toggled OFF, `/my-booking` hides the self-cancel button and shows a contact notice (Messenger + Phone), and `handleCancelBooking` rejects non-staff cancel requests (`403 GUEST_CANCELLATION_DISABLED`) while Staff/Admin cancellation remains active.
 3. **#6 Complimentary Breakfast Quota & #1 Promotions Manager:**
    - Free quota (default `2` per room per morning) applies to **any meal in the breakfast catalog**.
    - Allocated to the **first `N` ordered meals per room per morning** regardless of which guest slots ordered (so if Guest 2 skips breakfast, Guests 1 & 3 receive the 2 free meals; extra ordered meals beyond `N` pay catalog price).
@@ -64,8 +65,9 @@
   - In `evaluateCancelPreview`, when `penaltyMode === "nights"` and `!isBeforeCutoff`, compute `penaltyAmount = Math.min(subtotal, firstNightRate * penaltyNightsAfter)`, `retainedAmount = Math.min(netCollected, penaltyAmount)`, and `policyRefund = Math.max(0, netCollected - retainedAmount)`.
 - **Server (`guest-app/server/handlers/bookings.ts`):**
   - In `handleCancelPreview` and `handleCancelBooking`, resolve active live Settings policy retroactively for un-cancelled bookings (unless the booking carries a `corporate-override` snapshot), charging 1 night per cancelled room on multi-room cancellations.
-- **Admin (`admin-app/src/pages/SettingsPage.tsx`):**
-  - Add mode selector (`Percentage Refund` vs `N-Night Charge`), cutoff days input (default `3` days = `72` hours), penalty nights input (default `1`), and live policy text preview.
+- **Admin (`admin-app/src/pages/SettingsPage.tsx`) & Guest (`BookingLookupPage.tsx`):**
+  - Add mode selector (`Percentage Refund` vs `N-Night Charge`), cutoff days input (default `3` days = `72` hours), penalty nights input (default `1`), live policy text preview, and an instant-persisting **Allow Guest Self-Cancellation** toggle (`guestCancellationEnabled`, projected via `PublicHotelConfig`).
+  - When `guestCancellationEnabled === false`, `/my-booking` replaces the Cancel button with a Messenger/Phone contact notice and `handleCancelBooking` refuses non-staff cancel requests (`403 GUEST_CANCELLATION_DISABLED`).
 
 ---
 
