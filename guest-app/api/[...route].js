@@ -144094,7 +144094,7 @@ var VERSION2;
 var init_VERSION = __esm({
   "../shared/VERSION.ts"() {
     "use strict";
-    VERSION2 = "2.36.5";
+    VERSION2 = "2.36.6";
   }
 });
 
@@ -189429,8 +189429,10 @@ var init_hotel_config = __esm({
       domain: "sparkinnbohol.com",
       adminDomain: "admin.sparkinnbohol.com",
       supportEmail: "sparkinn.dev@gmail.com",
+      replyToEmail: "sparkinn.reservations@gmail.com",
       intercomGuestAppId: "",
       facebookUrl: "https://www.facebook.com/sparkinnbohol",
+      messengerUrl: "",
       instagramUrl: "https://www.instagram.com/sparkinnbohol",
       twitterHandle: "",
       checkInTime: "14:00",
@@ -229092,6 +229094,17 @@ async function loadHotelContact() {
 async function loadHotelTimes() {
   return resolveHotelTimes(await loadHotelConfigSource(), hotel_config_default, hotel_config_default.locale);
 }
+async function loadEmailReplyTo() {
+  const source = await loadHotelConfigSource();
+  const runtimeReplyTo = typeof source.replyToEmail === "string" ? source.replyToEmail.trim() : "";
+  if (runtimeReplyTo) return runtimeReplyTo;
+  const envReplyTo = String(process.env.RESEND_REPLY_TO_EMAIL || "").trim();
+  if (envReplyTo) return envReplyTo;
+  const configReplyTo = typeof hotel_config_default.replyToEmail === "string" ? String(hotel_config_default.replyToEmail).trim() : "";
+  if (configReplyTo) return configReplyTo;
+  const contact = resolveHotelContact(source, hotel_config_default);
+  return contact.supportEmail;
+}
 var CACHE_TTL_MS2, cachedSource, cachedAt2;
 var init_hotelContact2 = __esm({
   "server/lib/hotelContact.ts"() {
@@ -229883,13 +229896,13 @@ async function sendEmail(to3, subject, html, attachments, banner) {
   });
   const finalSubject = prefix + subject;
   try {
-    const replyContact = await loadHotelContact();
+    const replyToAddress = await loadEmailReplyTo();
     await resend.emails.send({
       from: FROM_EMAIL,
       to: to3,
       subject: finalSubject,
       html,
-      replyTo: replyContact.supportEmail,
+      replyTo: replyToAddress,
       attachments
     });
   } catch (error) {
@@ -231371,7 +231384,7 @@ var init_email = __esm({
     init_notifications();
     init_email_banner();
     init_test_runs();
-    FROM_ADDRESS = process.env.RESEND_FROM_EMAIL || hotel_config_default.supportEmail;
+    FROM_ADDRESS = process.env.RESEND_FROM_EMAIL || "noreply@sparkinnbohol.com";
     FROM_DISPLAY_NAME = process.env.RESEND_FROM_DISPLAY_NAME || "Spark Inn";
     FROM_EMAIL = FROM_ADDRESS.includes("<") ? FROM_ADDRESS : `${FROM_DISPLAY_NAME} <${FROM_ADDRESS}>`;
     ADMIN_EMAIL = process.env.RESEND_ADMIN_EMAIL || hotel_config_default.supportEmail;
@@ -250449,6 +250462,7 @@ function buildPublicHotelConfig(source, options) {
     supportEmail: contact.supportEmail,
     dpoEmail: contact.dpoEmail,
     facebookUrl: asString(config2.facebookUrl),
+    messengerUrl: asString(config2.messengerUrl),
     instagramUrl: asString(config2.instagramUrl),
     twitterHandle: asString(config2.twitterHandle),
     checkInTime: asString(config2.checkInTime),
@@ -251701,7 +251715,7 @@ async function handler(req, res) {
     }
     return res.status(200).json({
       success: true,
-      fromEmail: process.env.RESEND_FROM_EMAIL || hotel_config_default.supportEmail,
+      fromEmail: process.env.RESEND_FROM_EMAIL || "noreply@sparkinnbohol.com",
       adminEmail: process.env.RESEND_ADMIN_EMAIL || hotel_config_default.supportEmail
     });
   }

@@ -1968,7 +1968,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
     return res.status(200).json({
       success: true,
-      fromEmail: process.env.RESEND_FROM_EMAIL || config.supportEmail,
+      fromEmail: process.env.RESEND_FROM_EMAIL || "noreply@sparkinnbohol.com",
       adminEmail: process.env.RESEND_ADMIN_EMAIL || config.supportEmail
     });
   }

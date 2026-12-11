@@ -1,5 +1,5 @@
 import { VERSION, formatHotelAddress } from "@spark-inn/shared";
-import { Facebook, Instagram, Mail, MapPin, Phone, Twitter } from "lucide-react";
+import { Facebook, Instagram, Mail, MapPin, MessageCircle, Phone, Twitter } from "lucide-react";
 import { Link } from "react-router-dom";
 import config from "@config";
 import { resolveLogo } from "../utils/brand";
@@ -31,6 +31,7 @@ export function Footer() {
   const phone = contact?.frontDeskPhone || config.frontDeskPhone;
   const email = contact?.supportEmail || config.supportEmail;
   const facebook = contact?.facebookUrl ?? config.facebookUrl;
+  const messenger = contact?.messengerUrl ?? config.messengerUrl;
   const instagram = contact?.instagramUrl ?? config.instagramUrl;
   const twitterHandle = contact?.twitterHandle ?? config.twitterHandle;
   const twitterUrl = twitterHandle.startsWith("http")
@@ -81,12 +82,22 @@ export function Footer() {
           <div className="mt-5 flex gap-3 text-gray-300">
             {facebook && <a
               aria-label={`${config.brandName} on Facebook`}
-              className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-lg border border-white/10 transition hover:border-primary hover:text-primary-light"
+              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-white/10 transition hover:border-primary hover:text-primary-light"
               href={facebook}
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
             >
               <Facebook size={18} />
+            </a>}
+            {messenger && <a
+              data-testid="footer-messenger-link"
+              aria-label={`Message ${config.brandName} on Messenger`}
+              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-white/10 transition hover:border-primary hover:text-primary-light"
+              href={messenger}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <MessageCircle size={18} />
             </a>}
             {instagram && <a
               aria-label={`${config.brandName} on Instagram`}

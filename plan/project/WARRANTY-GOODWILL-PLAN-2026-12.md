@@ -2,7 +2,7 @@
 
 > **Requires:** `CLAUDE.md`, `plan/docs/GOTCHAS.md`
 > **Scope:** Sections 1.1 & 1.2 of Addendum No. 1 (3 Warranty Bug Fixes + 6 Complimentary Enhancements & Marketing Bonuses).
-> **Status:** Plan locked (2026-12-11) — ready for implementation.
+> **Status:** ✅ Completed & merged to `dev` (2026-12-11) — Batch 1 (`fix/warranty-bugs-dec-2026`) + Batch 2 (`feat/goodwill-enhancements-dec-2026`) both verified with unit tests, Playwright E2E specs, and clean TypeScript builds.
 > **Branches:**
 > 1. `fix/warranty-bugs-dec-2026` off `dev` (Priority Batch 1: Items `#3`, `#5`, `#10`)
 > 2. `feat/goodwill-enhancements-dec-2026` off `dev` (Batch 2: Items `#7`, `#8`, `#9`, `#12`, Social Share Readiness, `/llms.txt`)
@@ -150,7 +150,7 @@
 
 ## Verification & Rollout Checklist
 
-- [ ] Rebuild API bundle (`npm run build:api -w guest-app`) after any `guest-app/server/` or `shared/` changes.
-- [ ] Run `shared`, `guest-app`, and `admin-app` test suites + TypeScript typecheck on both apps.
-- [ ] Update relevant feature MDs, `plan/project/ROADMAP.md`, and `plan/docs/DECISIONS-FEATURES.md`, then run `npm run docs:audit`.
-- [ ] Deploy Batch 1 (`fix/warranty-bugs-dec-2026`) first on priority, followed by Batch 2 (`feat/goodwill-enhancements-dec-2026`).
+- [x] Rebuild API bundle (`npm run build:api -w guest-app`) after any `guest-app/server/` or `shared/` changes.
+- [x] Run `shared`, `guest-app`, and `admin-app` test suites + TypeScript typecheck on both apps.
+- [x] Add Playwright E2E specs (`e2e/tests/warranty-bugs-dec-2026.spec.ts` and `e2e/tests/goodwill-enhancements-dec-2026.spec.ts`).
+- [ ] Deploy `dev` → staging/production (and verify `RESEND_FROM_EMAIL=noreply@sparkinnbohol.com` in Vercel env).

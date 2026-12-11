@@ -118,6 +118,30 @@ export async function loadHotelTimes(): Promise<HotelTimes> {
 }
 
 /**
+ * Resolves the configurable `Reply-To` address for outbound transactional emails:
+ *   1. `settings/hotelConfig.replyToEmail` (Admin Settings override)
+ *   2. `process.env.RESEND_REPLY_TO_EMAIL` (env override)
+ *   3. `config.replyToEmail` (deploy-time default, e.g. sparkinn.reservations@gmail.com)
+ *   4. Resolved hotel `supportEmail`
+ */
+export async function loadEmailReplyTo(): Promise<string> {
+  const source = await loadHotelConfigSource();
+  const runtimeReplyTo = typeof source.replyToEmail === "string" ? source.replyToEmail.trim() : "";
+  if (runtimeReplyTo) return runtimeReplyTo;
+
+  const envReplyTo = String(process.env.RESEND_REPLY_TO_EMAIL || "").trim();
+  if (envReplyTo) return envReplyTo;
+
+  const configReplyTo = typeof (config as any).replyToEmail === "string"
+    ? String((config as any).replyToEmail).trim()
+    : "";
+  if (configReplyTo) return configReplyTo;
+
+  const contact = resolveHotelContact(source, config);
+  return contact.supportEmail;
+}
+
+/**
  * Drops the cached document. Used by the tests so each case resolves
  * a fresh document.
  */

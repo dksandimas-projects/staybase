@@ -234,6 +234,7 @@ export function buildPublicHotelConfig(
     supportEmail: contact.supportEmail,
     dpoEmail: contact.dpoEmail,
     facebookUrl: asString(config.facebookUrl),
+    messengerUrl: asString(config.messengerUrl),
     instagramUrl: asString(config.instagramUrl),
     twitterHandle: asString(config.twitterHandle),
     checkInTime: asString(config.checkInTime),
