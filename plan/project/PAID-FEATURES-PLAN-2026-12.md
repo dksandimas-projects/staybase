@@ -12,7 +12,7 @@
 1. **Milestone A (`feat/occupancy-cap-and-booking-toggle`):** `#2` Per-Room Max Total Occupancy Cap + `#13` Separate Public & Corporate Online Booking Toggles.
 2. **Milestone B (`feat/night-based-cancellation-policy`):** `#4` Configurable Night-Based Cancellation Policy.
 3. **Milestone C (`feat/complimentary-breakfast-quota` → `feat/promotions-manager`):** `#6` Configurable Complimentary Breakfast Quota + `#1` Promotions Manager (Phase 1 MVP, plus optional Phase 2 if client selects Section 1.4).
-4. **Milestone D (`feat/booking-edit-approval`):** `#11` Booking Edit & Rate Override with Admin Approval.
+4. **Milestone D (`feat/booking-edit-approval`):** `#11` Booking Edit, Rate Override & Payment Correction with Admin Approval.
 
 ---
 
@@ -34,10 +34,11 @@
 4. **#13 Disable Online Booking Toggles:**
    - **Two separate instant-persisting toggles** in Settings (write immediately on click per `GOTCHAS.md` IFS-01, default `true`): **Public Online Booking (`/book`)** (`onlineBookingEnabled`) and **Corporate Online Booking (`/corporate/book`)** (`corporateBookingEnabled`).
    - When disabled, show the **Maintenance Card on `/book` (or `/corporate/book`) only** (with Messenger + Phone CTAs) — **no extra banner on the Homepage**. `/my-booking` and Admin walk-ins always stay enabled.
-5. **#11 Booking Edit & Rate Override with Admin Approval:**
+5. **#11 Booking Edit, Rate Override & Payment Correction with Admin Approval:**
    - Editable on all **active bookings up through `checked-in`** (`pending`, `payment-uploaded`, `payment-confirmed`, `confirmed`, `checked-in`); blocked on `checked-out` and `cancelled`.
    - **One pending edit request per booking at a time:** Front Desk can withdraw/cancel their pending request to submit a new one, or Admin approves/rejects it first.
-   - **Room-scoped:** Edits apply to that single room/booking only, automatically updating the parent reservation's total when part of a multi-room booking.
+   - **Room-scoped (booking details) / Reservation-scoped (payment corrections):** Booking field edits apply to that single room/booking only, automatically updating the parent reservation's total when part of a multi-room booking. Recorded payment corrections (amount, payment method, transaction reference) target the specific payment entry in the folio ledger.
+   - **Audit-safe payment correction (Void & Replace — never hard-deleted):** When a payment correction is approved (or applied directly by Admin), the server marks the original payment entry `voided: true` (with `voidedAt`, `voidedBy`, `voidReason`, `replacedByPaymentId`) and appends the corrected replacement entry in the same transaction. Folio totals, receipts, Daily Close, and Reports exclude voided entries so miskeyed payments do **not** inflate Refunds, while the Folio payment history and History tab keep the struck-through voided record + reason for full auditability.
    - If an approved price reduction makes `totalPaid > newTotalPrice`, surface the negative balance using the existing **"Overpaid ₱X"** display in the Booking Drawer Folio header so staff can record a manual refund via the existing Refund flow.
    - Admin approval / direct-edit modal includes an optional **"Notify guest by email"** checkbox (default unchecked for typo/internal fixes; checkable for date/room/price changes).
 
@@ -87,15 +88,19 @@
 
 ---
 
-### Milestone D — `#11` Booking Edit & Rate Override with Admin Approval
-- **Collection & Rules:** `bookingEditRequests/{requestId}` (`allow read: if isStaff(); allow write: if false;` — server Admin SDK only).
+### Milestone D — `#11` Booking Edit, Rate Override & Payment Correction with Admin Approval
+- **Collection & Rules:** `bookingEditRequests/{requestId}` (`allow read: if isStaff(); allow write: if false;` — server Admin SDK only). Supports both booking field edits (`kind: "booking-edit"`) and recorded payment corrections (`kind: "payment-correction"`).
 - **API Actions (`guest-app/server/handlers/booking-edits.ts` registered in `apiRouter.ts`):**
   - `POST /api/bookings/edit-request` (`isStaff()` — enforces one pending request per booking; supports `applyImmediately: true` when caller is `isAdmin()`).
   - `POST /api/bookings/edit-request/withdraw` (`isStaff()` — lets requester cancel their pending request).
-  - `POST /api/bookings/edit-request/approve` (`isAdmin()` — transactional apply obeying FOL-03, re-verifies room availability if dates/room changed, updates room booking + parent reservation total, writes `bookings.edit-approved` audit row, optionally sends guest email if checked).
+  - `POST /api/bookings/edit-request/approve` (`isAdmin()` — transactional apply obeying FOL-03: for booking edits, re-verifies room availability if dates/room changed and updates room booking + parent reservation total; for payment corrections, marks original payment doc `voided: true` with audit metadata and appends the corrected replacement entry + refreshes denormalized `onsitePayments[]` and balance; writes `bookings.edit-approved` or `bookings.payment-corrected` audit row; optionally sends guest email if checked).
   - `POST /api/bookings/edit-request/reject` (`isAdmin()` — marks rejected with reason + audit row).
-- **Editable Fields:** Guest name/email/phone, stay dates, room type/number, adults/children/extra beds, manual rate/total override (with required reason). Allowed on `pending`, `payment-uploaded`, `payment-confirmed`, `confirmed`, `checked-in`; blocked on `checked-out` and `cancelled`.
-- **Admin UI (`AdminContext.tsx`, `BookingsPage.tsx`):** Live `bookingEditRequests` listener (staff UID dep per RPT-01), **"Edit Booking / Override Rate"** modal in Booking Drawer, Admin side-by-side **Pending Edit Approval** card (before → after diff, price/balance delta, optional "Notify guest by email" checkbox), and Pending Edits filter badge.
+- **Editable Fields:**
+  - **Booking details:** Guest name/email/phone, stay dates, room type/number, adults/children/extra beds, manual rate/total override (with required reason).
+  - **Recorded payments:** Amount, payment method, and transaction reference on any non-voided positive payment entry (with required reason; executed as void-and-replace so the ledger remains append-only and never inflates Refunds).
+  - Allowed on `pending`, `payment-uploaded`, `payment-confirmed`, `confirmed`, `checked-in`; blocked on `checked-out` and `cancelled`.
+- **Ledger & Reports Readers (`shared/utils/bookingPaidAmount.ts`, `shared/utils/bookingFolio.ts`, `admin-app/src/utils/bookingPaymentEntries.ts`, `ReportsPage.tsx`):** Filter out `voided === true` entries from `totalPaid`, balance, Daily Close, and Reports totals while displaying struck-through voided entries with reason in the Folio payment history.
+- **Admin UI (`AdminContext.tsx`, `BookingsPage.tsx`):** Live `bookingEditRequests` listener (staff UID dep per RPT-01), **"Edit Booking / Override Rate"** modal in Booking Drawer, **"Request Correction" / "Correct Payment"** action on each Folio payment row, Admin side-by-side **Pending Edit Approval** card (before → after diff, price/balance delta, optional "Notify guest by email" checkbox), and Pending Edits filter badge.
 
 ---
 
