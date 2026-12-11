@@ -76,7 +76,7 @@ describe("Bookings & Store Orders UX Improvements", () => {
       expect(src).toMatch(/data-testid="store-orders-tab-badge"/);
     });
 
-    it("renders Export CSV, Print, Pagination, Store Order quick-advance, Room-to-Booking jump, and compact resolved early check-in banner", () => {
+    it("renders Export CSV, Print, Pagination, Store Order quick-advance, Room-to-Booking jump, and collapsible early check-in banner", () => {
       expect(src).toMatch(/data-testid="export-filtered-csv-btn"/);
       expect(src).toMatch(/data-testid="print-list-btn"/);
       expect(src).toMatch(/data-testid="table-pagination"/);
@@ -84,18 +84,22 @@ describe("Bookings & Store Orders UX Improvements", () => {
       expect(src).toMatch(/data-testid=\{`store-jump-booking-\$\{row\.orderRef\}`\}/);
       expect(src).toMatch(/data-testid="early-checkin-resolved-banner"/);
       expect(src).toMatch(/data-testid="expand-early-checkin-btn"/);
+      expect(src).toMatch(/aria-expanded=\{isExpanded\}/);
+      expect(src).toMatch(/handleToggleEarlyCheckIn/);
     });
   });
 
   describe("BookingDrawerWorkspace polish", () => {
     const drawerSrc = readFileSync(resolve(__dirname, "../components/BookingDrawerWorkspace.tsx"), "utf8");
 
-    it("includes copyable booking ref, clickable mailto/tel, merged Payment & Folio card, Actions & Emails tab, and tab badges", () => {
+    it("includes copyable booking ref, clickable mailto/tel, merged Payment & Folio card, Actions & Emails tab, collapsible special requests editor, and tab badges", () => {
       expect(drawerSrc).toMatch(/data-testid="copy-booking-ref-btn"/);
       expect(drawerSrc).toMatch(/href=\{`mailto:\$\{booking\.guestEmail\}`\}/);
       expect(drawerSrc).toMatch(/href=\{`tel:\$\{String\(booking\.guestPhone/);
       expect(drawerSrc).toMatch(/data-testid="booking-payment-summary-card"/);
       expect(drawerSrc).toMatch(/desktopLabel:\s*"Actions & Emails"/);
+      expect(drawerSrc).toMatch(/data-testid="special-requests-editor-toggle"/);
+      expect(drawerSrc).toMatch(/aria-expanded=\{isExpanded\}/);
       expect(drawerSrc).toMatch(/data-testid="tab-badge-folio"/);
       expect(drawerSrc).toMatch(/data-testid="tab-badge-breakfast"/);
       expect(drawerSrc).toMatch(/data-testid="tab-badge-checkin"/);

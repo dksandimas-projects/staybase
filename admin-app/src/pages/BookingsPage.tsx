@@ -1015,7 +1015,7 @@ export function BookingsPage() {
   const [bookingPage, setBookingPage] = useState<number>(1);
   const [storePage, setStorePage] = useState<number>(1);
   const [quickAdvancingOrderId, setQuickAdvancingOrderId] = useState<string | null>(null);
-  const [expandedEarlyCheckInId, setExpandedEarlyCheckInId] = useState<string | null>(null);
+  const [earlyCheckInToggle, setEarlyCheckInToggle] = useState<{ bookingId: string; open: boolean } | null>(null);
 
   // Per FSO-13 (2026-11-23): a filter RESET must go through ONE
   // `writeParams` call.
@@ -7929,9 +7929,20 @@ export function BookingsPage() {
                   </div>
                 ) : (
                   <div className="space-y-3 rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-xs text-emerald-900">
-                    <div>
-                      <p className="font-bold">Grant early check-in</p>
-                      <p className="mt-1 text-emerald-800">Add an early arrival time directly to this booking. The guest will be notified by email.</p>
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="font-bold">Grant early check-in</p>
+                        <p className="mt-1 text-emerald-800">Add an early arrival time directly to this booking. The guest will be notified by email.</p>
+                      </div>
+                      <button
+                        type="button"
+                        aria-expanded={true}
+                        onClick={() => setEarlyCheckInAction(null)}
+                        className="inline-flex shrink-0 items-center gap-1 rounded px-2 py-1 text-[11px] font-bold text-emerald-800 transition hover:bg-emerald-100"
+                      >
+                        Collapse
+                        <ChevronDown size={14} className="rotate-180" aria-hidden="true" />
+                      </button>
                     </div>
                     <div className="space-y-3 border-t border-emerald-200 pt-3">
                       <label className="flex flex-col gap-1 text-[10px] font-bold uppercase tracking-wider text-emerald-800">
@@ -8017,217 +8028,234 @@ export function BookingsPage() {
                 approved: "bg-emerald-50 border-emerald-200 text-emerald-800",
                 declined: "bg-red-50 border-red-200 text-red-700"
               };
-              const isExpanded = !isResolved
-                || Boolean(earlyCheckInAction)
-                || expandedEarlyCheckInId === selectedBooking.id;
+              const isExpanded = Boolean(earlyCheckInAction)
+                || (earlyCheckInToggle?.bookingId === selectedBooking.id
+                  ? earlyCheckInToggle.open
+                  : !isResolved);
 
-              if (isResolved && !isExpanded) {
-                return (
-                  <div
-                    data-testid="early-checkin-resolved-banner"
-                    className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3.5 py-2.5 text-xs ${statusColors[eci.status as keyof typeof statusColors] || "bg-gray-50 border-gray-200 text-gray-700"}`}
-                  >
-                    <div className="flex min-w-0 flex-wrap items-center gap-2">
-                      {eci.status === "approved" ? (
-                        <CheckCircle2 size={14} className="shrink-0 text-emerald-600" aria-hidden="true" />
-                      ) : (
-                        <XCircle size={14} className="shrink-0 text-red-600" aria-hidden="true" />
-                      )}
-                      <span className="font-bold">
-                        Early check-in {isStaffGranted && eci.status === "approved" ? "granted" : eci.status}
-                        {eci.status === "approved" && (eci.confirmedTime || eci.requestedTime)
-                          ? ` for ${eci.confirmedTime || eci.requestedTime}`
-                          : ""}
-                      </span>
-                      {eci.notes && (
-                        <span className="truncate italic opacity-80">"{eci.notes}"</span>
-                      )}
-                    </div>
-                    {canManage && (
-                      <button
-                        type="button"
-                        data-testid="expand-early-checkin-btn"
-                        onClick={() => setExpandedEarlyCheckInId(selectedBooking.id)}
-                        className="rounded px-2 py-1 text-[11px] font-bold underline hover:opacity-80"
-                      >
-                        Change
-                      </button>
-                    )}
-                  </div>
-                );
-              }
+              const handleToggleEarlyCheckIn = () => {
+                if (isExpanded) {
+                  setEarlyCheckInAction(null);
+                  setEarlyCheckInToggle({ bookingId: selectedBooking.id, open: false });
+                  return;
+                }
+                setEarlyCheckInToggle({ bookingId: selectedBooking.id, open: true });
+              };
+
+              const summaryTime = eci.confirmedTime || eci.requestedTime;
+              const statusLabel = isStaffGranted && eci.status === "approved" ? "granted" : eci.status;
+              const toggleLabel = isExpanded
+                ? "Collapse"
+                : (!isResolved ? "Review" : (canManage ? "Change" : "Details"));
 
               return (
-                <div className="space-y-3">
-                  <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-gray-400">
-                    <Clock size={14} className="text-primary" />
-                    {isStaffGranted ? "Early Check-In Grant" : "Early Check-In Request"}
-                  </h3>
-                  <div className={`rounded-lg border p-4 space-y-3 text-xs ${statusColors[eci.status as keyof typeof statusColors] || "bg-gray-50 border-gray-200 text-gray-700"}`}>
-                    <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <p className="font-bold uppercase tracking-wide text-[10px]">
-                        Status: {isStaffGranted && eci.status === "approved" ? "granted" : eci.status}
-                      </p>
-                      {eci.resolvedBy && (
-                        <span className="text-[10px] text-gray-500">Resolved by {eci.resolvedBy}</span>
+                <div
+                  data-testid="early-checkin-resolved-banner"
+                  className={`overflow-hidden rounded-lg border text-xs ${statusColors[eci.status as keyof typeof statusColors] || "bg-gray-50 border-gray-200 text-gray-700"}`}
+                >
+                  <button
+                    type="button"
+                    data-testid="expand-early-checkin-btn"
+                    aria-expanded={isExpanded}
+                    onClick={handleToggleEarlyCheckIn}
+                    className="flex min-h-[44px] w-full flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-left transition hover:bg-black/[0.03]"
+                  >
+                    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                      {eci.status === "approved" ? (
+                        <CheckCircle2 size={14} className="shrink-0 text-emerald-600" aria-hidden="true" />
+                      ) : eci.status === "declined" ? (
+                        <XCircle size={14} className="shrink-0 text-red-600" aria-hidden="true" />
+                      ) : (
+                        <Clock size={14} className="shrink-0 text-amber-600" aria-hidden="true" />
+                      )}
+                      <span className="font-bold">
+                        Early check-in {statusLabel}
+                        {(eci.status === "approved" || eci.status === "requested") && summaryTime
+                          ? ` for ${summaryTime}`
+                          : ""}
+                      </span>
+                      {!isExpanded && eci.notes && (
+                        <span className="min-w-0 truncate italic opacity-80">"{eci.notes}"</span>
                       )}
                     </div>
+                    <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-bold">
+                      {toggleLabel}
+                      <ChevronDown
+                        size={14}
+                        aria-hidden="true"
+                        className={`transition-transform duration-150 ${isExpanded ? "rotate-180" : ""}`}
+                      />
+                    </span>
+                  </button>
 
-                    <div className="grid gap-1.5 sm:grid-cols-2 text-xs">
-                      <div>
-                        <p className="text-[10px] text-gray-500 uppercase font-bold">{isStaffGranted ? "Granted Time" : "Requested Time"}</p>
-                        <p className="font-semibold text-gray-900">{eci.requestedTime || "Not specified"}</p>
-                      </div>
-                      <div>
-                        <p className="text-[10px] text-gray-500 uppercase font-bold">{isStaffGranted ? "Granted" : "Submitted"}</p>
-                        <p className="font-semibold text-gray-900">{eci.requestedAt ? new Date(eci.requestedAt).toLocaleDateString(config.locale, { month: "short", day: "numeric", year: "numeric" }) : "—"}</p>
-                      </div>
-                      {eci.notes && (
-                        <div className="sm:col-span-2">
-                          <p className="text-[10px] text-gray-500 uppercase font-bold">Guest Notes</p>
-                          <p className="italic text-gray-700">"{eci.notes}"</p>
-                        </div>
-                      )}
-                      {eci.staffNote && (
-                        <div className="sm:col-span-2">
-                          <p className="text-[10px] text-gray-500 uppercase font-bold">Staff Note</p>
-                          <p className="italic text-gray-700">"{eci.staffNote}"</p>
-                        </div>
-                      )}
-                    </div>
-
-                    {!earlyCheckInAction && canManage && (
-                      <div className="flex gap-2 pt-1 border-t border-current/10">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEarlyCheckInAction("approve");
-                            setEarlyCheckInTimeOverride(
-                              EARLY_CHECKIN_TIME_OPTIONS.includes(eci.confirmedTime || eci.requestedTime)
-                                ? (eci.confirmedTime || eci.requestedTime)
-                                : EARLY_CHECKIN_DEFAULT_TIME
-                            );
-                            setEarlyCheckInStaffNote("");
-                          }}
-                          className="flex-grow min-h-[36px] inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-[11px] font-bold text-white shadow-sm transition active:scale-95"
-                        >
-                          <CheckCircle2 size={13} />
-                          {isStaffGranted ? "Change time" : (isResolved && eci.status === "approved" ? "Re-approve" : "Approve")}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEarlyCheckInAction("decline");
-                            setEarlyCheckInTimeOverride("");
-                            setEarlyCheckInStaffNote("");
-                          }}
-                          className="flex-grow min-h-[36px] inline-flex items-center justify-center gap-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-[11px] font-bold text-red-600 transition"
-                        >
-                          <XCircle size={13} />
-                          {isStaffGranted ? "Remove grant" : (isResolved && eci.status === "declined" ? "Re-decline" : "Decline")}
-                        </button>
-                      </div>
-                    )}
-
-                    {!canManage && (
-                      <p className="border-t border-current/10 pt-2 text-[10px] font-semibold text-gray-600">
-                        Granted by an administrator. Admin access is required to change it.
-                      </p>
-                    )}
-
-                    {earlyCheckInAction && (
-                      <div className="space-y-3 border-t border-current/10 pt-3">
-                        <p className="text-xs font-bold text-gray-800">
-                          {isStaffGranted
-                            ? (earlyCheckInAction === "approve" ? "Change Early Check-In Time" : "Remove Early Check-In")
-                            : (earlyCheckInAction === "approve" ? "Confirm Approval" : "Confirm Decline")}
+                  {isExpanded && (
+                    <div className="space-y-3 border-t border-current/10 p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-[10px] font-bold uppercase tracking-wide">
+                          {isStaffGranted ? "Early Check-In Grant" : "Early Check-In Request"} · Status: {statusLabel}
                         </p>
-
-                        {earlyCheckInAction === "approve" && (
-                          <label className="flex flex-col gap-1 text-[10px] font-bold uppercase tracking-wider text-gray-500">
-                            Confirmed Check-In Time
-                            <select
-                              value={earlyCheckInTimeOverride}
-                              onChange={(e) => setEarlyCheckInTimeOverride(e.target.value)}
-                              className="min-h-[36px] w-full rounded border border-gray-200 bg-white px-2 text-xs text-gray-900 outline-none"
-                            >
-                              {EARLY_CHECKIN_TIME_OPTIONS.map((time) => (
-                                <option key={time} value={time}>{time}</option>
-                              ))}
-                            </select>
-                          </label>
+                        {eci.resolvedBy && (
+                          <span className="text-[10px] text-gray-500">Resolved by {eci.resolvedBy}</span>
                         )}
+                      </div>
 
-                        <label className="flex flex-col gap-1 text-[10px] font-bold uppercase tracking-wider text-gray-500">
-                          Staff Note (sent to guest)
-                          <textarea
-                            value={earlyCheckInStaffNote}
-                            onChange={(e) => setEarlyCheckInStaffNote(e.target.value)}
-                            placeholder={
-                              earlyCheckInAction === "approve"
-                                ? "e.g. Room will be ready by 10 AM, please proceed to front desk..."
-                                : "e.g. All rooms are occupied until standard check-in time..."
-                            }
-                            rows={2}
-                            className="w-full rounded border border-gray-200 bg-white p-2 text-xs text-gray-800 outline-none resize-none"
-                          />
-                        </label>
+                      <div className="grid gap-1.5 text-xs sm:grid-cols-2">
+                        <div>
+                          <p className="text-[10px] font-bold uppercase text-gray-500">{isStaffGranted ? "Granted Time" : "Requested Time"}</p>
+                          <p className="font-semibold text-gray-900">{eci.requestedTime || "Not specified"}</p>
+                        </div>
+                        <div>
+                          <p className="text-[10px] font-bold uppercase text-gray-500">{isStaffGranted ? "Granted" : "Submitted"}</p>
+                          <p className="font-semibold text-gray-900">{eci.requestedAt ? new Date(eci.requestedAt).toLocaleDateString(config.locale, { month: "short", day: "numeric", year: "numeric" }) : "—"}</p>
+                        </div>
+                        {eci.notes && (
+                          <div className="sm:col-span-2">
+                            <p className="text-[10px] font-bold uppercase text-gray-500">Guest Notes</p>
+                            <p className="italic text-gray-700">"{eci.notes}"</p>
+                          </div>
+                        )}
+                        {eci.staffNote && (
+                          <div className="sm:col-span-2">
+                            <p className="text-[10px] font-bold uppercase text-gray-500">Staff Note</p>
+                            <p className="italic text-gray-700">"{eci.staffNote}"</p>
+                          </div>
+                        )}
+                      </div>
 
-                        <div className="flex gap-2">
+                      {!earlyCheckInAction && canManage && (
+                        <div className="flex gap-2 border-t border-current/10 pt-2">
                           <button
                             type="button"
-                            disabled={isResolvingEarlyCheckIn}
-                            onClick={async () => {
-                              setIsResolvingEarlyCheckIn(true);
-                              try {
-                                const status = earlyCheckInAction === "approve" ? "approved" : "declined";
-                                const confirmedTime = status === "approved" ? (earlyCheckInTimeOverride || undefined) : undefined;
-                                const result = await resolveEarlyCheckin(selectedBooking.id, status, earlyCheckInStaffNote || undefined, confirmedTime);
-                                if (!result.success) {
-                                  toast.error("Failed to resolve", result.error || "An unexpected error occurred.");
-                                } else {
-                                  toast.success(
-                                    isStaffGranted
-                                      ? (earlyCheckInAction === "approve" ? "Early check-in updated" : "Early check-in removed")
-                                      : (earlyCheckInAction === "approve" ? "Early check-in approved" : "Early check-in declined"),
-                                    "Guest will be notified by email."
-                                  );
-                                  setEarlyCheckInAction(null);
-                                  syncSelectedBooking({
-                                    earlyCheckIn: {
-                                      ...eci,
-                                      status,
-                                      resolvedAt: new Date().toISOString(),
-                                      resolvedBy: currentUser?.email || "Staff",
-                                      staffNote: earlyCheckInStaffNote || null,
-                                      confirmedTime: confirmedTime || null
-                                    }
-                                  } as Partial<Booking>);
-                                }
-                              } finally {
-                                setIsResolvingEarlyCheckIn(false);
-                              }
+                            onClick={() => {
+                              setEarlyCheckInAction("approve");
+                              setEarlyCheckInTimeOverride(
+                                EARLY_CHECKIN_TIME_OPTIONS.includes(eci.confirmedTime || eci.requestedTime)
+                                  ? (eci.confirmedTime || eci.requestedTime)
+                                  : EARLY_CHECKIN_DEFAULT_TIME
+                              );
+                              setEarlyCheckInStaffNote("");
                             }}
-                            className={`flex-grow min-h-[36px] inline-flex items-center justify-center gap-1.5 rounded-lg text-[11px] font-bold text-white shadow-sm transition active:scale-95 disabled:opacity-60 ${
-                              earlyCheckInAction === "approve" ? "bg-emerald-600 hover:bg-emerald-700" : "bg-red-600 hover:bg-red-700"
-                            }`}
+                            className="inline-flex min-h-[36px] flex-grow items-center justify-center gap-1.5 rounded-lg bg-emerald-600 text-[11px] font-bold text-white shadow-sm transition hover:bg-emerald-700 active:scale-95"
                           >
-                            {isResolvingEarlyCheckIn ? <Loader2 size={13} className="animate-spin" /> : null}
-                            {isStaffGranted
-                              ? (earlyCheckInAction === "approve" ? "Update & notify guest" : "Remove & notify guest")
-                              : (earlyCheckInAction === "approve" ? "Send Approval" : "Send Decline")}
+                            <CheckCircle2 size={13} />
+                            {isStaffGranted ? "Change time" : (isResolved && eci.status === "approved" ? "Re-approve" : "Approve")}
                           </button>
                           <button
                             type="button"
-                            onClick={() => setEarlyCheckInAction(null)}
-                            className="min-h-[36px] rounded-lg border border-gray-250 px-4 text-[11px] font-bold text-gray-700 hover:bg-gray-50"
+                            onClick={() => {
+                              setEarlyCheckInAction("decline");
+                              setEarlyCheckInTimeOverride("");
+                              setEarlyCheckInStaffNote("");
+                            }}
+                            className="inline-flex min-h-[36px] flex-grow items-center justify-center gap-1.5 rounded-lg bg-red-50 text-[11px] font-bold text-red-600 transition hover:bg-red-100"
                           >
-                            Cancel
+                            <XCircle size={13} />
+                            {isStaffGranted ? "Remove grant" : (isResolved && eci.status === "declined" ? "Re-decline" : "Decline")}
                           </button>
                         </div>
-                      </div>
-                    )}
-                  </div>
+                      )}
+
+                      {!canManage && (
+                        <p className="border-t border-current/10 pt-2 text-[10px] font-semibold text-gray-600">
+                          Granted by an administrator. Admin access is required to change it.
+                        </p>
+                      )}
+
+                      {earlyCheckInAction && (
+                        <div className="space-y-3 border-t border-current/10 pt-3">
+                          <p className="text-xs font-bold text-gray-800">
+                            {isStaffGranted
+                              ? (earlyCheckInAction === "approve" ? "Change Early Check-In Time" : "Remove Early Check-In")
+                              : (earlyCheckInAction === "approve" ? "Confirm Approval" : "Confirm Decline")}
+                          </p>
+
+                          {earlyCheckInAction === "approve" && (
+                            <label className="flex flex-col gap-1 text-[10px] font-bold uppercase tracking-wider text-gray-500">
+                              Confirmed Check-In Time
+                              <select
+                                value={earlyCheckInTimeOverride}
+                                onChange={(e) => setEarlyCheckInTimeOverride(e.target.value)}
+                                className="min-h-[36px] w-full rounded border border-gray-200 bg-white px-2 text-xs text-gray-900 outline-none"
+                              >
+                                {EARLY_CHECKIN_TIME_OPTIONS.map((time) => (
+                                  <option key={time} value={time}>{time}</option>
+                                ))}
+                              </select>
+                            </label>
+                          )}
+
+                          <label className="flex flex-col gap-1 text-[10px] font-bold uppercase tracking-wider text-gray-500">
+                            Staff Note (sent to guest)
+                            <textarea
+                              value={earlyCheckInStaffNote}
+                              onChange={(e) => setEarlyCheckInStaffNote(e.target.value)}
+                              placeholder={
+                                earlyCheckInAction === "approve"
+                                  ? "e.g. Room will be ready by 10 AM, please proceed to front desk..."
+                                  : "e.g. All rooms are occupied until standard check-in time..."
+                              }
+                              rows={2}
+                              className="w-full resize-none rounded border border-gray-200 bg-white p-2 text-xs text-gray-800 outline-none"
+                            />
+                          </label>
+
+                          <div className="flex gap-2">
+                            <button
+                              type="button"
+                              disabled={isResolvingEarlyCheckIn}
+                              onClick={async () => {
+                                setIsResolvingEarlyCheckIn(true);
+                                try {
+                                  const status = earlyCheckInAction === "approve" ? "approved" : "declined";
+                                  const confirmedTime = status === "approved" ? (earlyCheckInTimeOverride || undefined) : undefined;
+                                  const result = await resolveEarlyCheckin(selectedBooking.id, status, earlyCheckInStaffNote || undefined, confirmedTime);
+                                  if (!result.success) {
+                                    toast.error("Failed to resolve", result.error || "An unexpected error occurred.");
+                                  } else {
+                                    toast.success(
+                                      isStaffGranted
+                                        ? (earlyCheckInAction === "approve" ? "Early check-in updated" : "Early check-in removed")
+                                        : (earlyCheckInAction === "approve" ? "Early check-in approved" : "Early check-in declined"),
+                                      "Guest will be notified by email."
+                                    );
+                                    setEarlyCheckInAction(null);
+                                    setEarlyCheckInToggle({ bookingId: selectedBooking.id, open: false });
+                                    syncSelectedBooking({
+                                      earlyCheckIn: {
+                                        ...eci,
+                                        status,
+                                        resolvedAt: new Date().toISOString(),
+                                        resolvedBy: currentUser?.email || "Staff",
+                                        staffNote: earlyCheckInStaffNote || null,
+                                        confirmedTime: confirmedTime || null
+                                      }
+                                    } as Partial<Booking>);
+                                  }
+                                } finally {
+                                  setIsResolvingEarlyCheckIn(false);
+                                }
+                              }}
+                              className={`inline-flex min-h-[36px] flex-grow items-center justify-center gap-1.5 rounded-lg text-[11px] font-bold text-white shadow-sm transition active:scale-95 disabled:opacity-60 ${
+                                earlyCheckInAction === "approve" ? "bg-emerald-600 hover:bg-emerald-700" : "bg-red-600 hover:bg-red-700"
+                              }`}
+                            >
+                              {isResolvingEarlyCheckIn ? <Loader2 size={13} className="animate-spin" /> : null}
+                              {isStaffGranted
+                                ? (earlyCheckInAction === "approve" ? "Update & notify guest" : "Remove & notify guest")
+                                : (earlyCheckInAction === "approve" ? "Send Approval" : "Send Decline")}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEarlyCheckInAction(null)}
+                              className="min-h-[36px] rounded-lg border border-gray-250 px-4 text-[11px] font-bold text-gray-700 hover:bg-gray-50"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               );
             })()}

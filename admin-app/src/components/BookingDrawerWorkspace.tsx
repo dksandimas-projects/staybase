@@ -4,6 +4,7 @@ import {
   BedDouble,
   Check,
   CheckCircle2,
+  ChevronDown,
   Circle,
   ClipboardCheck,
   Copy,
@@ -676,12 +677,17 @@ export function BookingSpecialRequestsEditor({ booking }: BookingSpecialRequests
   // a different booking) reset cleanly.
   const [draft, setDraft] = useState<string>(booking.specialRequests ?? "");
   const [isSaving, setIsSaving] = useState(false);
+  const [isExpanded, setIsExpanded] = useState(false);
   useEffect(() => {
     setDraft(booking.specialRequests ?? "");
   }, [booking.id, booking.specialRequests]);
+  useEffect(() => {
+    setIsExpanded(false);
+  }, [booking.id]);
 
+  const savedValue = (booking.specialRequests ?? "").trim();
   const trimmed = draft.trim();
-  const isDirty = trimmed !== (booking.specialRequests ?? "").trim();
+  const isDirty = trimmed !== savedValue;
   const isOverLimit = trimmed.length > SPECIAL_REQUESTS_MAX_LENGTH;
   const canSave = isDirty && !isOverLimit && !isSaving;
 
@@ -700,77 +706,113 @@ export function BookingSpecialRequestsEditor({ booking }: BookingSpecialRequests
   return (
     <section
       data-testid="special-requests-editor"
-      className="rounded-lg border border-amber-200 bg-amber-50/40 p-4"
+      className="overflow-hidden rounded-lg border border-amber-200 bg-amber-50/40"
     >
-      <div className="flex items-center gap-2">
-        <MessageSquareText size={14} className="text-amber-700" aria-hidden="true" />
-        <h4 className="text-[10px] font-bold uppercase tracking-wider text-amber-800">
-          Special requests (staff-captured)
-        </h4>
-      </div>
-      <p className="mt-1 text-[11px] leading-relaxed text-amber-900/80">
-        Captured from email or phone by the front desk. Guests never see this field.
-      </p>
-      <textarea
-        data-testid="special-requests-editor-input"
-        value={draft}
-        onChange={(event) => setDraft(event.target.value)}
-        maxLength={SPECIAL_REQUESTS_MAX_LENGTH}
-        rows={3}
-        placeholder="e.g. Late check-in ~11pm, extra pillows, vegetarian breakfast"
-        className="mt-3 w-full rounded-lg border border-amber-200 bg-white px-3 py-2 text-xs text-gray-900 placeholder:text-gray-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary-light"
-      />
-      <div className="mt-2 flex items-center justify-between gap-2 text-[10px]">
-        <span className={cn(
-          "font-semibold",
-          isOverLimit ? "text-red-700" : "text-gray-500"
-        )}>
-          {trimmed.length} / {SPECIAL_REQUESTS_MAX_LENGTH}
-        </span>
-        <span className="text-gray-500">
-          {booking.specialRequestsUpdatedAt || booking.specialRequestsUpdatedBy ? (
-            <>
-              Last edited by{" "}
-              <span className="font-bold text-gray-700">
-                {staffNameFor(staffNameMap, booking.specialRequestsUpdatedBy, "staff")}
-              </span>
-              {" · "}
-              {formatUpdatedAt(booking.specialRequestsUpdatedAt)}
-            </>
-          ) : (
-            "Not yet captured"
+      <button
+        type="button"
+        data-testid="special-requests-editor-toggle"
+        aria-expanded={isExpanded}
+        onClick={() => setIsExpanded((prev) => !prev)}
+        className="flex min-h-[44px] w-full items-center justify-between gap-3 px-4 py-2.5 text-left transition hover:bg-amber-50/80"
+      >
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5">
+          <span className="inline-flex shrink-0 items-center gap-2">
+            <MessageSquareText size={14} className="text-amber-700" aria-hidden="true" />
+            <span className="text-[10px] font-bold uppercase tracking-wider text-amber-800">
+              Special requests (staff-captured)
+            </span>
+          </span>
+          {!isExpanded && (
+            <span className={cn(
+              "min-w-0 truncate text-xs",
+              savedValue ? "italic text-amber-950/85" : "text-[11px] text-amber-800/70"
+            )}>
+              {savedValue ? `"${savedValue}"` : "Not yet captured"}
+            </span>
           )}
-        </span>
-      </div>
-      <div className="mt-3 flex items-center justify-end gap-2">
-        <button
-          type="button"
-          onClick={() => setDraft(booking.specialRequests ?? "")}
-          disabled={!isDirty || isSaving}
-          className="min-h-[36px] rounded-lg border border-gray-250 bg-white px-3 text-[11px] font-semibold text-gray-600 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          Reset
-        </button>
-        <button
-          type="button"
-          onClick={handleSave}
-          disabled={!canSave}
-          data-testid="special-requests-editor-save"
-          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-primary px-3 text-[11px] font-bold text-white shadow-sm transition hover:bg-primary-dark active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {isSaving ? (
-            <>
-              <Loader2 size={12} className="animate-spin" aria-hidden="true" />
-              Saving…
-            </>
-          ) : (
-            <>
-              <Save size={12} aria-hidden="true" />
-              Save
-            </>
+          {!isExpanded && isDirty && (
+            <span className="shrink-0 rounded-full bg-amber-200/80 px-2 py-0.5 text-[10px] font-bold text-amber-900">
+              Unsaved
+            </span>
           )}
-        </button>
-      </div>
+        </div>
+        <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-bold text-amber-800">
+          {isExpanded ? "Collapse" : (savedValue ? "Edit" : "Add")}
+          <ChevronDown
+            size={14}
+            aria-hidden="true"
+            className={cn("transition-transform duration-150", isExpanded && "rotate-180")}
+          />
+        </span>
+      </button>
+
+      {isExpanded && (
+        <div className="border-t border-amber-200/70 px-4 pb-4 pt-3">
+          <p className="text-[11px] leading-relaxed text-amber-900/80">
+            Captured from email or phone by the front desk. Guests never see this field.
+          </p>
+          <textarea
+            data-testid="special-requests-editor-input"
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            maxLength={SPECIAL_REQUESTS_MAX_LENGTH}
+            rows={3}
+            placeholder="e.g. Late check-in ~11pm, extra pillows, vegetarian breakfast"
+            className="mt-3 w-full rounded-lg border border-amber-200 bg-white px-3 py-2 text-xs text-gray-900 placeholder:text-gray-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary-light"
+          />
+          <div className="mt-2 flex items-center justify-between gap-2 text-[10px]">
+            <span className={cn(
+              "font-semibold",
+              isOverLimit ? "text-red-700" : "text-gray-500"
+            )}>
+              {trimmed.length} / {SPECIAL_REQUESTS_MAX_LENGTH}
+            </span>
+            <span className="text-gray-500">
+              {booking.specialRequestsUpdatedAt || booking.specialRequestsUpdatedBy ? (
+                <>
+                  Last edited by{" "}
+                  <span className="font-bold text-gray-700">
+                    {staffNameFor(staffNameMap, booking.specialRequestsUpdatedBy, "staff")}
+                  </span>
+                  {" · "}
+                  {formatUpdatedAt(booking.specialRequestsUpdatedAt)}
+                </>
+              ) : (
+                "Not yet captured"
+              )}
+            </span>
+          </div>
+          <div className="mt-3 flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setDraft(booking.specialRequests ?? "")}
+              disabled={!isDirty || isSaving}
+              className="min-h-[36px] rounded-lg border border-gray-250 bg-white px-3 text-[11px] font-semibold text-gray-600 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Reset
+            </button>
+            <button
+              type="button"
+              onClick={handleSave}
+              disabled={!canSave}
+              data-testid="special-requests-editor-save"
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-primary px-3 text-[11px] font-bold text-white shadow-sm transition hover:bg-primary-dark active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {isSaving ? (
+                <>
+                  <Loader2 size={12} className="animate-spin" aria-hidden="true" />
+                  Saving…
+                </>
+              ) : (
+                <>
+                  <Save size={12} aria-hidden="true" />
+                  Save
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+      )}
     </section>
   );
 }
