@@ -858,60 +858,102 @@ interface BookingCheckInReadinessProps {
 }
 
 export function BookingCheckInReadiness({ ready, missingItems, incompleteItems = [] }: BookingCheckInReadinessProps) {
+  const [showOptional, setShowOptional] = useState(false);
+
+  if (ready) {
+    const hasOptional = incompleteItems.length > 0;
+    return (
+      <div
+        data-testid="checkin-readiness-card"
+        className="overflow-hidden rounded-card border border-status-green-text/20 bg-status-green-bg"
+      >
+        {hasOptional ? (
+          <button
+            type="button"
+            data-testid="checkin-readiness-optional-toggle"
+            aria-expanded={showOptional}
+            onClick={() => setShowOptional((prev) => !prev)}
+            className="flex min-h-[44px] w-full flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-left transition hover:bg-black/[0.02]"
+          >
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-status-green-text">
+                <CheckCircle2 size={15} className="shrink-0" aria-hidden="true" />
+                Ready to check in
+              </span>
+              <span className="text-[11px] text-gray-600">
+                · {incompleteItems.length} optional {incompleteItems.length === 1 ? "record" : "records"} not filled
+              </span>
+            </div>
+            <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-bold text-status-green-text">
+              {showOptional ? "Hide" : "Details"}
+              <ChevronDown
+                size={14}
+                aria-hidden="true"
+                className={cn("transition-transform duration-150", showOptional && "rotate-180")}
+              />
+            </span>
+          </button>
+        ) : (
+          <div className="flex min-h-[44px] items-center justify-between gap-3 px-4 py-2.5">
+            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-status-green-text">
+              <CheckCircle2 size={15} className="shrink-0" aria-hidden="true" />
+              Ready to check in
+            </span>
+            <span className="rounded-full bg-white px-2.5 py-1 text-[10px] font-bold text-status-green-text">
+              Ready
+            </span>
+          </div>
+        )}
+
+        {/* Per Decision #344 (2026-11-25): the registry fields, the desk's
+            ID attestation and the signed form are all OPTIONAL now. They
+            are still reported — the desk should know what was never
+            written down — but they never block, so they never render in
+            the blocking amber style below. */}
+        {hasOptional && showOptional && (
+          <div className="border-t border-gray-900/10 px-4 pb-3.5 pt-3">
+            <p className="text-[9px] font-bold uppercase tracking-wide text-gray-500">
+              Optional records not filled
+            </p>
+            <div className="mt-2 grid gap-2 sm:grid-cols-2">
+              {incompleteItems.map((item) => (
+                <div key={item} className="flex items-center gap-2 rounded-lg bg-white/70 px-3 py-2 text-[11px] font-medium text-gray-600">
+                  <Circle size={10} className="shrink-0 text-gray-400" aria-hidden="true" />
+                  {item}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
   return (
-    <div className={cn(
-      "rounded-card border p-4",
-      ready ? "border-status-green-text/20 bg-status-green-bg" : "border-amber-200 bg-amber-50"
-    )}>
+    <div
+      data-testid="checkin-readiness-card"
+      className="rounded-card border border-amber-200 bg-amber-50 p-4"
+    >
       <div className="flex items-start justify-between gap-3">
         <div>
           <p className="text-xs font-bold text-gray-950">Check-in readiness</p>
           <p className="mt-1 text-[11px] text-gray-600">
-            {ready ? "Ready to check in — guest records are optional." : "Complete these items before checking in the guest."}
+            Complete these items before checking in the guest.
           </p>
         </div>
-        <span className={cn(
-          "rounded-full px-2.5 py-1 text-[10px] font-bold",
-          ready ? "bg-white text-status-green-text" : "bg-white text-amber-700"
-        )}>
-          {ready ? "Ready" : `${missingItems.length} missing`}
+        <span className="rounded-full bg-white px-2.5 py-1 text-[10px] font-bold text-amber-700">
+          {missingItems.length} missing
         </span>
       </div>
 
       <div className="mt-3 grid gap-2 sm:grid-cols-2">
-        {ready ? (
-          <div className="flex items-center gap-2 rounded-lg bg-white/80 px-3 py-2 text-[11px] font-semibold text-status-green-text">
-            <Check size={14} aria-hidden="true" />
-            Ready to check in
-          </div>
-        ) : missingItems.map((item) => (
+        {missingItems.map((item) => (
           <div key={item} className="flex items-center gap-2 rounded-lg bg-white/80 px-3 py-2 text-[11px] font-semibold text-amber-800">
             <XCircle size={14} className="shrink-0" aria-hidden="true" />
             {item}
           </div>
         ))}
       </div>
-
-      {/* Per Decision #344 (2026-11-25): the registry fields, the desk's
-          ID attestation and the signed form are all OPTIONAL now. They
-          are still reported — the desk should know what was never
-          written down — but they never block, so they never render in
-          the blocking amber style above. */}
-      {ready && incompleteItems.length > 0 && (
-        <div className="mt-3 border-t border-gray-900/10 pt-3">
-          <p className="text-[9px] font-bold uppercase tracking-wide text-gray-500">
-            Optional records not filled
-          </p>
-          <div className="mt-2 grid gap-2 sm:grid-cols-2">
-            {incompleteItems.map((item) => (
-              <div key={item} className="flex items-center gap-2 rounded-lg bg-white/70 px-3 py-2 text-[11px] font-medium text-gray-600">
-                <Circle size={10} className="shrink-0 text-gray-400" aria-hidden="true" />
-                {item}
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
     </div>
   );
 }

@@ -1016,6 +1016,7 @@ export function BookingsPage() {
   const [storePage, setStorePage] = useState<number>(1);
   const [quickAdvancingOrderId, setQuickAdvancingOrderId] = useState<string | null>(null);
   const [earlyCheckInToggle, setEarlyCheckInToggle] = useState<{ bookingId: string; open: boolean } | null>(null);
+  const [discountToggle, setDiscountToggle] = useState<{ bookingId: string; open: boolean } | null>(null);
 
   // Per FSO-13 (2026-11-23): a filter RESET must go through ONE
   // `writeParams` call.
@@ -4741,26 +4742,34 @@ export function BookingsPage() {
   // — it never had a save button of its own.
   const guestIdPhotoSlot =
     selectedBooking && ["confirmed", "checked-in"].includes(selectedBooking.status) ? (
-      <div className="space-y-3">
-        <div className="grid gap-4 sm:grid-cols-[140px_1fr]">
-          <button
-            type="button"
-            disabled={!selectedBooking.guestIdPhotoUrl}
-            onClick={() => selectedBooking.guestIdPhotoUrl && setImagePreview({ title: `Guest ID for ${selectedBooking.bookingRef}`, url: selectedBooking.guestIdPhotoUrl })}
-            className="flex h-32 w-full items-center justify-center overflow-hidden rounded-card bg-gray-100 disabled:cursor-default"
-          >
-            {selectedBooking.guestIdPhotoUrl ? (
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-dashed border-gray-250 bg-gray-50/70 px-3 py-2.5">
+          {selectedBooking.guestIdPhotoUrl ? (
+            <button
+              type="button"
+              onClick={() => setImagePreview({ title: `Guest ID for ${selectedBooking.bookingRef}`, url: selectedBooking.guestIdPhotoUrl! })}
+              className="h-12 w-16 shrink-0 overflow-hidden rounded-lg border border-gray-200 bg-white transition hover:opacity-90"
+              title="Click to preview guest ID photo"
+            >
               <img src={selectedBooking.guestIdPhotoUrl} alt="Guest ID preview" className="h-full w-full object-cover" />
-            ) : (
-              <ImageIcon size={22} className="text-gray-400" />
-            )}
-          </button>
-          <label className="flex cursor-pointer flex-col items-center justify-center rounded-card border border-dashed border-gray-250 bg-gray-50 px-4 py-4 text-center transition hover:border-primary hover:bg-primary-light/30">
-            <span className="text-xs font-bold text-gray-800">Attach Guest ID Photo (optional)</span>
-            <span className="mt-1 text-[10px] leading-relaxed text-gray-500">
-              JPG, PNG, or WebP. HEIC from iPhone cameras is auto-converted to JPEG before upload.
-              Not required — the attestation in this form is what the check-in gate checks.
-            </span>
+            </button>
+          ) : (
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white text-gray-400 ring-1 ring-inset ring-gray-200">
+              <ImageIcon size={18} aria-hidden="true" />
+            </div>
+          )}
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-bold text-gray-800">
+              {selectedBooking.guestIdPhotoUrl ? "Guest ID photo on file" : "Guest ID photo (optional)"}
+            </p>
+            <p className="text-[10px] leading-snug text-gray-500">
+              {selectedBooking.guestIdPhotoUrl
+                ? "Click the thumbnail to preview, or upload a new photo to replace it."
+                : "Optional — JPG, PNG, WebP, or iPhone HEIC (auto-converted)."}
+            </p>
+          </div>
+          <label className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center justify-center rounded-lg border border-gray-250 bg-white px-3 text-[11px] font-bold text-gray-700 transition hover:border-primary hover:text-primary">
+            {selectedBooking.guestIdPhotoUrl ? "Replace photo" : "Upload photo"}
             <input
               type="file"
               accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
@@ -4857,27 +4866,11 @@ export function BookingsPage() {
     });
     if (!result) return; // AdminContext already toasted the failure.
     syncSelectedBooking({ guestRegistration });
+    setShowEditRegistration(false);
     toast.success(
       "Registration saved",
       "The guest records were saved to this booking."
     );
-  };
-
-  const handleBreakfastSelection = (key: string, value: string) => {
-    if (!selectedBooking) return;
-    // Per BR-05 (2026-10-13, decision #234): the
-    // drawer's per-date × per-guest breakfast grid lives
-    // in `BookingDrawerWorkspace.tsx` (the
-    // `<BookingDrawerBreakfastTab>`). The legacy
-    // `Record<string, string>` shape (kept for the
-    // printed registration form's checkbox-fill, per
-    // BR-04) is still the binding here. The drawer tab
-    // is the source of truth for the new shape.
-    const selections = {
-      ...(selectedBooking.breakfastSelections || {}),
-      [key]: value
-    } as any;
-    persistSelectedBooking({ breakfastSelections: selections });
   };
 
   const sortedRooms = useMemo(() => {
@@ -6744,6 +6737,229 @@ export function BookingsPage() {
                 incompleteItems={selectedBookingCheckInReadiness.incompleteItems}
               />
             )}
+
+            {/* Empty state when booking status hasn't unlocked check-in registration yet */}
+            {!["confirmed", "checked-in", "checked-out"].includes(selectedBooking.status) && (
+              <div
+                data-testid="checkin-tab-unavailable-state"
+                className="flex flex-col gap-3 rounded-card border border-gray-200 bg-gray-50/70 p-4 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-gray-900">
+                    {selectedBooking.status === "cancelled"
+                      ? "Check-in is closed for this booking"
+                      : "Check-in registration unlocks once the booking is confirmed"}
+                  </p>
+                  <p className="mt-1 text-[11px] text-gray-600">
+                    {selectedBooking.status === "payment-uploaded"
+                      ? "Verify the uploaded payment proof first, then return here to record guest check-in details."
+                      : selectedBooking.status === "pending"
+                        ? "Confirm this booking from the sticky action bar or Overview tab to unlock check-in."
+                        : "This booking is no longer eligible for check-in."}
+                  </p>
+                </div>
+                {(selectedBooking.status === "pending" || selectedBooking.status === "payment-uploaded") && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveBookingSection(selectedBooking.status === "payment-uploaded" ? "folio" : "overview")}
+                    className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-lg border border-gray-250 bg-white px-3.5 text-xs font-bold text-gray-700 transition hover:border-primary hover:text-primary"
+                  >
+                    {selectedBooking.status === "payment-uploaded" ? "Go to Folio" : "Go to Overview"}
+                  </button>
+                )}
+              </div>
+            )}
+
+            {/* Government discount verification — hoisted above registration when pending, collapsible once resolved */}
+            {selectedBooking.discountType && (() => {
+              const isDiscountResolved = Boolean(selectedBooking.discountVerified || selectedBooking.discountRejected);
+              const isDiscountExpanded = showDiscountRejectForm
+                || (discountToggle?.bookingId === selectedBooking.id
+                  ? discountToggle.open
+                  : !isDiscountResolved);
+
+              const handleToggleDiscount = () => {
+                if (isDiscountExpanded) {
+                  setShowDiscountRejectForm(false);
+                  setDiscountToggle({ bookingId: selectedBooking.id, open: false });
+                  return;
+                }
+                setDiscountToggle({ bookingId: selectedBooking.id, open: true });
+              };
+
+              const cardTone = selectedBooking.discountVerified
+                ? "border-emerald-200 bg-emerald-50/50"
+                : selectedBooking.discountRejected
+                  ? "border-red-200 bg-red-50/40"
+                  : "border-amber-200 bg-amber-50/40";
+
+              return (
+                <div
+                  data-testid="gov-discount-verification-card"
+                  className={`overflow-hidden rounded-card border ${cardTone}`}
+                >
+                  <button
+                    type="button"
+                    data-testid="gov-discount-toggle"
+                    aria-expanded={isDiscountExpanded}
+                    onClick={handleToggleDiscount}
+                    className="flex min-h-[44px] w-full flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-left transition hover:bg-black/[0.02]"
+                  >
+                    <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs">
+                      <ShieldCheck size={14} className="shrink-0 text-primary" aria-hidden="true" />
+                      <span className="font-bold text-gray-900">
+                        Government Discount Verification
+                      </span>
+                      <span className="rounded bg-white/80 px-1.5 py-0.5 text-[10px] font-bold uppercase text-primary-dark ring-1 ring-inset ring-gray-200">
+                        {selectedBooking.discountType} · 20% off
+                      </span>
+                      {selectedBooking.discountVerified ? (
+                        <span className="inline-flex items-center gap-1 rounded bg-green-50 px-2 py-0.5 text-[10px] font-bold text-green-700">
+                          ✓ Verified
+                        </span>
+                      ) : selectedBooking.discountRejected ? (
+                        <span className="inline-flex items-center gap-1 rounded bg-red-50 px-2 py-0.5 text-[10px] font-bold text-red-700">
+                          ✗ Rejected
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 rounded bg-yellow-50 px-2 py-0.5 text-[10px] font-bold text-yellow-700">
+                          ⌛ Pending Review
+                        </span>
+                      )}
+                    </div>
+                    <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-bold text-gray-700">
+                      {isDiscountExpanded ? "Collapse" : (isDiscountResolved ? "Details" : "Review")}
+                      <ChevronDown
+                        size={14}
+                        aria-hidden="true"
+                        className={`transition-transform duration-150 ${isDiscountExpanded ? "rotate-180" : ""}`}
+                      />
+                    </span>
+                  </button>
+
+                  {isDiscountExpanded && (
+                    <div className="space-y-4 border-t border-gray-200/80 bg-white p-4">
+                      <div className="text-xs">
+                        <p className="font-semibold text-gray-800">
+                          Requested Discount: <span className="font-bold uppercase text-primary-dark">{selectedBooking.discountType}</span> (20% off room rate)
+                        </p>
+                        {selectedBooking.discountIdPhotoUrl ? (
+                          <p className="mt-1 text-[10px] text-gray-500">ID photo uploaded by guest.</p>
+                        ) : (
+                          <p className="mt-1 text-[10px] text-red-500">No ID photo uploaded yet.</p>
+                        )}
+                      </div>
+
+                      {selectedBooking.discountIdPhotoUrl && (
+                        <div className="max-w-[240px] overflow-hidden rounded-lg border border-gray-150">
+                          <button
+                            type="button"
+                            onClick={() => setImagePreview({ title: `${selectedBooking.discountType?.toUpperCase()} ID for ${selectedBooking.bookingRef}`, url: selectedBooking.discountIdPhotoUrl ?? "" })}
+                            className="block w-full"
+                          >
+                            <img
+                              src={selectedBooking.discountIdPhotoUrl}
+                              alt={`${selectedBooking.discountType} ID`}
+                              className="h-auto max-h-40 w-full object-cover hover:opacity-90"
+                            />
+                          </button>
+                          <p className="border-t border-gray-150 bg-gray-50 py-1 text-center text-[9px] text-gray-400">
+                            Click image to preview
+                          </p>
+                        </div>
+                      )}
+
+                      {selectedBooking.discountVerified && (
+                        <div className="rounded-lg border border-green-100 bg-green-50/50 p-3 text-xs leading-relaxed text-green-700">
+                          <p className="font-semibold">✓ Discount Approved</p>
+                          {/* Per ATR-05 (2026-11-20): `discountVerifiedBy`
+                              is the STAFF UID (the rules pin it to the
+                              caller's own uid — see
+                              `bookingActorFieldsOwnedByCaller()`), so it
+                              is resolved through the shared
+                              `staffNameMap` resolver instead of printing
+                              the raw 28-character UID. */}
+                          <p className="mt-0.5 text-[10px] text-gray-500">Verified by: {staffNameFor(staffNameMap, selectedBooking.discountVerifiedBy, "Staff")}</p>
+                        </div>
+                      )}
+
+                      {selectedBooking.discountRejected && (
+                        <div className="rounded-lg border border-red-100 bg-red-50/50 p-3 text-xs leading-relaxed text-red-700">
+                          <p className="font-semibold">✗ Discount Rejected</p>
+                          <p className="mt-0.5 text-[10px] text-gray-500">Rejected by: {staffNameFor(staffNameMap, selectedBooking.discountRejectedBy, "Staff")}</p>
+                          {selectedBooking.discountRejectionReason && (
+                            <p className="mt-1 text-[10px] italic text-gray-600">Reason: {selectedBooking.discountRejectionReason}</p>
+                          )}
+                        </div>
+                      )}
+
+                      {!selectedBooking.discountVerified && !selectedBooking.discountRejected && (
+                        showDiscountRejectForm ? (
+                          <ConfirmForm
+                            title="Reject this discount?"
+                            message={
+                              <>
+                                The guest will be charged the full rate (<strong>{formatPrice(selectedBooking.originalTotalPrice ?? selectedBooking.totalPrice)}</strong> instead of the discounted amount. They are notified by email.
+                              </>
+                            }
+                            reasonLabel="Rejection reason (for the audit log)"
+                            reasonPlaceholder="e.g. ID expired, name mismatch, invalid OSCA card"
+                            confirmLabel="Reject discount"
+                            cancelLabel="Back"
+                            variant="danger"
+                            onConfirm={(reason) => void handleRejectDiscount(reason)}
+                            onCancel={() => setShowDiscountRejectForm(false)}
+                          />
+                        ) : (
+                          <div className="flex gap-2">
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                if (!discountApproveConfirm.arm("approve")) return;
+                                try {
+                                  const updatedFields = {
+                                    discountVerified: true,
+                                    // Per ATR-07 / finding 7: the caller's
+                                    // own uid — the rules pin
+                                    // `discountVerifiedBy` to it.
+                                    discountVerifiedBy: currentUser?.uid || "",
+                                    discountRejected: false
+                                  };
+
+                                  const bookingDocRef = doc(db, "bookings", selectedBooking.id);
+                                  await updateDoc(bookingDocRef, {
+                                    ...updatedFields,
+                                    updatedAt: serverTimestamp()
+                                  });
+
+                                  syncSelectedBooking(updatedFields);
+                                  setDiscountToggle({ bookingId: selectedBooking.id, open: false });
+                                  toast.success("Discount approved", `Verified by ${currentUser?.email || "staff"}`);
+                                } catch (err: any) {
+                                  console.error("Failed to verify discount:", err);
+                                  toast.error("Failed to verify discount", err.message);
+                                  discountApproveConfirm.cancel();
+                                }
+                              }}
+                              className="inline-flex min-h-[44px] flex-grow items-center justify-center rounded-lg bg-green-600 text-[11px] font-bold text-white shadow-sm transition hover:bg-green-700 active:scale-95"
+                            >
+                              {discountApproveConfirm.isPending("approve") ? "Click to confirm" : "Approve Discount"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setShowDiscountRejectForm(true)}
+                              className="inline-flex min-h-[44px] flex-grow items-center justify-center rounded-lg bg-red-50 text-[11px] font-bold text-red-600 transition hover:bg-red-100"
+                            >
+                              Reject Discount
+                            </button>
+                          </div>
+                        )
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
             {/* Per Decision #340 (2026-11-23): the guest ID photo
                 strip, the guest registry and the desk's ID
                 attestation are ONE form with ONE save button. The
@@ -7306,105 +7522,33 @@ export function BookingsPage() {
             </div>
             </BookingDrawerSectionPanel>
 
-            {/* Breakfast selections */}
+            {/* Breakfast selections summary link — full editor lives in the Breakfast tab */}
             <BookingDrawerSectionPanel section="check-in" activeSection={activeBookingSection}>
             {(selectedBooking.breakfastSelections && Object.keys(selectedBooking.breakfastSelections).length > 0) && (selectedBooking.status === "confirmed" || selectedBooking.status === "checked-in") && (() => {
-              const breakfastKeys = Object.keys(selectedBooking.breakfastSelections ?? {});
-              const recordedCount = breakfastKeys.filter((key) => selectedBooking.breakfastSelections?.[key]).length;
+              const recordedCount = selectedBookingBreakfastSlots.slots.size;
               const totalSlots = selectedBooking.numGuests * getStayDates(selectedBooking).length;
               return (
-              <div className="space-y-3">
-                <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-gray-400">
-                  <Utensils size={14} className="text-primary" />
-                  Breakfast Selections
-                </h3>
-                <details className="group rounded-lg border border-gray-200 bg-white open:shadow-sm">
-                  <summary className="flex cursor-pointer items-center justify-between gap-3 p-4 text-xs font-semibold text-gray-700 hover:bg-gray-50 [&::-webkit-details-marker]:hidden">
-                    <span className="flex items-center gap-2">
-                      <ChevronRight size={14} className="transition-transform group-open:rotate-90 text-gray-400" />
-                      {recordedCount > 0 ? (
-                        <span>{recordedCount} of {totalSlots} selections recorded</span>
-                      ) : (
-                        <span>Record breakfast selections</span>
-                      )}
+                <div
+                  data-testid="checkin-breakfast-summary-card"
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-card border border-gray-200 bg-white px-4 py-3 text-xs"
+                >
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    <Utensils size={14} className="shrink-0 text-primary" aria-hidden="true" />
+                    <span className="font-bold text-gray-900">Breakfast Selections</span>
+                    <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                      {recordedCount} of {totalSlots} {recordedCount === 1 ? "meal" : "meals"}
                     </span>
-                    {recordedCount > 0 && (
-                      <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[9px] font-bold text-emerald-700">{recordedCount}/{totalSlots}</span>
-                    )}
-                  </summary>
-                  <div className="border-t border-gray-200 p-5 space-y-3">
-                    <p className="text-[10px] leading-relaxed text-gray-500">
-                      Front desk records silog selections from the physical registration form. These are shown by guest and date.
-                    </p>
-                    <div className="overflow-x-auto">
-                      <table className="min-w-full text-xs">
-                        <thead>
-                          <tr className="border-b border-gray-150 text-left text-[9px] font-bold uppercase tracking-wider text-gray-400">
-                            <th className="py-2 pr-3">Guest</th>
-                            {getStayDates(selectedBooking).map((date) => (
-                              <th key={date} className="min-w-[140px] px-2 py-2">{date}</th>
-                            ))}
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-gray-100">
-                          {Array.from({ length: selectedBooking.numGuests }, (_, guestIndex) => (
-                            <tr key={guestIndex}>
-                              <td className="py-2 pr-3 font-semibold text-gray-800">Guest {guestIndex + 1}</td>
-                              {getStayDates(selectedBooking).map((date) => {
-                                // Per BR-07-P1 (2026-10-22): the
-                                // canonical slot key is 0-based
-                                // (`${date}-guest-${index}`) — the
-                                // same space the guest app writes
-                                // and the server resolves. The
-                                // pre-fix code used a 1-based key
-                                // (`${date}-guest-${index + 1}`),
-                                // so this table read the NEXT
-                                // guest's meal and never showed
-                                // the last guest's.
-                                const key = buildBreakfastSlotKey(date, guestIndex);
-                                const slotEntry = selectedBookingBreakfastSlots.slots.get(key)?.entry;
-                                return (
-                                  <td key={key} className="px-2 py-2">
-                                    <select
-                                      // Per BR-08 (decision #238, 2026-10-14):
-                                      // this booking-drawer breakfast surface
-                                      // is a STUB retained for the registration
-                                      // form pre-fill — the real per-meal
-                                      // capture lives in the drawer's Breakfast
-                                      // tab (BR-05). The select reads the new
-                                      // `breakfastSelections: Record<key,
-                                      // BreakfastSelectionEntry>` shape and
-                                      // falls back to the legacy string value
-                                      // for pre-BR-01 bookings. The catalog
-                                      // is the new `meals[]` instead of the
-                                      // legacy `silogItems[]`.
-                                      value={(
-                                        slotEntry
-                                          && typeof slotEntry === "object"
-                                          ? (slotEntry as any).mealName || ""
-                                          : (slotEntry as unknown as string) || ""
-                                      )}
-                                      onChange={(event) => handleBreakfastSelection(key, event.target.value)}
-                                      className="min-h-[34px] w-full rounded border border-gray-200 bg-white px-2 text-[10px] font-semibold text-gray-700"
-                                    >
-                                      <option value="">Select meal</option>
-                                      {(breakfastConfig.meals || [])
-                                        .filter((item: { id: string; name: string; isActive: boolean }) => item.isActive)
-                                        .map((item: { id: string; name: string; isActive: boolean }) => (
-                                          <option key={item.id} value={item.name}>{item.name}</option>
-                                        ))}
-                                    </select>
-                                  </td>
-                                );
-                              })}
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
                   </div>
-                </details>
-              </div>
+                  <button
+                    type="button"
+                    data-testid="checkin-open-breakfast-tab-btn"
+                    onClick={() => setActiveBookingSection("breakfast")}
+                    className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg border border-gray-250 bg-white px-3 text-[11px] font-bold text-gray-700 transition hover:border-primary hover:text-primary"
+                  >
+                    Open Breakfast tab
+                    <ChevronRight size={13} aria-hidden="true" />
+                  </button>
+                </div>
               );
             })()}
             </BookingDrawerSectionPanel>
@@ -7615,151 +7759,7 @@ export function BookingsPage() {
             )}
             </BookingDrawerSectionPanel>
 
-            {/* Government discount verification */}
-            <BookingDrawerSectionPanel section="check-in" activeSection={activeBookingSection}>
-            {selectedBooking.discountType && (
-              <div className="space-y-3">
-                <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-gray-400">
-                  <ShieldCheck size={14} className="text-primary" />
-                  Government Discount Verification
-                </h3>
-                <div className="rounded-lg border border-gray-200 bg-white p-5 space-y-4">
-                  <div className="flex items-center justify-between text-xs">
-                    <div>
-                      <p className="font-semibold text-gray-800">
-                        Requested Discount: <span className="uppercase text-primary-dark font-bold">{selectedBooking.discountType}</span> (20% off room rate)
-                      </p>
-                      {selectedBooking.discountIdPhotoUrl ? (
-                        <p className="text-[10px] text-gray-500 mt-1">ID photo uploaded by guest.</p>
-                      ) : (
-                        <p className="text-[10px] text-red-500 mt-1">No ID photo uploaded yet.</p>
-                      )}
-                    </div>
-                    <div>
-                      {selectedBooking.discountVerified ? (
-                        <span className="inline-flex items-center gap-1 rounded bg-green-50 px-2 py-1 text-[10px] font-bold text-green-700">
-                          ✓ Verified
-                        </span>
-                      ) : selectedBooking.discountRejected ? (
-                        <span className="inline-flex items-center gap-1 rounded bg-red-50 px-2 py-1 text-[10px] font-bold text-red-700">
-                          ✗ Rejected
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 rounded bg-yellow-50 px-2 py-1 text-[10px] font-bold text-yellow-700">
-                          ⌛ Pending Review
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  {selectedBooking.discountIdPhotoUrl && (
-                    <div className="border border-gray-150 rounded-lg overflow-hidden max-w-[240px]">
-                      <button
-                        type="button"
-                        onClick={() => setImagePreview({ title: `${selectedBooking.discountType?.toUpperCase()} ID for ${selectedBooking.bookingRef}`, url: selectedBooking.discountIdPhotoUrl ?? "" })}
-                        className="block w-full"
-                      >
-                        <img
-                          src={selectedBooking.discountIdPhotoUrl}
-                          alt={`${selectedBooking.discountType} ID`}
-                          className="w-full h-auto max-h-40 object-cover hover:opacity-90"
-                        />
-                      </button>
-                      <p className="text-[9px] text-center text-gray-400 py-1 bg-gray-50 border-t border-gray-150">
-                        Click image to preview
-                      </p>
-                    </div>
-                  )}
-
-                  {selectedBooking.discountVerified && (
-                    <div className="text-xs text-green-700 bg-green-50/50 p-3 rounded-lg border border-green-100 leading-relaxed">
-                      <p className="font-semibold">✓ Discount Approved</p>
-                      {/* Per ATR-05 (2026-11-20): `discountVerifiedBy`
-                          is the STAFF UID (the rules pin it to the
-                          caller's own uid — see
-                          `bookingActorFieldsOwnedByCaller()`), so it
-                          is resolved through the shared
-                          `staffNameMap` resolver instead of printing
-                          the raw 28-character UID. */}
-                      <p className="text-[10px] text-gray-500 mt-0.5">Verified by: {staffNameFor(staffNameMap, selectedBooking.discountVerifiedBy, "Staff")}</p>
-                    </div>
-                  )}
-
-                  {selectedBooking.discountRejected && (
-                    <div className="text-xs text-red-700 bg-red-50/50 p-3 rounded-lg border border-red-100 leading-relaxed">
-                      <p className="font-semibold">✗ Discount Rejected</p>
-                      <p className="text-[10px] text-gray-500 mt-0.5">Rejected by: {selectedBooking.discountRejectedBy || "Staff"}</p>
-                      {selectedBooking.discountRejectionReason && (
-                        <p className="text-[10px] text-gray-600 mt-1 italic">Reason: {selectedBooking.discountRejectionReason}</p>
-                      )}
-                    </div>
-                  )}
-
-                  {!selectedBooking.discountVerified && !selectedBooking.discountRejected && (
-                    showDiscountRejectForm ? (
-                      <ConfirmForm
-                        title="Reject this discount?"
-                        message={
-                          <>
-                            The guest will be charged the full rate (<strong>{formatPrice(selectedBooking.originalTotalPrice ?? selectedBooking.totalPrice)}</strong> instead of the discounted amount. They are notified by email.
-                          </>
-                        }
-                        reasonLabel="Rejection reason (for the audit log)"
-                        reasonPlaceholder="e.g. ID expired, name mismatch, invalid OSCA card"
-                        confirmLabel="Reject discount"
-                        cancelLabel="Back"
-                        variant="danger"
-                        onConfirm={(reason) => void handleRejectDiscount(reason)}
-                        onCancel={() => setShowDiscountRejectForm(false)}
-                      />
-                    ) : (
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            if (!discountApproveConfirm.arm("approve")) return;
-                            try {
-                              const updatedFields = {
-                                discountVerified: true,
-                                // Per ATR-07 / finding 7: the caller's
-                                // own uid — the rules pin
-                                // `discountVerifiedBy` to it.
-                                discountVerifiedBy: currentUser?.uid || "",
-                                discountRejected: false
-                              };
-
-                              const bookingDocRef = doc(db, "bookings", selectedBooking.id);
-                              await updateDoc(bookingDocRef, {
-                                ...updatedFields,
-                                updatedAt: serverTimestamp()
-                              });
-
-                              syncSelectedBooking(updatedFields);
-                              toast.success("Discount approved", `Verified by ${currentUser?.email || "staff"}`);
-                            } catch (err: any) {
-                              console.error("Failed to verify discount:", err);
-                              toast.error("Failed to verify discount", err.message);
-                              discountApproveConfirm.cancel();
-                            }
-                          }}
-                          className="flex-grow min-h-[36px] inline-flex items-center justify-center rounded-lg bg-green-600 hover:bg-green-700 text-[11px] font-bold text-white shadow-sm transition active:scale-95"
-                        >
-                          {discountApproveConfirm.isPending("approve") ? "Click to confirm" : "Approve Discount"}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setShowDiscountRejectForm(true)}
-                          className="flex-grow min-h-[36px] inline-flex items-center justify-center rounded-lg bg-red-50 hover:bg-red-100 text-[11px] font-bold text-red-600 transition"
-                        >
-                          Reject Discount
-                        </button>
-                      </div>
-                    )
-                  )}
-                </div>
-              </div>
-            )}
-            </BookingDrawerSectionPanel>
+            {/* Government discount verification moved above registration in primary check-in panel */}
 
             <BookingDrawerSectionPanel section="folio" activeSection={activeBookingSection} className="lg:w-[calc(66.667%-0.5rem)]">
             {selectedBooking.memberId && ["confirmed", "checked-in", "checked-out"].includes(selectedBooking.status) && (
