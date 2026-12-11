@@ -107,6 +107,7 @@ export interface PublicHotelConfig {
   supportEmail: string;
   dpoEmail: string;
   facebookUrl: string;
+  messengerUrl?: string;
   instagramUrl: string;
   twitterHandle: string;
   checkInTime: string;

@@ -4886,8 +4886,11 @@ const addOnsTotal = breakfastTotal + otherAddOnTotal;
                     whileHover={shouldReduceMotion ? undefined : { y: -4 }}
                     transition={{ duration: 0.2, ease: "easeOut" }}
                   >
-                    <div className="grid md:grid-cols-[280px_1fr]">
-                      <div className="relative min-h-64 overflow-hidden bg-section-bg">
+                    <div className="flex flex-col">
+                      <div
+                        data-testid="booking-room-photo"
+                        className="relative aspect-[16/9] w-full overflow-hidden bg-section-bg sm:aspect-[16/10] sm:max-h-72"
+                      >
                         {typeImageUrl ? (
                           <img src={typeImageUrl} alt={type.label} className="h-full w-full object-cover" />
                         ) : null}

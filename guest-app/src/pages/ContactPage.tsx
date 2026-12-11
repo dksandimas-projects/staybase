@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { motion, useReducedMotion } from "framer-motion";
-import { Mail, Phone, MapPin, Send, MessageSquare, CheckCircle2, AlertCircle, Share2, Facebook, Instagram } from "lucide-react";
+import { Mail, Phone, MapPin, Send, MessageSquare, MessageCircle, CheckCircle2, AlertCircle, Share2, Facebook, Instagram } from "lucide-react";
 import config from "@config";
 import { Navbar } from "../components/Navbar";
 import { Footer } from "../components/Footer";
@@ -26,6 +26,7 @@ export function ContactPage() {
   const phone = contact?.frontDeskPhone || config.frontDeskPhone;
   const supportEmail = contact?.supportEmail || config.supportEmail;
   const facebook = contact?.facebookUrl ?? config.facebookUrl;
+  const messenger = contact?.messengerUrl ?? config.messengerUrl;
   const instagram = contact?.instagramUrl ?? config.instagramUrl;
   const mapQuery = encodeURIComponent(addressString);
   const showDisabledMemberMessage = searchParams.get("member") === "disabled";
@@ -184,7 +185,7 @@ export function ContactPage() {
                   </div>
 
                   {/* Socials */}
-                  {(facebook || instagram) && <div className="flex gap-4 items-start pt-4">
+                  {(facebook || messenger || instagram) && <div className="flex gap-4 items-start pt-4">
                     <div className="h-9 w-9 rounded-lg bg-primary-light flex items-center justify-center text-primary shrink-0">
                       <Share2 size={18} />
                     </div>
@@ -195,10 +196,20 @@ export function ContactPage() {
                           aria-label={`${config.brandName} on Facebook`}
                           href={facebook}
                           target="_blank"
-                          rel="noreferrer"
-                          className="h-8 w-8 rounded-full border border-gray-250 hover:border-primary hover:text-primary flex items-center justify-center text-gray-600 transition"
+                          rel="noopener noreferrer"
+                          className="h-9 w-9 rounded-full border border-gray-250 hover:border-primary hover:text-primary flex items-center justify-center text-gray-600 transition"
                         >
-                          <Facebook size={14} />
+                          <Facebook size={15} />
+                        </a>}
+                        {messenger && <a
+                          data-testid="contact-messenger-link"
+                          aria-label={`Message ${config.brandName} on Messenger`}
+                          href={messenger}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="h-9 w-9 rounded-full border border-gray-250 hover:border-primary hover:text-primary flex items-center justify-center text-gray-600 transition"
+                        >
+                          <MessageCircle size={15} />
                         </a>}
                         {instagram && <a
                           aria-label={`${config.brandName} on Instagram`}

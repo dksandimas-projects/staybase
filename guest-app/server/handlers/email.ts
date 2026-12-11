@@ -13,7 +13,7 @@ import { toDateOrNull, getManilaDateInfo, generateLookupToken, RESERVATION_REF_R
 // reads the runtime document; `resolveHotelContact` is the shared pure
 // resolver that normalises it (including the two `address` shapes).
 import { resolveHotelContact, interpolateHotelTimes, type HotelContact } from "@spark-inn/shared";
-import { loadHotelContact, loadHotelTimes } from "../lib/hotelContact";
+import { loadHotelContact, loadHotelTimes, loadEmailReplyTo } from "../lib/hotelContact";
 // Per BF-42 (booking-flow audit 2026-06-26): the
 // `getManilaDateInfo()` helper was duplicated in 5 server-side
 // files. The shared implementation lives in
@@ -109,7 +109,7 @@ type EmailAction =
 // Gmail account's profile name on gmail.com addresses; the display
 // name here is what lands in the email-detail "From" line + every
 // non-Gmail client (Outlook, Apple Mail, the Resend activity log).
-const FROM_ADDRESS = process.env.RESEND_FROM_EMAIL || config.supportEmail;
+const FROM_ADDRESS = process.env.RESEND_FROM_EMAIL || "noreply@sparkinnbohol.com";
 const FROM_DISPLAY_NAME = process.env.RESEND_FROM_DISPLAY_NAME || "Spark Inn";
 const FROM_EMAIL = FROM_ADDRESS.includes("<")
   ? FROM_ADDRESS
@@ -1148,13 +1148,13 @@ async function sendEmail(
     // the deploy-time placeholder. The Resend SENDER identity stays
     // env-driven (`RESEND_FROM_EMAIL`) — that is a different concern
     // from the contact details the guest sees.
-    const replyContact = await loadHotelContact();
+    const replyToAddress = await loadEmailReplyTo();
     await resend.emails.send({
       from: FROM_EMAIL,
       to,
       subject: finalSubject,
       html,
-      replyTo: replyContact.supportEmail,
+      replyTo: replyToAddress,
       attachments
     });
   } catch (error: any) {

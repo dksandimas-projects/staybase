@@ -136,6 +136,7 @@ import {
   BookingDrawerActionFooter,
   BookingDrawerSectionPanel,
   BookingDrawerWorkspaceHeader,
+  BookingGuestBreakdownCard,
   BookingSpecialRequestsEditor,
   StayHistory,
   type BookingDrawerSection
@@ -7914,6 +7915,7 @@ export function BookingsPage() {
 
             {/* Requests and notes follow the time-sensitive early check-in panel. */}
             <BookingDrawerSectionPanel section="overview" activeSection={activeBookingSection}>
+              <BookingGuestBreakdownCard booking={selectedBooking} />
               {/* Per SR-01..05 (2026-10-12): the
                   read-only "Guest special requests"
                   block surfaces the Step 2 captures

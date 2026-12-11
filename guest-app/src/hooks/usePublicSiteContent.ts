@@ -104,6 +104,7 @@ export interface PublicContactContent {
   supportEmail: string;
   dpoEmail: string;
   facebookUrl: string;
+  messengerUrl: string;
   instagramUrl: string;
   twitterHandle: string;
   heroEyebrow: string;
@@ -316,6 +317,7 @@ function buildFallback(): PublicSiteContent {
       supportEmail: config.supportEmail,
       dpoEmail: config.dpoEmail,
       facebookUrl: config.facebookUrl,
+      messengerUrl: config.messengerUrl,
       instagramUrl: config.instagramUrl,
       twitterHandle: config.twitterHandle,
       heroEyebrow: "Get in Touch",
@@ -448,6 +450,7 @@ function buildEmptyState(): PublicSiteContent {
       supportEmail: "",
       dpoEmail: "",
       facebookUrl: "",
+      messengerUrl: "",
       instagramUrl: "",
       twitterHandle: "",
       heroEyebrow: "",
@@ -738,6 +741,7 @@ export function usePublicSiteContent(): PublicSiteContent {
           supportEmail: pickString(hc, "supportEmail", fb.contact.supportEmail),
           dpoEmail: pickString(hc, "dpoEmail", fb.contact.dpoEmail),
           facebookUrl: pickOptionalString(hc, "facebookUrl", fb.contact.facebookUrl),
+          messengerUrl: pickOptionalString(hc, "messengerUrl", fb.contact.messengerUrl),
           instagramUrl: pickOptionalString(hc, "instagramUrl", fb.contact.instagramUrl),
           twitterHandle: pickOptionalString(hc, "twitterHandle", fb.contact.twitterHandle),
           heroEyebrow: pickString(contactRaw, "heroEyebrow", fb.contact.heroEyebrow),

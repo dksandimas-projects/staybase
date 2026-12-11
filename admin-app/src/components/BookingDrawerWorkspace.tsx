@@ -317,18 +317,35 @@ export function BookingDrawerWorkspaceHeader({
                 const numAdults = Number((booking as any).numAdults);
                 const numChildren = Number((booking as any).numChildren);
                 const extraBedCount = Number((booking as any).extraBedCount);
-                if (Number.isFinite(numAdults) && Number.isFinite(numChildren) && (numAdults > 0 || numChildren > 0)) {
-                  const splitLabel = `${numAdults} adult${numAdults === 1 ? "" : "s"} + ${numChildren} child${numChildren === 1 ? "" : "ren"}`;
-                  const extraLabel = Number.isFinite(extraBedCount) && extraBedCount > 0
-                    ? ` + ${extraBedCount} extra person${extraBedCount === 1 ? "" : "s"}`
-                    : "";
+                const hasSplit =
+                  (Number.isFinite(numAdults) && numAdults > 0)
+                  || (Number.isFinite(numChildren) && numChildren > 0)
+                  || (Number.isFinite(extraBedCount) && extraBedCount > 0);
+                if (hasSplit) {
+                  const parts: string[] = [];
+                  if (Number.isFinite(numAdults) && numAdults > 0) {
+                    parts.push(`${numAdults} Adult${numAdults === 1 ? "" : "s"}`);
+                  }
+                  if (Number.isFinite(numChildren) && numChildren > 0) {
+                    parts.push(`${numChildren} Child${numChildren === 1 ? "" : "ren"}`);
+                  }
+                  if (Number.isFinite(extraBedCount) && extraBedCount > 0) {
+                    parts.push(`${extraBedCount} Extra Person${extraBedCount === 1 ? "" : "s"}`);
+                  }
                   return (
-                    <span title={`${booking.numGuests || 1} guest${(booking.numGuests || 1) === 1 ? "" : "s"} total`}>
-                      {splitLabel}{extraLabel}
+                    <span
+                      data-testid="drawer-header-guest-breakdown"
+                      title={`${booking.numGuests || 1} guest${(booking.numGuests || 1) === 1 ? "" : "s"} total`}
+                    >
+                      {parts.join(" · ")}
                     </span>
                   );
                 }
-                return <span>{booking.numGuests} guest{booking.numGuests === 1 ? "" : "s"}</span>;
+                return (
+                  <span data-testid="drawer-header-guest-breakdown">
+                    {booking.numGuests} guest{booking.numGuests === 1 ? "" : "s"}
+                  </span>
+                );
               })()}
               {/* Per BR-08 (decision #238, 2026-10-14 — close-out): the
                   legacy `booking.hasBreakfast: boolean` flag is
@@ -549,6 +566,46 @@ function formatUpdatedAt(value: string | null | undefined): string {
     hour: "numeric",
     minute: "2-digit"
   });
+}
+
+export function BookingGuestBreakdownCard({ booking }: { booking: Booking }) {
+  const hasAdults = typeof booking.numAdults === "number" && Number.isFinite(booking.numAdults);
+  const hasChildren = typeof booking.numChildren === "number" && Number.isFinite(booking.numChildren);
+  const hasExtra = typeof booking.extraBedCount === "number" && Number.isFinite(booking.extraBedCount);
+  const adults = hasAdults ? booking.numAdults! : Math.max(0, Number(booking.numGuests || 0));
+  const children = hasChildren ? booking.numChildren! : 0;
+  const extraPersons = hasExtra ? booking.extraBedCount! : 0;
+  const totalGuests = Math.max(Number(booking.numGuests || 0), adults + children);
+
+  return (
+    <section
+      data-testid="booking-guest-breakdown-card"
+      className="rounded-lg border border-gray-200 bg-white p-4"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <h4 className="text-[10px] font-bold uppercase tracking-wider text-gray-500">
+          Guest Breakdown
+        </h4>
+        <span className="text-xs font-semibold text-gray-700">
+          {totalGuests} total guest{totalGuests === 1 ? "" : "s"}
+        </span>
+      </div>
+      <div className="mt-3 grid grid-cols-3 gap-2">
+        <div className="rounded-lg bg-gray-50 px-3 py-2 text-center">
+          <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-500">Adults</p>
+          <p data-testid="breakdown-adults" className="mt-0.5 text-base font-bold text-gray-900">{adults}</p>
+        </div>
+        <div className="rounded-lg bg-gray-50 px-3 py-2 text-center">
+          <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-500">Children</p>
+          <p data-testid="breakdown-children" className="mt-0.5 text-base font-bold text-gray-900">{children}</p>
+        </div>
+        <div className="rounded-lg bg-gray-50 px-3 py-2 text-center">
+          <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-500">Extra Person</p>
+          <p data-testid="breakdown-extra" className="mt-0.5 text-base font-bold text-gray-900">{extraPersons}</p>
+        </div>
+      </div>
+    </section>
+  );
 }
 
 interface BookingSpecialRequestsEditorProps {

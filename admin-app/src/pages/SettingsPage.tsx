@@ -2567,8 +2567,10 @@ export function SettingsPage() {
   const [address, setAddress] = useState(hotelConfig.address);
   const [frontDeskPhone, setFrontDeskPhone] = useState(hotelConfig.frontDeskPhone);
   const [supportEmail, setSupportEmail] = useState(hotelConfig.supportEmail);
+  const [replyToEmail, setReplyToEmail] = useState((hotelConfig as any).replyToEmail ?? config.replyToEmail);
   const [dpoEmail, setDpoEmail] = useState(hotelConfig.dpoEmail);
   const [facebookUrl, setFacebookUrl] = useState(hotelConfig.facebookUrl);
+  const [messengerUrl, setMessengerUrl] = useState((hotelConfig as any).messengerUrl ?? config.messengerUrl);
   const [instagramUrl, setInstagramUrl] = useState(hotelConfig.instagramUrl);
   const [twitterHandle, setTwitterHandle] = useState(hotelConfig.twitterHandle ?? config.twitterHandle);
 
@@ -3695,8 +3697,10 @@ export function SettingsPage() {
     setCheckOutTime(hotelConfig.checkOutTime || "");
     setFrontDeskPhone(hotelConfig.frontDeskPhone || "");
     setSupportEmail(hotelConfig.supportEmail || "");
+    setReplyToEmail((hotelConfig as any).replyToEmail ?? config.replyToEmail ?? "");
     setDpoEmail(hotelConfig.dpoEmail || "");
     setFacebookUrl(hotelConfig.facebookUrl || "");
+    setMessengerUrl((hotelConfig as any).messengerUrl ?? config.messengerUrl ?? "");
     setInstagramUrl(hotelConfig.instagramUrl || "");
     setSeoMetaDescription(seoSettings.draft?.metaDescription || config.metaDescription);
     setSeoPriceRange(seoSettings.draft?.priceRange || config.priceRange);
@@ -4066,8 +4070,10 @@ export function SettingsPage() {
           address,
           frontDeskPhone,
           supportEmail,
+          replyToEmail: replyToEmail.trim(),
           dpoEmail,
           facebookUrl,
+          messengerUrl: messengerUrl.trim(),
           instagramUrl,
           twitterHandle,
           checkInTime,
@@ -5703,17 +5709,33 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                     />
                   </label>
                 </div>
-                <label className="flex flex-col gap-2 text-xs font-semibold text-gray-700">
-                  DPO Email
-                  <input
-                    type="email"
-                    value={dpoEmail}
-                    onChange={(e) => setDpoEmail(e.target.value)}
-                    placeholder={config.dpoEmail}
-                    className="min-h-[44px] w-full rounded border border-gray-250 bg-white px-3 text-sm font-medium focus:border-primary"
-                  />
-                </label>
-                <div className="grid gap-4 sm:grid-cols-3">
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <label className="flex flex-col gap-2 text-xs font-semibold text-gray-700">
+                    DPO Email
+                    <input
+                      type="email"
+                      value={dpoEmail}
+                      onChange={(e) => setDpoEmail(e.target.value)}
+                      placeholder={config.dpoEmail}
+                      className="min-h-[44px] w-full rounded border border-gray-250 bg-white px-3 text-sm font-medium focus:border-primary"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-2 text-xs font-semibold text-gray-700">
+                    Email Reply-To (optional)
+                    <input
+                      data-testid="settings-reply-to-email"
+                      type="email"
+                      value={replyToEmail}
+                      onChange={(e) => setReplyToEmail(e.target.value)}
+                      placeholder={config.replyToEmail}
+                      className="min-h-[44px] w-full rounded border border-gray-250 bg-white px-3 text-sm font-medium focus:border-primary"
+                    />
+                    <span className="text-[11px] font-normal text-gray-500">
+                      Where guest replies to automated emails go. Leave blank to fall back to Support Email.
+                    </span>
+                  </label>
+                </div>
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                   <label className="flex flex-col gap-2 text-xs font-semibold text-gray-700">
                     Facebook URL
                     <input
@@ -5721,6 +5743,17 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                       value={facebookUrl}
                       onChange={(e) => setFacebookUrl(e.target.value)}
                       placeholder={config.facebookUrl}
+                      className="min-h-[44px] w-full rounded border border-gray-250 bg-white px-3 text-sm font-medium focus:border-primary"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-2 text-xs font-semibold text-gray-700">
+                    Messenger URL
+                    <input
+                      data-testid="settings-messenger-url"
+                      type="url"
+                      value={messengerUrl}
+                      onChange={(e) => setMessengerUrl(e.target.value)}
+                      placeholder="https://m.me/sparkinnbohol"
                       className="min-h-[44px] w-full rounded border border-gray-250 bg-white px-3 text-sm font-medium focus:border-primary"
                     />
                   </label>
