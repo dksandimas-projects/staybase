@@ -159,6 +159,12 @@ import { installPdfTextSanitizer } from "../utils/pdfText";
 import { renderQrPngDataUrl } from "../utils/renderQrPngDataUrl";
 import { getApiBaseUrl } from "../utils/apiBaseUrl";
 import {
+  buildBookingsCsv,
+  buildStoreOrdersCsv,
+  getNextStoreOrderAction,
+  triggerCsvDownload
+} from "../utils/bookingsExport";
+import {
   Calendar,
   Mail,
   Plus,
@@ -182,7 +188,10 @@ import {
   Move,
   Info,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
+  Download,
+  Printer,
   Search,
   FlaskConical,
   LogIn,
@@ -1002,6 +1011,10 @@ export function BookingsPage() {
   const sPayProof = readParam("spp", "");
   const setSPayProof = (v: string) => writeParams({ spp: v || null });
   const [showStoreFilters, setShowStoreFilters] = useState(false);
+  const [pageSize, setPageSize] = useState<number>(25);
+  const [bookingPage, setBookingPage] = useState<number>(1);
+  const [storePage, setStorePage] = useState<number>(1);
+  const [quickAdvancingOrderId, setQuickAdvancingOrderId] = useState<string | null>(null);
 
   // Per FSO-13 (2026-11-23): a filter RESET must go through ONE
   // `writeParams` call.
@@ -2703,7 +2716,35 @@ export function BookingsPage() {
         </span>
       )
     },
-    { key: "roomNumber", header: "Room" },
+    {
+      key: "roomNumber",
+      header: "Room",
+      render: (row) => {
+        const linkedBooking = bookings.find(
+          (b) => (row.bookingId && b.id === row.bookingId)
+            || (b.roomNumber === row.roomNumber && ["checked-in", "confirmed", "payment-confirmed"].includes(b.status))
+        );
+        if (!linkedBooking) {
+          return <span>{row.roomNumber}</span>;
+        }
+        return (
+          <button
+            type="button"
+            data-testid={`store-jump-booking-${row.orderRef}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              setActiveMainTab("bookings");
+              setSelectedBooking(linkedBooking);
+              setIsDrawerOpen(true);
+            }}
+            title={`Open booking ${linkedBooking.bookingRef}`}
+            className="inline-flex min-h-[36px] items-center gap-1 font-semibold text-primary hover:underline"
+          >
+            Room {row.roomNumber}
+          </button>
+        );
+      }
+    },
     { key: "guestName", header: "Guest" },
     {
       key: "itemsSummary",
@@ -2734,19 +2775,47 @@ export function BookingsPage() {
       key: "action",
       header: "Actions",
       align: "end",
-      render: (row) => (
-        <button
-          onClick={(e) => {
-            e.stopPropagation();
-            setSelectedOrder(row);
-            setIsOrderDrawerOpen(true);
-          }}
-          className="min-h-[36px] px-3.5 inline-flex items-center gap-1 rounded-lg bg-gray-100 hover:bg-gray-200 text-xs font-semibold text-gray-700 transition"
-        >
-          <Eye size={12} />
-          Details
-        </button>
-      )
+      render: (row) => {
+        const nextAction = getNextStoreOrderAction(row.status);
+        const isAdvancing = quickAdvancingOrderId === row.id;
+        return (
+          <div className="inline-flex items-center gap-1.5">
+            {nextAction && (
+              <button
+                type="button"
+                data-testid={`store-quick-advance-${row.orderRef}`}
+                disabled={isAdvancing}
+                onClick={async (e) => {
+                  e.stopPropagation();
+                  setQuickAdvancingOrderId(row.id);
+                  try {
+                    await updateStoreOrderStatus(row.id, nextAction.nextStatus);
+                    toast.success("Order updated", `${row.orderRef} marked ${nextAction.nextStatus.replace(/-/g, " ")}.`);
+                  } finally {
+                    setQuickAdvancingOrderId(null);
+                  }
+                }}
+                className="min-h-[36px] px-3 inline-flex items-center gap-1 rounded-lg bg-primary hover:bg-primary-dark text-xs font-semibold text-white transition disabled:opacity-50"
+              >
+                {isAdvancing ? <Loader2 size={12} className="animate-spin" /> : null}
+                {nextAction.label}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setSelectedOrder(row);
+                setIsOrderDrawerOpen(true);
+              }}
+              className="min-h-[36px] px-3.5 inline-flex items-center gap-1 rounded-lg bg-gray-100 hover:bg-gray-200 text-xs font-semibold text-gray-700 transition"
+            >
+              <Eye size={12} />
+              Details
+            </button>
+          </div>
+        );
+      }
     }
   ];
 
@@ -5821,6 +5890,42 @@ export function BookingsPage() {
   const currentQVs = activeMainTab === "bookings" ? bookingQuickViews : storeQuickViews;
   const setQV = activeMainTab === "bookings" ? setBookingQuickView : setStoreQuickView;
 
+  const activeStoreOrderCount = useMemo(
+    () => storeOrders.filter((o) => (
+      o.status === "placed" || o.status === "confirmed" || o.status === "out-for-delivery"
+    )).length,
+    [storeOrders]
+  );
+
+  // Reset pagination when the filtered set shrinks or changes
+  const bookingTotalPages = Math.max(1, Math.ceil(groupedRows.length / pageSize));
+  const safeBookingPage = Math.min(bookingPage, bookingTotalPages);
+  const paginatedBookingRows = useMemo(
+    () => groupedRows.slice((safeBookingPage - 1) * pageSize, safeBookingPage * pageSize),
+    [groupedRows, safeBookingPage, pageSize]
+  );
+
+  const storeTotalPages = Math.max(1, Math.ceil(filteredOrders.length / pageSize));
+  const safeStorePage = Math.min(storePage, storeTotalPages);
+  const paginatedStoreOrders = useMemo(
+    () => filteredOrders.slice((safeStorePage - 1) * pageSize, safeStorePage * pageSize),
+    [filteredOrders, safeStorePage, pageSize]
+  );
+
+  const handleExportFilteredCsv = () => {
+    const stamp = new Date().toISOString().slice(0, 10);
+    if (activeMainTab === "bookings") {
+      const flatBookings = groupedRows.filter((r) => r.listRowKind !== "reservation");
+      const csv = buildBookingsCsv(flatBookings);
+      triggerCsvDownload(csv, `bookings-${stamp}.csv`);
+      toast.success("CSV exported", `Downloaded ${flatBookings.length} booking${flatBookings.length === 1 ? "" : "s"}.`);
+    } else {
+      const csv = buildStoreOrdersCsv(filteredOrders);
+      triggerCsvDownload(csv, `store-orders-${stamp}.csv`);
+      toast.success("CSV exported", `Downloaded ${filteredOrders.length} store order${filteredOrders.length === 1 ? "" : "s"}.`);
+    }
+  };
+
   return (
     <>
       <div className="space-y-8 font-body">
@@ -5877,8 +5982,10 @@ export function BookingsPage() {
       {/* FSO-01: Main navigation tabs */}
       <div className="flex gap-2 border-b border-gray-200 pb-3">
         <button
+          type="button"
+          data-testid="tab-room-reservations"
           onClick={() => setActiveMainTab("bookings")}
-          className={`min-h-[36px] px-4 py-1.5 rounded-lg text-xs font-bold transition ${
+          className={`min-h-[44px] px-4 py-1.5 rounded-lg text-xs font-bold transition ${
             activeMainTab === "bookings"
               ? "bg-primary text-white shadow-sm"
               : "text-gray-650 hover:bg-gray-150 hover:text-gray-900"
@@ -5887,8 +5994,10 @@ export function BookingsPage() {
           Room Reservations
         </button>
         <button
+          type="button"
+          data-testid="tab-store-orders"
           onClick={() => setActiveMainTab("store")}
-          className={`min-h-[36px] px-4 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 ${
+          className={`min-h-[44px] px-4 py-1.5 rounded-lg text-xs font-bold transition inline-flex items-center gap-1.5 ${
             activeMainTab === "store"
               ? "bg-primary text-white shadow-sm"
               : "text-gray-650 hover:bg-gray-150 hover:text-gray-900"
@@ -5896,6 +6005,18 @@ export function BookingsPage() {
         >
           <ShoppingBag size={14} />
           Spark Essentials Orders
+          {activeStoreOrderCount > 0 && (
+            <span
+              data-testid="store-orders-tab-badge"
+              className={`ml-0.5 inline-flex min-w-[20px] items-center justify-center rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none ${
+                activeMainTab === "store"
+                  ? "bg-white/25 text-white"
+                  : "bg-amber-100 text-amber-800"
+              }`}
+            >
+              {activeStoreOrderCount}
+            </span>
+          )}
         </button>
       </div>
 
@@ -5987,10 +6108,28 @@ export function BookingsPage() {
           <button
             type="button"
             onClick={() => { if (activeMainTab === "bookings") setShowBookingFilters(true); else setShowStoreFilters(true); }}
-            className="min-h-[36px] rounded-lg border border-gray-250 bg-white px-3 text-xs font-semibold text-gray-700 hover:bg-gray-50"
+            className="min-h-[44px] rounded-lg border border-gray-250 bg-white px-3 text-xs font-semibold text-gray-700 hover:bg-gray-50"
           >
             {activeMainTab === "bookings" ? "Filters" : "Filters"}
             {advancedCount > 0 && ` (${advancedCount})`}
+          </button>
+          <button
+            type="button"
+            data-testid="export-filtered-csv-btn"
+            onClick={handleExportFilteredCsv}
+            className="min-h-[44px] inline-flex items-center gap-1.5 rounded-lg border border-gray-250 bg-white px-3 text-xs font-semibold text-gray-700 hover:bg-gray-50"
+          >
+            <Download size={14} aria-hidden="true" />
+            Export CSV
+          </button>
+          <button
+            type="button"
+            data-testid="print-list-btn"
+            onClick={() => window.print()}
+            className="hidden sm:inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-gray-250 bg-white px-3 text-xs font-semibold text-gray-700 hover:bg-gray-50"
+          >
+            <Printer size={14} aria-hidden="true" />
+            Print
           </button>
           <button
             type="button"
@@ -6003,7 +6142,7 @@ export function BookingsPage() {
               else clearStoreFilters();
             }}
             disabled={activeChips.length === 0}
-            className="min-h-[36px] rounded-lg border border-gray-250 bg-white px-3 text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-40"
+            className="min-h-[44px] rounded-lg border border-gray-250 bg-white px-3 text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-40"
           >
             Clear all
           </button>
@@ -6209,7 +6348,7 @@ export function BookingsPage() {
         <>
           <DataTable
             columns={columns}
-            rows={groupedRows}
+            rows={paginatedBookingRows}
             onRowClick={handleRowClick}
             renderMobileCard={renderBookingCard}
             // Per MRB-07 (2026-08-02, per decision #159): nest the
@@ -6223,16 +6362,120 @@ export function BookingsPage() {
             }
             emptyMessage="No bookings match the current filters."
           />
+          {groupedRows.length > 0 && (
+            <div
+              data-testid="table-pagination"
+              className="flex flex-col gap-3 rounded-card border border-gray-200 bg-white px-4 py-3 text-xs text-gray-600 sm:flex-row sm:items-center sm:justify-between"
+            >
+              <div className="flex items-center gap-3">
+                <span>
+                  Showing {(safeBookingPage - 1) * pageSize + 1}–{Math.min(safeBookingPage * pageSize, groupedRows.length)} of {groupedRows.length}
+                </span>
+                <label className="inline-flex items-center gap-1.5">
+                  <span className="text-gray-400">Per page</span>
+                  <select
+                    aria-label="Rows per page"
+                    value={pageSize}
+                    onChange={(e) => {
+                      setPageSize(Number(e.target.value));
+                      setBookingPage(1);
+                      setStorePage(1);
+                    }}
+                    className="min-h-[36px] rounded border border-gray-250 bg-white px-2 text-xs font-semibold text-gray-700"
+                  >
+                    <option value={25}>25</option>
+                    <option value={50}>50</option>
+                    <option value={100}>100</option>
+                  </select>
+                </label>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={safeBookingPage <= 1}
+                  onClick={() => setBookingPage((p) => Math.max(1, p - 1))}
+                  className="min-h-[44px] inline-flex items-center gap-1 rounded-lg border border-gray-250 bg-white px-3 text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-40"
+                >
+                  <ChevronLeft size={14} aria-hidden="true" />
+                  Prev
+                </button>
+                <span className="font-semibold text-gray-700">
+                  Page {safeBookingPage} of {bookingTotalPages}
+                </span>
+                <button
+                  type="button"
+                  disabled={safeBookingPage >= bookingTotalPages}
+                  onClick={() => setBookingPage((p) => Math.min(bookingTotalPages, p + 1))}
+                  className="min-h-[44px] inline-flex items-center gap-1 rounded-lg border border-gray-250 bg-white px-3 text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-40"
+                >
+                  Next
+                  <ChevronRight size={14} aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          )}
         </>
       ) : (
         <>
           <DataTable
             columns={storeColumns}
-            rows={filteredOrders}
+            rows={paginatedStoreOrders}
             onRowClick={handleOrderRowClick}
             renderMobileCard={renderOrderCard}
             emptyMessage="No orders match the current filters."
           />
+          {filteredOrders.length > 0 && (
+            <div
+              data-testid="table-pagination"
+              className="flex flex-col gap-3 rounded-card border border-gray-200 bg-white px-4 py-3 text-xs text-gray-600 sm:flex-row sm:items-center sm:justify-between"
+            >
+              <div className="flex items-center gap-3">
+                <span>
+                  Showing {(safeStorePage - 1) * pageSize + 1}–{Math.min(safeStorePage * pageSize, filteredOrders.length)} of {filteredOrders.length}
+                </span>
+                <label className="inline-flex items-center gap-1.5">
+                  <span className="text-gray-400">Per page</span>
+                  <select
+                    aria-label="Rows per page"
+                    value={pageSize}
+                    onChange={(e) => {
+                      setPageSize(Number(e.target.value));
+                      setBookingPage(1);
+                      setStorePage(1);
+                    }}
+                    className="min-h-[36px] rounded border border-gray-250 bg-white px-2 text-xs font-semibold text-gray-700"
+                  >
+                    <option value={25}>25</option>
+                    <option value={50}>50</option>
+                    <option value={100}>100</option>
+                  </select>
+                </label>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={safeStorePage <= 1}
+                  onClick={() => setStorePage((p) => Math.max(1, p - 1))}
+                  className="min-h-[44px] inline-flex items-center gap-1 rounded-lg border border-gray-250 bg-white px-3 text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-40"
+                >
+                  <ChevronLeft size={14} aria-hidden="true" />
+                  Prev
+                </button>
+                <span className="font-semibold text-gray-700">
+                  Page {safeStorePage} of {storeTotalPages}
+                </span>
+                <button
+                  type="button"
+                  disabled={safeStorePage >= storeTotalPages}
+                  onClick={() => setStorePage((p) => Math.min(storeTotalPages, p + 1))}
+                  className="min-h-[44px] inline-flex items-center gap-1 rounded-lg border border-gray-250 bg-white px-3 text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-40"
+                >
+                  Next
+                  <ChevronRight size={14} aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          )}
         </>
       )}
 
