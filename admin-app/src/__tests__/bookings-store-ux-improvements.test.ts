@@ -90,11 +90,11 @@ describe("Bookings & Store Orders UX Improvements", () => {
   describe("BookingDrawerWorkspace polish", () => {
     const drawerSrc = readFileSync(resolve(__dirname, "../components/BookingDrawerWorkspace.tsx"), "utf8");
 
-    it("includes copyable booking ref, clickable mailto/tel, top-aligned header cards, Actions & Emails tab, and tab badges", () => {
+    it("includes copyable booking ref, clickable mailto/tel, merged Payment & Folio card, Actions & Emails tab, and tab badges", () => {
       expect(drawerSrc).toMatch(/data-testid="copy-booking-ref-btn"/);
       expect(drawerSrc).toMatch(/href=\{`mailto:\$\{booking\.guestEmail\}`\}/);
       expect(drawerSrc).toMatch(/href=\{`tel:\$\{String\(booking\.guestPhone/);
-      expect(drawerSrc).toMatch(/sm:items-start/);
+      expect(drawerSrc).toMatch(/data-testid="booking-payment-summary-card"/);
       expect(drawerSrc).toMatch(/desktopLabel:\s*"Actions & Emails"/);
       expect(drawerSrc).toMatch(/data-testid="tab-badge-folio"/);
       expect(drawerSrc).toMatch(/data-testid="tab-badge-breakfast"/);

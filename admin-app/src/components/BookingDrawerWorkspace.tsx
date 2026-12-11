@@ -362,19 +362,9 @@ export function BookingDrawerWorkspaceHeader({
                 header never shows an empty line. */}
             <BookingProvenanceLine booking={booking} />
           </div>
-
-          <div className="grid grid-cols-3 gap-2 lg:min-w-[320px]">
-            <SummaryMetric label="Total" value={formatPrice(folioTotal ?? booking.totalPrice)} />
-            <SummaryMetric label="Paid" value={formatPrice(totalPaid)} />
-            <SummaryMetric
-              label={balance > 0 ? "Balance" : balance < 0 ? "Overpaid" : "Settled"}
-              value={formatPrice(Math.abs(balance))}
-              tone={balance > 0 ? "danger" : "success"}
-            />
-          </div>
         </div>
 
-        <div className="mt-3 grid gap-2.5 border-t border-gray-100 pt-3 lg:grid-cols-3">
+        <div className="mt-3 grid gap-2.5 border-t border-gray-100 pt-3 lg:grid-cols-[1fr_0.85fr_1.35fr]">
           <div className="rounded-lg bg-gray-50 px-3 py-2.5">
             <p className="flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-wide text-gray-400">
               <User size={13} className="text-primary" aria-hidden="true" />
@@ -432,37 +422,39 @@ export function BookingDrawerWorkspaceHeader({
             );
           })()}
 
-          <div className="grid gap-3 rounded-lg bg-gray-50 px-3 py-2.5 sm:grid-cols-[minmax(100px,0.75fr)_minmax(120px,1.25fr)] sm:items-start">
-            <div>
+          <div
+            data-testid="booking-payment-summary-card"
+            className="rounded-lg bg-gray-50 px-3 py-2.5"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-wide text-gray-400">
                 <CreditCard size={13} className="text-primary" aria-hidden="true" />
                 Payment method
               </p>
-              <p className="mt-2 truncate text-xs font-bold uppercase text-gray-900">
-                {paymentMethodLabel || "Not specified"}
-              </p>
-            </div>
-            {/*
-              Per 2026-07-24 (refactor/unify-payment-reference-fields):
-              the top-level `Booking.paymentReferenceNumber` is gone.
-              The canonical reference now lives on the relevant
-              payment ledger entry's `transactionReference` and is
-              shown in the Folio section. The sticky header keeps
-              the payment-method summary only.
-            */}
-            <div>
-              <p className="flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-wide text-gray-400">
-                Reference
-              </p>
-              <p className="mt-2 truncate text-xs text-gray-600">
-                {(latestPaymentReference ?? getLatestPaymentReference(booking)) || (
-                  booking.paymentMethod === "pay-at-hotel" ? (
-                    <span className="italic text-gray-400">Pay at hotel — no ref needed</span>
-                  ) : (
-                    <span className="italic text-gray-400">Pending verification</span>
-                  )
+              <span className="truncate text-[11px] font-semibold text-gray-600">
+                <strong className="font-bold uppercase text-gray-900">
+                  {paymentMethodLabel || "Not specified"}
+                </strong>
+                {" · "}
+                {(latestPaymentReference ?? getLatestPaymentReference(booking)) ? (
+                  <span className="text-gray-600">
+                    Ref: {latestPaymentReference ?? getLatestPaymentReference(booking)}
+                  </span>
+                ) : booking.paymentMethod === "pay-at-hotel" ? (
+                  <span className="italic text-gray-400">Pay at hotel</span>
+                ) : (
+                  <span className="italic text-gray-400">Pending ref</span>
                 )}
-              </p>
+              </span>
+            </div>
+            <div className="mt-2 grid grid-cols-3 gap-1.5">
+              <SummaryMetric label="Total" value={formatPrice(folioTotal ?? booking.totalPrice)} />
+              <SummaryMetric label="Paid" value={formatPrice(totalPaid)} />
+              <SummaryMetric
+                label={balance > 0 ? "Balance" : balance < 0 ? "Overpaid" : "Settled"}
+                value={formatPrice(Math.abs(balance))}
+                tone={balance > 0 ? "danger" : "success"}
+              />
             </div>
           </div>
         </div>

@@ -15,9 +15,10 @@ describe("Complimentary Enhancements (Dec 2026) — Admin App", () => {
     });
 
     it("BookingDrawerWorkspace renders 3-column Guest Breakdown tile in the drawer header strip without duplicating it in the subtitle", () => {
-      expect(workspaceSrc).toMatch(/lg:grid-cols-3/);
+      expect(workspaceSrc).toMatch(/lg:grid-cols-\[1fr_0\.85fr_1\.35fr\]/);
       expect(workspaceSrc).not.toMatch(/data-testid="drawer-header-guest-breakdown"/);
       expect(workspaceSrc).toMatch(/data-testid="booking-guest-breakdown-card"/);
+      expect(workspaceSrc).toMatch(/data-testid="booking-payment-summary-card"/);
       expect(workspaceSrc).toMatch(/data-testid="breakdown-adults"/);
       expect(workspaceSrc).toMatch(/data-testid="breakdown-children"/);
       expect(workspaceSrc).toMatch(/data-testid="breakdown-extra"/);
