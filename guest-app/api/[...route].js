@@ -144094,7 +144094,7 @@ var VERSION2;
 var init_VERSION = __esm({
   "../shared/VERSION.ts"() {
     "use strict";
-    VERSION2 = "2.43.0";
+    VERSION2 = "2.45.0";
   }
 });
 
@@ -245200,13 +245200,23 @@ async function handleCreateStoreOrder(req, res) {
       });
     }
   }
-  if (!body || !body.roomId || !body.roomNumber || !body.guestName || !Array.isArray(body.items) || body.items.length === 0) {
+  const isStaffWalkIn = isStaffRequest && body.isWalkIn === true;
+  if (!body || !Array.isArray(body.items) || body.items.length === 0) {
     return res.status(400).json({ success: false, error: "Missing required store order fields." });
   }
-  const roomId = String(body.roomId).trim();
-  const roomNumber = String(body.roomNumber).trim();
-  const guestName = String(body.guestName).trim();
-  const requestedBookingId = isStaffRequest && typeof body.bookingId === "string" ? body.bookingId.trim().slice(0, 64) : "";
+  if (!isStaffWalkIn && (!body.roomId || !body.roomNumber || !body.guestName)) {
+    return res.status(400).json({ success: false, error: "Missing required store order fields." });
+  }
+  if (isStaffWalkIn && body.paymentMethod === "add-to-bill") {
+    return res.status(400).json({
+      success: false,
+      error: "Walk-in store orders cannot be billed to a room. Please choose Cash (COD)."
+    });
+  }
+  const roomId = isStaffWalkIn ? "walk-in" : String(body.roomId).trim();
+  const roomNumber = isStaffWalkIn ? "WALK-IN" : String(body.roomNumber).trim();
+  const guestName = isStaffWalkIn ? String(body.guestName || "").trim() || "Walk-in Guest" : String(body.guestName).trim();
+  const requestedBookingId = !isStaffWalkIn && isStaffRequest && typeof body.bookingId === "string" ? body.bookingId.trim().slice(0, 64) : "";
   const staffNotes = isStaffRequest && typeof body.notes === "string" ? body.notes.trim().slice(0, MAX_NOTES_LENGTH) : "";
   if (roomId.length === 0 || roomId.length > 64) {
     return res.status(400).json({ success: false, error: "Invalid room id." });
@@ -245298,7 +245308,9 @@ async function handleCreateStoreOrder(req, res) {
         };
       });
       let bookingId = null;
-      if (sessionStayId) {
+      if (isStaffWalkIn) {
+        bookingId = null;
+      } else if (sessionStayId) {
         const staySnap = await transaction.get(adminDb.collection("bookings").doc(sessionStayId));
         if (!staySnap.exists) {
           throw new Error("NO_ACTIVE_BOOKING");
@@ -245329,7 +245341,7 @@ async function handleCreateStoreOrder(req, res) {
           bookingId = activeBookingSnapshot.docs[0].id;
         }
       }
-      if (!bookingId) {
+      if (!isStaffWalkIn && !bookingId) {
         throw new Error("NO_ACTIVE_BOOKING");
       }
       const counterRef = adminDb.collection("counters").doc(`store-orders-${todayStr}`);

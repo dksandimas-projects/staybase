@@ -1238,7 +1238,8 @@ export interface AdminContextType {
   // Store Orders
   storeOrders: StoreOrder[];
   createStoreOrder: (input: {
-    bookingId: string;
+    bookingId?: string | null;
+    isWalkIn?: boolean;
     roomId: string;
     roomNumber: string;
     guestName: string;
@@ -7155,7 +7156,8 @@ adminPreviousCallRoomIdRef.current = nextCall?.roomId ?? null;
           "Authorization": token ? `Bearer ${token}` : ""
         },
         body: JSON.stringify({
-          bookingId: input.bookingId,
+          bookingId: input.isWalkIn ? undefined : (input.bookingId || undefined),
+          isWalkIn: Boolean(input.isWalkIn),
           roomId: input.roomId,
           roomNumber: input.roomNumber,
           guestName: input.guestName,

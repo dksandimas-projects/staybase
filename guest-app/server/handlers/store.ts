@@ -24,6 +24,9 @@ interface CreateStoreOrderBody {
   // front desk always attaches the order to the exact stay it is
   // viewing (rather than an arbitrary active booking in the room).
   bookingId?: string;
+  // Optional staff-only flag for non-booking counter / walk-in purchases.
+  // Disallows `add-to-bill` (no room folio) and leaves `bookingId: null`.
+  isWalkIn?: boolean;
   // Optional staff note (e.g. "counter purchase", "extra ice").
   notes?: string;
   // Per RPT-17 / F08 (2026-10-22): the intercom session capability
@@ -336,8 +339,19 @@ export async function handleCreateStoreOrder(req: any, res: any) {
     }
   }
 
-  if (!body || !body.roomId || !body.roomNumber || !body.guestName || !Array.isArray(body.items) || body.items.length === 0) {
+  const isStaffWalkIn = isStaffRequest && body.isWalkIn === true;
+
+  if (!body || !Array.isArray(body.items) || body.items.length === 0) {
     return res.status(400).json({ success: false, error: "Missing required store order fields." });
+  }
+  if (!isStaffWalkIn && (!body.roomId || !body.roomNumber || !body.guestName)) {
+    return res.status(400).json({ success: false, error: "Missing required store order fields." });
+  }
+  if (isStaffWalkIn && body.paymentMethod === "add-to-bill") {
+    return res.status(400).json({
+      success: false,
+      error: "Walk-in store orders cannot be billed to a room. Please choose Cash (COD)."
+    });
   }
 
   // Per H4 (hardening batch 2026-06-26): trim + cap every
@@ -345,10 +359,12 @@ export async function handleCreateStoreOrder(req: any, res: any) {
   // the transaction. Trims happen before the length check
   // so leading/trailing whitespace doesn't count against
   // the cap.
-  const roomId = String(body.roomId).trim();
-  const roomNumber = String(body.roomNumber).trim();
-  const guestName = String(body.guestName).trim();
-  const requestedBookingId = isStaffRequest && typeof body.bookingId === "string"
+  const roomId = isStaffWalkIn ? "walk-in" : String(body.roomId).trim();
+  const roomNumber = isStaffWalkIn ? "WALK-IN" : String(body.roomNumber).trim();
+  const guestName = isStaffWalkIn
+    ? (String(body.guestName || "").trim() || "Walk-in Guest")
+    : String(body.guestName).trim();
+  const requestedBookingId = !isStaffWalkIn && isStaffRequest && typeof body.bookingId === "string"
     ? body.bookingId.trim().slice(0, 64)
     : "";
   const staffNotes = isStaffRequest && typeof body.notes === "string"
@@ -504,7 +520,9 @@ export async function handleCreateStoreOrder(req: any, res: any) {
       //
       // Per FOL-03: this is a READ, so it stays above the writes.
       let bookingId: string | null = null;
-      if (sessionStayId) {
+      if (isStaffWalkIn) {
+        bookingId = null;
+      } else if (sessionStayId) {
         const staySnap = await transaction.get(adminDb.collection("bookings").doc(sessionStayId));
         if (!staySnap.exists) {
           throw new Error("NO_ACTIVE_BOOKING");
@@ -539,21 +557,7 @@ export async function handleCreateStoreOrder(req: any, res: any) {
         }
       }
 
-      // Per H4 (hardening batch 2026-06-26): the in-room
-      // store is intended for guests of an active
-      // reservation. Previously anyone with a room number
-      // + item id could place an order — fine for the
-      // in-room tablet, but a bot on the hotel Wi-Fi could
-      // order items to any room. We require an active
-      // booking tied to the room; a payment trace is
-      // optional (the room can be in `confirmed` status
-      // even before check-in).
-      //
-      // Staff walk-ins (handled by the staff app, which
-      // authenticates with a Firebase ID token + sets
-      // `req.staff`) bypass the guest-session check via the
-      // route allowlist.
-      if (!bookingId) {
+      if (!isStaffWalkIn && !bookingId) {
         throw new Error("NO_ACTIVE_BOOKING");
       }
 

@@ -2728,6 +2728,13 @@ export function BookingsPage() {
       key: "roomNumber",
       header: "Room",
       render: (row) => {
+        if (row.roomNumber === "WALK-IN" || row.roomId === "walk-in") {
+          return (
+            <span className="inline-flex items-center rounded-full bg-gray-100 px-2 py-0.5 text-[10px] font-bold text-gray-700">
+              Walk-in
+            </span>
+          );
+        }
         const linkedBooking = bookings.find(
           (b) => (row.bookingId && b.id === row.bookingId)
             || (b.roomNumber === row.roomNumber && ["checked-in", "confirmed", "payment-confirmed"].includes(b.status))
@@ -8717,7 +8724,7 @@ export function BookingsPage() {
           if (result.success) {
             toast.success(
               "Store order placed",
-              `${result.orderRef || "Order"} created for Room ${input.roomNumber} (${formatPrice(result.totalAmount || 0)}).`
+              `${result.orderRef || "Order"} created for ${input.isWalkIn ? "Walk-in" : `Room ${input.roomNumber}`} (${formatPrice(result.totalAmount || 0)}).`
             );
           }
           return result;
@@ -8757,7 +8764,11 @@ export function BookingsPage() {
               <h3 className="text-xs font-bold text-gray-400 uppercase tracking-wider">Delivery Destination</h3>
               <div className="rounded-lg border border-gray-200 bg-white p-4 space-y-2 text-xs">
                 <div className="flex justify-between items-center">
-                  <span className="font-bold text-gray-900">Room {selectedOrder.roomNumber}</span>
+                  <span className="font-bold text-gray-900">
+                    {selectedOrder.roomNumber === "WALK-IN" || selectedOrder.roomId === "walk-in"
+                      ? "Walk-in / Counter"
+                      : `Room ${selectedOrder.roomNumber}`}
+                  </span>
                   <span className="inline-flex items-center gap-1.5 text-gray-655">
                     {selectedOrder.guestName}
                     {selectedOrder.isTestData && (

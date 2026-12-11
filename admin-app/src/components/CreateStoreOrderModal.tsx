@@ -13,7 +13,8 @@ interface CreateStoreOrderModalProps {
   storeItems: StoreItem[];
   initialBooking?: Booking | null;
   onCreateOrder: (input: {
-    bookingId: string;
+    bookingId?: string | null;
+    isWalkIn?: boolean;
     roomId: string;
     roomNumber: string;
     guestName: string;
@@ -48,7 +49,9 @@ export function CreateStoreOrderModal({
       .sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name));
   }, [storeItems]);
 
+  const [orderMode, setOrderMode] = useState<"room" | "walkin">("room");
   const [selectedBookingId, setSelectedBookingId] = useState<string>("");
+  const [walkInGuestName, setWalkInGuestName] = useState("");
   const [search, setSearch] = useState("");
   const [quantities, setQuantities] = useState<Record<string, number>>({});
   const [paymentMethod, setPaymentMethod] = useState<"add-to-bill" | "cod">("add-to-bill");
@@ -58,18 +61,26 @@ export function CreateStoreOrderModal({
 
   useEffect(() => {
     if (!open) return;
+    const defaultMode: "room" | "walkin" = initialBooking
+      ? "room"
+      : (eligibleBookings.length > 0 ? "room" : "walkin");
+    setOrderMode(defaultMode);
     setSelectedBookingId(initialBooking?.id || eligibleBookings[0]?.id || "");
+    setWalkInGuestName("");
     setSearch("");
     setQuantities({});
-    setPaymentMethod("add-to-bill");
+    setPaymentMethod(defaultMode === "walkin" ? "cod" : "add-to-bill");
     setNotes("");
     setErrorMessage(null);
   }, [open, initialBooking?.id, eligibleBookings]);
 
+  const isWalkIn = !initialBooking && orderMode === "walkin";
+
   const targetBooking = useMemo(() => {
+    if (isWalkIn) return null;
     if (initialBooking) return initialBooking;
     return eligibleBookings.find((b) => b.id === selectedBookingId) || null;
-  }, [initialBooking, eligibleBookings, selectedBookingId]);
+  }, [isWalkIn, initialBooking, eligibleBookings, selectedBookingId]);
 
   const filteredItems = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -114,8 +125,8 @@ export function CreateStoreOrderModal({
     e.preventDefault();
     setErrorMessage(null);
 
-    if (!targetBooking) {
-      setErrorMessage("Please select an active booking.");
+    if (!isWalkIn && !targetBooking) {
+      setErrorMessage("Please select an active booking, or switch to Walk-in / Counter.");
       return;
     }
     if (selectedEntries.length === 0) {
@@ -123,21 +134,26 @@ export function CreateStoreOrderModal({
       return;
     }
 
-    const matchedRoom = rooms.find((r) => r.roomNumber === targetBooking.roomNumber);
-    const roomId = matchedRoom?.id || targetBooking.roomId || targetBooking.roomNumber;
+    const matchedRoom = targetBooking
+      ? rooms.find((r) => r.roomNumber === targetBooking.roomNumber)
+      : null;
+    const roomId = isWalkIn
+      ? "walk-in"
+      : (matchedRoom?.id || targetBooking!.roomId || targetBooking!.roomNumber);
 
     setSubmitting(true);
     try {
       const result = await onCreateOrder({
-        bookingId: targetBooking.id,
+        bookingId: isWalkIn ? null : targetBooking!.id,
+        isWalkIn,
         roomId,
-        roomNumber: targetBooking.roomNumber,
-        guestName: targetBooking.guestName,
+        roomNumber: isWalkIn ? "WALK-IN" : targetBooking!.roomNumber,
+        guestName: isWalkIn ? (walkInGuestName.trim() || "Walk-in Guest") : targetBooking!.guestName,
         items: selectedEntries.map((entry) => ({
           itemId: entry.item.id,
           quantity: entry.quantity
         })),
-        paymentMethod,
+        paymentMethod: isWalkIn ? "cod" : paymentMethod,
         notes: notes.trim()
       });
 
@@ -176,7 +192,7 @@ export function CreateStoreOrderModal({
               type="submit"
               form="create-store-order-form"
               data-testid="submit-create-store-order-btn"
-              disabled={submitting || !targetBooking || selectedEntries.length === 0}
+              disabled={submitting || (!isWalkIn && !targetBooking) || selectedEntries.length === 0}
               className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg bg-primary px-5 text-xs font-bold text-white shadow-sm transition hover:bg-primary-dark active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {submitting ? (
@@ -212,25 +228,77 @@ export function CreateStoreOrderModal({
             </p>
           </div>
         ) : (
-          <label className="flex flex-col gap-1.5 text-xs font-semibold text-gray-700">
-            Room / Active Booking
-            <select
-              data-testid="create-store-order-booking-select"
-              value={selectedBookingId}
-              onChange={(e) => setSelectedBookingId(e.target.value)}
-              className="min-h-[44px] w-full rounded-lg border border-gray-250 bg-white px-3 text-xs text-gray-900"
-            >
-              {eligibleBookings.length === 0 ? (
-                <option value="">No checked-in or confirmed bookings available</option>
-              ) : (
-                eligibleBookings.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    Room {b.roomNumber} — {b.guestName} ({b.status === "checked-in" ? "Checked In" : "Confirmed"} · {b.bookingRef})
-                  </option>
-                ))
-              )}
-            </select>
-          </label>
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-1 rounded-lg bg-gray-100 p-1">
+              <button
+                type="button"
+                data-testid="store-order-mode-room"
+                onClick={() => {
+                  setOrderMode("room");
+                  setPaymentMethod("add-to-bill");
+                }}
+                className={cn(
+                  "min-h-[38px] rounded-md text-xs font-bold transition",
+                  orderMode === "room"
+                    ? "bg-white text-primary-dark shadow-sm ring-1 ring-gray-200"
+                    : "text-gray-600 hover:text-gray-900"
+                )}
+              >
+                Room Guest
+              </button>
+              <button
+                type="button"
+                data-testid="store-order-mode-walkin"
+                onClick={() => {
+                  setOrderMode("walkin");
+                  setPaymentMethod("cod");
+                }}
+                className={cn(
+                  "min-h-[38px] rounded-md text-xs font-bold transition",
+                  orderMode === "walkin"
+                    ? "bg-white text-primary-dark shadow-sm ring-1 ring-gray-200"
+                    : "text-gray-600 hover:text-gray-900"
+                )}
+              >
+                Walk-in / Counter
+              </button>
+            </div>
+
+            {orderMode === "room" ? (
+              <label className="flex flex-col gap-1.5 text-xs font-semibold text-gray-700">
+                Room / Active Booking
+                <select
+                  data-testid="create-store-order-booking-select"
+                  value={selectedBookingId}
+                  onChange={(e) => setSelectedBookingId(e.target.value)}
+                  className="min-h-[44px] w-full rounded-lg border border-gray-250 bg-white px-3 text-xs text-gray-900"
+                >
+                  {eligibleBookings.length === 0 ? (
+                    <option value="">No checked-in or confirmed bookings available</option>
+                  ) : (
+                    eligibleBookings.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        Room {b.roomNumber} — {b.guestName} ({b.status === "checked-in" ? "Checked In" : "Confirmed"} · {b.bookingRef})
+                      </option>
+                    ))
+                  )}
+                </select>
+              </label>
+            ) : (
+              <label className="flex flex-col gap-1.5 text-xs font-semibold text-gray-700">
+                Customer Name (optional)
+                <input
+                  type="text"
+                  data-testid="create-store-order-walkin-name"
+                  maxLength={120}
+                  value={walkInGuestName}
+                  onChange={(e) => setWalkInGuestName(e.target.value)}
+                  placeholder="Walk-in Guest"
+                  className="min-h-[44px] w-full rounded-lg border border-gray-250 bg-white px-3 text-xs text-gray-900 placeholder:text-gray-400"
+                />
+              </label>
+            )}
+          </div>
         )}
 
         {/* Catalog picker */}
@@ -314,13 +382,19 @@ export function CreateStoreOrderModal({
           <label className="flex flex-col gap-1.5 text-xs font-semibold text-gray-700">
             Payment Method
             <select
-              value={paymentMethod}
+              value={isWalkIn ? "cod" : paymentMethod}
+              disabled={isWalkIn}
               onChange={(e) => setPaymentMethod(e.target.value as "add-to-bill" | "cod")}
-              className="min-h-[44px] w-full rounded-lg border border-gray-250 bg-white px-3 text-xs text-gray-900"
+              className="min-h-[44px] w-full rounded-lg border border-gray-250 bg-white px-3 text-xs text-gray-900 disabled:bg-gray-50 disabled:text-gray-600"
             >
-              <option value="add-to-bill">Add to Room Bill (Folio)</option>
-              <option value="cod">Cash on Delivery (COD)</option>
+              {!isWalkIn && <option value="add-to-bill">Add to Room Bill (Folio)</option>}
+              <option value="cod">Cash (COD / Counter)</option>
             </select>
+            {isWalkIn && (
+              <span className="text-[10px] font-normal text-gray-500">
+                Walk-in orders settle directly in cash (no room folio).
+              </span>
+            )}
           </label>
           <label className="flex flex-col gap-1.5 text-xs font-semibold text-gray-700">
             Staff Note (optional)
