@@ -362,7 +362,7 @@ Live WebRTC signalling for the intercom voice call, addressed by the same per-st
 ### `settings/{settingId}`
 
 Single-document collections holding dynamic configuration:
-- `settings/hotelConfig`: `brandName`, `colors`, `logos`, `roomTypes[]` (Maximum 10 photos per type), `paymentMethods[]`, `bookingSources[]`, `discountScope`, `paymentHoldWindowHours`, `inFlowHoldMinutes` (per IFH-01.2, 5..30 min default 15), `unpaidCheckoutApprovalThreshold`, `address`, `frontDeskPhone`, `supportEmail`, `dpoEmail`, `facebookUrl`, `instagramUrl`, `checkInTime`, `checkOutTime`, `otherAddOnsEnabled` (per OCT-M1 #295 — **only an explicit `false` disables it**), `intercomChatEnabled` + `intercomCallsEnabled` (per IFS-01 #318 — the hotel-wide in-room feature switches; **only an explicit `false` disables one**)
+- `settings/hotelConfig`: `brandName`, `colors`, `logos`, `roomTypes[]` (max 10 photos/type), `paymentMethods[]`, `bookingSources[]`, `discountScope`, `paymentHoldWindowHours`, `inFlowHoldMinutes` (IFH-01.2, 5..30 min default 15), `unpaidCheckoutApprovalThreshold`, `address`, `frontDeskPhone`, `supportEmail`, `replyToEmail`, `dpoEmail`, `facebookUrl`, `messengerUrl`, `instagramUrl`, `checkInTime`, `checkOutTime`, `otherAddOnsEnabled` (OCT-M1 #295; only `false` disables), `intercomChatEnabled` + `intercomCallsEnabled` (IFS-01 #318; only `false` disables)
   - HC-01/HC-02 (#328/#329): the contact details AND the check-in/check-out times have ONE source of truth (this doc; `hotel.config.ts` = fallback); legacy `contactEmail`/`contactPhone` never read; the house rules may quote them via `{{checkInTime}}`/`{{checkOutTime}}`.
 - `settings/websiteContent`: Editable homepage, about, corporate, and legal page copy.
 - `settings/breakfastConfig`: Silog menu items & daily prep settings.
@@ -484,11 +484,12 @@ Subcollection: `members/{memberId}/pointsHistory/{historyId}` — append-only le
 | Field | Type | Notes |
 |---|---|---|
 | `orderRef` | string | e.g. "SO-20260601-001" |
-| `roomId` / `roomNumber` / `bookingId` | string | Room & active booking linkage |
-| `items` | array | Ordered store items, quantities, unit prices |
+| `roomId` / `roomNumber` / `bookingId` | string / string \| null | Room & `checked-in` stay (`walk-in` / `WALK-IN` / `null` for walk-ins) |
+| `items` | array | Ordered items, quantities, unit prices |
 | `totalPrice` | number | Order total |
-| `paymentMethod` | string | `"cod"` \| `"add-to-bill"` \| `"gcash"` \| etc. |
+| `paymentMethod` | string | Store payment method key (no `add-to-bill` on walk-ins) |
 | `status` | string | `"placed"` \| `"confirmed"` \| `"out-for-delivery"` \| `"delivered"` \| `"cancelled"` |
+| `handledBy` / `notes` | string | Staff UID & note |
 | `createdAt` / `updatedAt` | timestamp | Audit |
 
 ---

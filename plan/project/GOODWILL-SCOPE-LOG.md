@@ -6,8 +6,8 @@
 > qualify as a change request requiring a separate written agreement and
 > additional fees. They were delivered inside the fixed project fee as goodwill.
 >
-> Created: July 12, 2026 · Last updated: July 12, 2026 (FIN-05..FIN-13 moved
-> from Queued to §1 Shipped — full finance audit queue delivered 07-11/07-12)
+> Created: July 12, 2026 · Last updated: December 11, 2026 (added §7 December 2026
+> Addendum No. 1 complimentary enhancements & Bookings/Store UX polish)
 > · Maintained alongside `ROADMAP.md`
 > Status key: ✅ Shipped | 🔄 In Progress | ⬜ Queued (not yet started)
 
@@ -120,6 +120,18 @@ confirmed / booking confirmed / cancellation / corporate inquiry).
 | ✅ | Image preview modals | Receipts / guest IDs in booking flow and admin drawer |
 | ✅ | Full backup XLSX export | Admin-only all-collections workbook |
 | ✅ | Offline fallback page | Workbox offline navigation fallback beyond the PWA baseline |
+
+## 7. December 2026 Complimentary Enhancements & Desk UX Polish (Addendum No. 1 §1.2)
+
+| Status | Item | Notes |
+|---|---|---|
+| ✅ | Booking guest breakdown (`numAdults` / `numChildren` / `extraBedCount`) | Hydrated in `AdminContext`, surfaced in Booking Drawer header card, receipt PDFs, and CSV export (`abdae24`, `bd2b582`) |
+| ✅ | Landscape `/book` Step 1 room-type cards | Stacked landscape photo layout on desktop & mobile (`abdae24`) |
+| ✅ | Configurable Facebook Messenger link | `messengerUrl` in Settings → Hotel Info, Footer, and Contact page (`abdae24`) |
+| ✅ | `noreply@sparkinnbohol.com` sender + configurable `Reply-To` | Outbound sender decoupled from reservations inbox via `settings/hotelConfig.replyToEmail` (`abdae24`) |
+| ✅ | Social Share Readiness + `/llms.txt` | OG meta polish and structured AI-crawler summary at `guest-app/public/llms.txt` (`abdae24`) |
+| ✅ | Bookings & Store UX + Drawer Polish | Pending store badge, quick-advance actions, room-to-booking jump, pagination, filtered CSV export, grouped segmented drawer tabs, collapsible blocks, Re-verify ID photo preview, compact MRB strip (`61a9cf1`..`42b025b`) |
+| ✅ | Staff Spark Essentials Orders (Room + Walk-in) | Folio `BookingStoreOrdersCard` + shared `CreateStoreOrderModal` for `checked-in` stays and non-booking counter walk-ins using configured store payment methods (`5ba6092`..`a32d210`) |
 
 ---
 

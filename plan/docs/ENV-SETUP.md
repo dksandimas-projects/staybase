@@ -65,9 +65,13 @@ VERCEL_DEPLOY_HOOK_URL=
 # Resend (server-side only)
 RESEND_API_KEY=
 
-# Email (RESEND_ADMIN_EMAIL is the address staff notifications go to;
-# ADMIN_NOTIFICATION_EMAIL is a legacy alias no code reads anymore)
-RESEND_FROM_EMAIL=sparkinn.dev@gmail.com
+# Email (RESEND_FROM_EMAIL defaults to noreply@sparkinnbohol.com;
+# RESEND_FROM_DISPLAY_NAME defaults to "Spark Inn";
+# RESEND_ADMIN_EMAIL is the address staff notifications go to;
+# guest Reply-To resolves from settings/hotelConfig.replyToEmail -> supportEmail -> RESEND_REPLY_TO_EMAIL)
+RESEND_FROM_EMAIL=noreply@sparkinnbohol.com
+RESEND_FROM_DISPLAY_NAME=Spark Inn
+RESEND_REPLY_TO_EMAIL=sparkinn.reservations@gmail.com
 RESEND_ADMIN_EMAIL=sparkinn.dev@gmail.com
 
 # Cloudflare Turnstile (secret key — server-side only)

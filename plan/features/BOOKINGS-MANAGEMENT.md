@@ -36,15 +36,16 @@ The confirmation and hold are group-scoped: the operation is all-or-nothing and 
 
 The drawer is a status-aware workspace (`BookingDrawerWorkspace.tsx`):
 
-- **Sticky Header:** Booking context (guest, room, stay, status, source), lifecycle indicator, Total/Paid/Balance summary, and actionable alerts.
-- **Task-Based Sections:**
-  - **Overview:** Time-sensitive early check-in decision/grant first, followed by staff-captured special requests. Guest, room, dates, duration, occupancy, breakfast inclusion, payment method, reference, and the compact financial summary live once in the global header above the tabs.
-  - **Check-in:** Readiness checklist, then ONE registration form — the guest registry, the signature and the desk's ID attestation, with the optional ID photo strip on top — and ONE save button; discount verification, breakfast selections.
-  - **Folio:** The sole detailed home for money ledgers, discounts, payment proof review, receipts, incidental & store charges. A pending proof has one labelled View action plus the verification action.
+- **Sticky Header:** Booking context (guest with clickable `mailto:`/`tel:`, copyable booking ref, room, stay, status, source), lifecycle indicator, compact Guest Breakdown card (Adults / Children / Extra), merged Payment Method/Reference + Total/Paid/Balance summary card, compact MRB reservation strip with status-dot room pills (when multi-room), and actionable alerts.
+- **Task-Based Sections** (grouped segmented-control tab bar with live count/status badges on Folio, Breakfast, and Check-in):
+  - **Overview:** Collapsible resolved Early Check-In banner / 1-line Grant Early Check-In bar first, followed by collapsible staff-captured Special Requests editor. Guest, room, dates, duration, occupancy, breakfast inclusion, payment method, reference, and the compact financial summary live once in the global header above the tabs.
+  - **Check-in:** Compact optional readiness bar, then ONE streamlined registration form — the guest registry, the signature and the desk's ID attestation, with the optional ID photo strip (HEIC auto-converted) on top — and ONE save button; discount verification (Re-verify ID confirmation shows the uploaded ID photo clickable to enlarge and the rejecting staff's display name), breakfast selections.
+  - **Folio:** The sole detailed home for money ledgers, discounts, payment proof review, receipts, incidental charges, and the collapsible Spark Essentials orders card (`BookingStoreOrdersCard` — shows unbilled Room Bill badge, quick Bill to Folio, and `New Order` CTA for `checked-in` stays via the shared `CreateStoreOrderModal`). A pending proof has one labelled View action plus the verification action.
   - **Breakfast:** The per-date × per-guest meal grid, the served toggles, and the refund-liability panel.
   - **Other Add-Ons:** The per-day × per-add-on selection grid with the served-stamp badge.
   - **History:** The per-booking timeline of who changed what, and when (2026-11-21).
-  - **Activity & More:** Booking actions first (confirm-with-balance, move/upgrade, add room, cancellation), followed by transactional email history/resend controls.
+  - **Actions & Emails:** Booking actions first (confirm-with-balance, move/upgrade, add room, cancellation), followed by transactional email history/resend controls.
+- **Bookings & Store List Controls (2026-12-11):** 44px main tabs (`Room Reservations` / `Spark Essentials Orders` with live pending count badge), table pagination, filtered CSV export (`bookingsExport.ts` with guest breakdown columns and formula-injection neutralization), and print list.
 - **Sticky Footer:** Context-aware primary action button for the current status plus a **More actions** dropdown menu.
 - **Focused Task Modals:** Bounded responsive modals for discount verification, payment recording, refund recording, charge adding/voiding, and cancellation.
 
