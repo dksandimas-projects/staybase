@@ -18,6 +18,7 @@ import {
   Sparkles,
   Utensils,
   User,
+  Users,
   Wallet,
   XCircle
 } from "lucide-react";
@@ -383,7 +384,7 @@ export function BookingDrawerWorkspaceHeader({
           </div>
         </div>
 
-        <div className="mt-4 grid gap-3 border-t border-gray-100 pt-4 lg:grid-cols-2">
+        <div className="mt-4 grid gap-3 border-t border-gray-100 pt-4 lg:grid-cols-3">
           <div className="rounded-lg bg-gray-50 px-3 py-3">
             <p className="flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-wide text-gray-400">
               <User size={13} className="text-primary" aria-hidden="true" />
@@ -401,7 +402,41 @@ export function BookingDrawerWorkspaceHeader({
             </div>
           </div>
 
-          <div className="grid gap-3 rounded-lg bg-gray-50 px-3 py-3 sm:grid-cols-[minmax(110px,0.7fr)_minmax(180px,1.3fr)] sm:items-end">
+          {(() => {
+            const hasAdults = typeof booking.numAdults === "number" && Number.isFinite(booking.numAdults);
+            const hasChildren = typeof booking.numChildren === "number" && Number.isFinite(booking.numChildren);
+            const hasExtra = typeof booking.extraBedCount === "number" && Number.isFinite(booking.extraBedCount);
+            const adults = hasAdults ? booking.numAdults! : Math.max(0, Number(booking.numGuests || 0));
+            const children = hasChildren ? booking.numChildren! : 0;
+            const extraPersons = hasExtra ? booking.extraBedCount! : 0;
+            return (
+              <div
+                data-testid="booking-guest-breakdown-card"
+                className="rounded-lg bg-gray-50 px-3 py-3"
+              >
+                <p className="flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-wide text-gray-400">
+                  <Users size={13} className="text-primary" aria-hidden="true" />
+                  Guest breakdown
+                </p>
+                <div className="mt-2 grid grid-cols-3 gap-2 text-xs">
+                  <div>
+                    <span className="text-[10px] text-gray-400">Adults</span>
+                    <p data-testid="breakdown-adults" className="font-bold text-gray-900">{adults}</p>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-gray-400">Children</span>
+                    <p data-testid="breakdown-children" className="font-bold text-gray-900">{children}</p>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-gray-400">Extra</span>
+                    <p data-testid="breakdown-extra" className="font-bold text-gray-900">{extraPersons}</p>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
+          <div className="grid gap-3 rounded-lg bg-gray-50 px-3 py-3 sm:grid-cols-[minmax(100px,0.75fr)_minmax(120px,1.25fr)] sm:items-end">
             <div>
               <p className="flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-wide text-gray-400">
                 <CreditCard size={13} className="text-primary" aria-hidden="true" />
