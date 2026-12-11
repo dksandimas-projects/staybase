@@ -20,7 +20,7 @@ export function Drawer({ title, children, footer, open, onClose, className }: Dr
   const prefersReducedMotion = !!useReducedMotion();
   const titleId = useId();
 
-  useLockBodyScroll(open && isMobile);
+  useLockBodyScroll(open);
 
   return (
     <AnimatePresence>
@@ -120,7 +120,7 @@ function MobileDrawerPanel({
           <X size={20} aria-hidden="true" />
         </button>
       </div>
-      <div className="flex-1 overflow-y-auto px-5 py-4">{children}</div>
+      <div className="flex-1 overflow-y-auto overscroll-contain px-5 py-4">{children}</div>
       {footer ? (
         <div
           className="shrink-0 border-t border-gray-200 bg-white px-5 py-3"
@@ -189,7 +189,7 @@ function DesktopDrawerPanel({
             <X size={20} aria-hidden="true" />
           </button>
         </div>
-        <div className="flex-1 overflow-y-auto p-5">{children}</div>
+        <div className="flex-1 overflow-y-auto overscroll-contain p-5">{children}</div>
         {footer ? <div className="shrink-0 border-t border-gray-200 bg-white px-5 py-3">{footer}</div> : null}
       </motion.aside>
     </div>
@@ -199,10 +199,23 @@ function DesktopDrawerPanel({
 function useLockBodyScroll(lock: boolean) {
   useEffect(() => {
     if (!lock) return;
-    const previous = document.body.style.overflow;
+    const previousBody = document.body.style.overflow;
+    const previousHtml = document.documentElement.style.overflow;
+    const mainEl = document.querySelector("main");
+    const previousMain = mainEl ? mainEl.style.overflow : "";
+
     document.body.style.overflow = "hidden";
+    document.documentElement.style.overflow = "hidden";
+    if (mainEl) {
+      mainEl.style.overflow = "hidden";
+    }
+
     return () => {
-      document.body.style.overflow = previous;
+      document.body.style.overflow = previousBody;
+      document.documentElement.style.overflow = previousHtml;
+      if (mainEl) {
+        mainEl.style.overflow = previousMain;
+      }
     };
   }, [lock]);
 }

@@ -60,6 +60,11 @@ export type BookingHistoryEventKind =
   | "cancelled"
   | "payment-confirmed"
   | "payment-rejected"
+  | "payment-recorded"
+  | "refund-recorded"
+  | "store-order"
+  | "early-checkin"
+  | "loyalty"
   | "special-requests-updated"
   | "breakfast-change"
   | "add-on-change"
@@ -343,23 +348,24 @@ export function bookingMilestoneEvents(booking: unknown): BookingHistoryEvent[] 
     at: string | null,
     actorUid: string | null,
     actorName: string | null,
-    actorRole: BookingHistoryActorRole | null = null
+    actorRole: BookingHistoryActorRole | null = null,
+    extra: Partial<Pick<BookingHistoryEvent, "id" | "subject" | "reason" | "note" | "amount">> = {}
   ) => {
     if (!at) return;
     events.push({
-      id: `${kind}:${at}`,
+      id: extra.id ?? `${kind}:${at}`,
       kind,
       at,
       actorUid,
       actorRole,
       actorName,
       summary,
-      subject: null,
+      subject: extra.subject ?? null,
       serviceDate: null,
       guestIndex: null,
-      reason: null,
-      note: null,
-      amount: null,
+      reason: extra.reason ?? null,
+      note: extra.note ?? null,
+      amount: extra.amount ?? null,
       quantity: null,
       lateChange: false
     });
@@ -407,13 +413,34 @@ export function bookingMilestoneEvents(booking: unknown): BookingHistoryEvent[] 
   // milestone is the first event on the timeline, and this push is
   // DROPPED rather than dated at the creation time.
   const confirmedBy = asText(data.confirmedBy);
+  const cwbAmount = asNumber(data.confirmedWithBalance);
+  const cwbReason = asText(data.confirmedWithBalanceReason) || null;
   push(
     "confirmed",
     "Booking confirmed",
     toIsoTimestamp(data.confirmedAt),
     staffUidFrom(confirmedBy) || null,
-    asText(data.confirmedByName) || null
+    asText(data.confirmedByName) || null,
+    null,
+    {
+      reason: cwbReason,
+      amount: cwbAmount && cwbAmount > 0 ? cwbAmount : null
+    }
   );
+  if (!toIsoTimestamp(data.confirmedAt) && toIsoTimestamp(data.confirmedWithBalanceAt)) {
+    push(
+      "confirmed",
+      "Confirmed with balance",
+      toIsoTimestamp(data.confirmedWithBalanceAt),
+      staffUidFrom(asText(data.confirmedWithBalanceBy)) || null,
+      null,
+      null,
+      {
+        reason: cwbReason,
+        amount: cwbAmount && cwbAmount > 0 ? cwbAmount : null
+      }
+    );
+  }
 
   push(
     "checked-in",
@@ -438,7 +465,8 @@ export function bookingMilestoneEvents(booking: unknown): BookingHistoryEvent[] 
     toIsoTimestamp(data.cancelledAt),
     staffUidFrom(cancelledBy) || null,
     null,
-    cancelledBy === "guest" ? "guest" : cancelledBy === "system" ? "system" : null
+    cancelledBy === "guest" ? "guest" : cancelledBy === "system" ? "system" : null,
+    { reason: asText(data.cancellationReason) || null }
   );
 
   // Per ATR-09 (2026-11-21): the payment verifier.
@@ -471,7 +499,9 @@ export function bookingMilestoneEvents(booking: unknown): BookingHistoryEvent[] 
     "Payment rejected",
     toIsoTimestamp(data.paymentRejectedAt),
     staffUidFrom(asText(data.paymentRejectedBy)) || null,
-    null
+    null,
+    null,
+    { reason: asText(data.paymentRejectionReason) || null }
   );
 
   push(
@@ -481,6 +511,92 @@ export function bookingMilestoneEvents(booking: unknown): BookingHistoryEvent[] 
     staffUidFrom(asText(data.specialRequestsUpdatedBy)) || null,
     null
   );
+
+  // Early check-in request / decision / staff grant
+  const eck = (data.earlyCheckIn && typeof data.earlyCheckIn === "object")
+    ? (data.earlyCheckIn as Record<string, unknown>)
+    : null;
+  if (eck) {
+    const eckStatus = asText(eck.status);
+    const eckSource = asText(eck.source);
+    const requestedTime = asText(eck.requestedTime) || null;
+    const confirmedTime = asText(eck.confirmedTime) || requestedTime;
+    const requestedAt = toIsoTimestamp(eck.requestedAt);
+    if (requestedAt && eckSource !== "staff-granted") {
+      push(
+        "early-checkin",
+        "Requested early check-in",
+        requestedAt,
+        null,
+        null,
+        "guest",
+        {
+          id: `early-checkin:requested:${requestedAt}`,
+          subject: requestedTime,
+          note: asText(eck.guestNote) || null
+        }
+      );
+    }
+    const resolvedAt = toIsoTimestamp(eck.resolvedAt);
+    if (resolvedAt && (eckStatus === "approved" || eckStatus === "declined")) {
+      const resolvedBy = asText(eck.resolvedBy);
+      const summary =
+        eckStatus === "declined"
+          ? "Declined early check-in"
+          : eckSource === "staff-granted"
+            ? "Granted early check-in"
+            : "Approved early check-in";
+      push(
+        "early-checkin",
+        summary,
+        resolvedAt,
+        staffUidFrom(resolvedBy) || null,
+        null,
+        null,
+        {
+          id: `early-checkin:${eckStatus}:${resolvedAt}`,
+          subject: eckStatus === "approved" ? confirmedTime : requestedTime,
+          reason: eckStatus === "declined" ? (asText(eck.staffNote) || null) : null,
+          note: eckStatus === "approved" ? (asText(eck.staffNote) || null) : null
+        }
+      );
+    }
+  }
+
+  // Spark Rewards loyalty redemptions & awards
+  const pointsRedeemed = asNumber(data.pointsRedeemed);
+  const pointsRedeemedValue = asNumber(data.pointsRedeemedValue);
+  if (pointsRedeemed && pointsRedeemed > 0) {
+    const redeemedBy = asText(data.pointsRedeemedBy);
+    push(
+      "loyalty",
+      "Redeemed Spark Rewards points",
+      toIsoTimestamp(data.pointsRedeemedAt),
+      redeemedBy === "guest" ? null : staffUidFrom(redeemedBy) || null,
+      null,
+      redeemedBy === "guest" ? "guest" : null,
+      {
+        id: `loyalty:redeemed:${toIsoTimestamp(data.pointsRedeemedAt) ?? ""}`,
+        subject: `${pointsRedeemed.toLocaleString()} pts`,
+        amount: pointsRedeemedValue && pointsRedeemedValue > 0 ? -pointsRedeemedValue : null
+      }
+    );
+  }
+  const pointsAwarded = asNumber(data.pointsAwarded);
+  if (pointsAwarded && pointsAwarded > 0) {
+    push(
+      "loyalty",
+      "Awarded Spark Rewards points",
+      toIsoTimestamp(data.pointsAwardedAt),
+      null,
+      null,
+      "system",
+      {
+        id: `loyalty:awarded:${toIsoTimestamp(data.pointsAwardedAt) ?? ""}`,
+        subject: `+${pointsAwarded.toLocaleString()} pts`
+      }
+    );
+  }
 
   // Newest-first, the same order `mergeBookingHistoryEvents` produces —
   // so a caller that uses this builder on its own gets a timeline, not
@@ -648,6 +764,155 @@ export function rescheduleHistoryEvents(booking: unknown): BookingHistoryEvent[]
       if (!b.at) return -1;
       return b.at.localeCompare(a.at);
     });
+}
+
+/**
+ * A folio payment or refund ledger row → one event.
+ *
+ * Reuses the drawer's already-loaded `selectedBookingPayments` list
+ * (no extra Firestore listener). Positive entries render as recorded
+ * payments; negative / `"refund"` entries render as refunds (distinguishing
+ * paid-out refunds from pending-payout liabilities).
+ */
+export function onsitePaymentEvent(
+  row: unknown,
+  fallbackId = ""
+): BookingHistoryEvent | null {
+  if (!row || typeof row !== "object") return null;
+  const data = row as Record<string, unknown>;
+
+  const amount = asNumber(data.amount);
+  const rawType = asText(data.type);
+  const isRefund = rawType === "refund" || (amount !== null && amount < 0);
+  const method = asText(data.method);
+  const txRef = asText(data.transactionReference);
+  const note = asText(data.note);
+  const reason = asText(data.reason);
+  const status = asText(data.status);
+
+  const methodLabel = method
+    ? method.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())
+    : null;
+  const subjectParts = [methodLabel, txRef ? `Ref ${txRef}` : null].filter(Boolean);
+  const recordedBy = asText(data.recordedBy);
+  const approvedBy = asText(data.approvedBy);
+
+  return {
+    id: `payment:${asText(data.id) || fallbackId}`,
+    kind: isRefund ? "refund-recorded" : "payment-recorded",
+    at: toIsoTimestamp(data.recordedAt),
+    actorUid: staffUidFrom(recordedBy) || staffUidFrom(approvedBy) || null,
+    actorRole: recordedBy === "guest" ? "guest" : recordedBy === "system" ? "system" : null,
+    actorName: null,
+    summary: isRefund
+      ? status === "paid"
+        ? "Issued refund"
+        : "Recorded refund"
+      : "Recorded payment",
+    subject: subjectParts.length > 0 ? subjectParts.join(" · ") : null,
+    serviceDate: null,
+    guestIndex: null,
+    reason: reason || null,
+    note: note || null,
+    amount,
+    quantity: null,
+    lateChange: false
+  };
+}
+
+/**
+ * A Spark Essentials store order linked to this booking → 1–3 timeline events
+ * (placed, delivered, billed to folio).
+ *
+ * Reuses the `storeOrders` collection already hydrated in `AdminContext`
+ * (no extra Firestore listener).
+ */
+export function storeOrderHistoryEvents(order: unknown): BookingHistoryEvent[] {
+  if (!order || typeof order !== "object") return [];
+  const data = order as Record<string, unknown>;
+  const id = asText(data.id) || asText(data.orderRef) || "order";
+  const orderRef = asText(data.orderRef);
+  const items = Array.isArray(data.items) ? data.items : [];
+  const itemsPreview = items
+    .map((entry) => {
+      if (!entry || typeof entry !== "object") return "";
+      const item = entry as Record<string, unknown>;
+      const name = asText(item.name);
+      const qty = asNumber(item.quantity) ?? 1;
+      return name ? `${name} ×${qty}` : "";
+    })
+    .filter(Boolean)
+    .join(", ");
+  const subjectParts = [orderRef || null, itemsPreview || null].filter(Boolean);
+  const totalAmount = asNumber(data.totalAmount);
+  const handledBy = asText(data.handledBy);
+  const staffUid = staffUidFrom(handledBy) || null;
+  const events: BookingHistoryEvent[] = [];
+
+  const createdAt = toIsoTimestamp(data.createdAt);
+  if (createdAt) {
+    events.push({
+      id: `store-order:placed:${id}`,
+      kind: "store-order",
+      at: createdAt,
+      actorUid: staffUid,
+      actorRole: staffUid ? null : "guest",
+      actorName: null,
+      summary: "Placed Spark Essentials order",
+      subject: subjectParts.length > 0 ? subjectParts.join(" · ") : null,
+      serviceDate: null,
+      guestIndex: null,
+      reason: null,
+      note: asText(data.notes) || null,
+      amount: totalAmount,
+      quantity: null,
+      lateChange: false
+    });
+  }
+
+  const deliveredAt = toIsoTimestamp(data.deliveredAt);
+  if (deliveredAt) {
+    events.push({
+      id: `store-order:delivered:${id}`,
+      kind: "store-order",
+      at: deliveredAt,
+      actorUid: staffUid,
+      actorRole: null,
+      actorName: null,
+      summary: "Delivered Spark Essentials order",
+      subject: orderRef || null,
+      serviceDate: null,
+      guestIndex: null,
+      reason: null,
+      note: null,
+      amount: null,
+      quantity: null,
+      lateChange: false
+    });
+  }
+
+  const billedAt = toIsoTimestamp(data.billedAt);
+  if (billedAt) {
+    events.push({
+      id: `store-order:billed:${id}`,
+      kind: "store-order",
+      at: billedAt,
+      actorUid: staffUid,
+      actorRole: null,
+      actorName: null,
+      summary: "Billed Spark Essentials order to folio",
+      subject: orderRef || null,
+      serviceDate: null,
+      guestIndex: null,
+      reason: null,
+      note: null,
+      amount: totalAmount,
+      quantity: null,
+      lateChange: false
+    });
+  }
+
+  return events;
 }
 
 /**

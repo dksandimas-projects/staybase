@@ -144094,7 +144094,7 @@ var VERSION2;
 var init_VERSION = __esm({
   "../shared/VERSION.ts"() {
     "use strict";
-    VERSION2 = "2.46.1";
+    VERSION2 = "2.47.1";
   }
 });
 
@@ -151794,22 +151794,22 @@ function bookingMilestoneEvents(booking) {
   if (!booking || typeof booking !== "object") return [];
   const data = booking;
   const events = [];
-  const push = (kind, summary, at3, actorUid, actorName, actorRole = null) => {
+  const push = (kind, summary, at3, actorUid, actorName, actorRole = null, extra = {}) => {
     if (!at3) return;
     events.push({
-      id: `${kind}:${at3}`,
+      id: extra.id ?? `${kind}:${at3}`,
       kind,
       at: at3,
       actorUid,
       actorRole,
       actorName,
       summary,
-      subject: null,
+      subject: extra.subject ?? null,
       serviceDate: null,
       guestIndex: null,
-      reason: null,
-      note: null,
-      amount: null,
+      reason: extra.reason ?? null,
+      note: extra.note ?? null,
+      amount: extra.amount ?? null,
       quantity: null,
       lateChange: false
     });
@@ -151825,13 +151825,34 @@ function bookingMilestoneEvents(booking) {
     createdBy === "guest" ? "guest" : null
   );
   const confirmedBy = asText(data.confirmedBy);
+  const cwbAmount = asNumber(data.confirmedWithBalance);
+  const cwbReason = asText(data.confirmedWithBalanceReason) || null;
   push(
     "confirmed",
     "Booking confirmed",
     toIsoTimestamp(data.confirmedAt),
     staffUidFrom(confirmedBy) || null,
-    asText(data.confirmedByName) || null
+    asText(data.confirmedByName) || null,
+    null,
+    {
+      reason: cwbReason,
+      amount: cwbAmount && cwbAmount > 0 ? cwbAmount : null
+    }
   );
+  if (!toIsoTimestamp(data.confirmedAt) && toIsoTimestamp(data.confirmedWithBalanceAt)) {
+    push(
+      "confirmed",
+      "Confirmed with balance",
+      toIsoTimestamp(data.confirmedWithBalanceAt),
+      staffUidFrom(asText(data.confirmedWithBalanceBy)) || null,
+      null,
+      null,
+      {
+        reason: cwbReason,
+        amount: cwbAmount && cwbAmount > 0 ? cwbAmount : null
+      }
+    );
+  }
   push(
     "checked-in",
     "Checked in",
@@ -151853,7 +151874,8 @@ function bookingMilestoneEvents(booking) {
     toIsoTimestamp(data.cancelledAt),
     staffUidFrom(cancelledBy) || null,
     null,
-    cancelledBy === "guest" ? "guest" : cancelledBy === "system" ? "system" : null
+    cancelledBy === "guest" ? "guest" : cancelledBy === "system" ? "system" : null,
+    { reason: asText(data.cancellationReason) || null }
   );
   push(
     "payment-confirmed",
@@ -151867,7 +151889,9 @@ function bookingMilestoneEvents(booking) {
     "Payment rejected",
     toIsoTimestamp(data.paymentRejectedAt),
     staffUidFrom(asText(data.paymentRejectedBy)) || null,
-    null
+    null,
+    null,
+    { reason: asText(data.paymentRejectionReason) || null }
   );
   push(
     "special-requests-updated",
@@ -151876,6 +151900,81 @@ function bookingMilestoneEvents(booking) {
     staffUidFrom(asText(data.specialRequestsUpdatedBy)) || null,
     null
   );
+  const eck = data.earlyCheckIn && typeof data.earlyCheckIn === "object" ? data.earlyCheckIn : null;
+  if (eck) {
+    const eckStatus = asText(eck.status);
+    const eckSource = asText(eck.source);
+    const requestedTime = asText(eck.requestedTime) || null;
+    const confirmedTime = asText(eck.confirmedTime) || requestedTime;
+    const requestedAt = toIsoTimestamp(eck.requestedAt);
+    if (requestedAt && eckSource !== "staff-granted") {
+      push(
+        "early-checkin",
+        "Requested early check-in",
+        requestedAt,
+        null,
+        null,
+        "guest",
+        {
+          id: `early-checkin:requested:${requestedAt}`,
+          subject: requestedTime,
+          note: asText(eck.guestNote) || null
+        }
+      );
+    }
+    const resolvedAt = toIsoTimestamp(eck.resolvedAt);
+    if (resolvedAt && (eckStatus === "approved" || eckStatus === "declined")) {
+      const resolvedBy = asText(eck.resolvedBy);
+      const summary = eckStatus === "declined" ? "Declined early check-in" : eckSource === "staff-granted" ? "Granted early check-in" : "Approved early check-in";
+      push(
+        "early-checkin",
+        summary,
+        resolvedAt,
+        staffUidFrom(resolvedBy) || null,
+        null,
+        null,
+        {
+          id: `early-checkin:${eckStatus}:${resolvedAt}`,
+          subject: eckStatus === "approved" ? confirmedTime : requestedTime,
+          reason: eckStatus === "declined" ? asText(eck.staffNote) || null : null,
+          note: eckStatus === "approved" ? asText(eck.staffNote) || null : null
+        }
+      );
+    }
+  }
+  const pointsRedeemed = asNumber(data.pointsRedeemed);
+  const pointsRedeemedValue = asNumber(data.pointsRedeemedValue);
+  if (pointsRedeemed && pointsRedeemed > 0) {
+    const redeemedBy = asText(data.pointsRedeemedBy);
+    push(
+      "loyalty",
+      "Redeemed Spark Rewards points",
+      toIsoTimestamp(data.pointsRedeemedAt),
+      redeemedBy === "guest" ? null : staffUidFrom(redeemedBy) || null,
+      null,
+      redeemedBy === "guest" ? "guest" : null,
+      {
+        id: `loyalty:redeemed:${toIsoTimestamp(data.pointsRedeemedAt) ?? ""}`,
+        subject: `${pointsRedeemed.toLocaleString()} pts`,
+        amount: pointsRedeemedValue && pointsRedeemedValue > 0 ? -pointsRedeemedValue : null
+      }
+    );
+  }
+  const pointsAwarded = asNumber(data.pointsAwarded);
+  if (pointsAwarded && pointsAwarded > 0) {
+    push(
+      "loyalty",
+      "Awarded Spark Rewards points",
+      toIsoTimestamp(data.pointsAwardedAt),
+      null,
+      null,
+      "system",
+      {
+        id: `loyalty:awarded:${toIsoTimestamp(data.pointsAwardedAt) ?? ""}`,
+        subject: `+${pointsAwarded.toLocaleString()} pts`
+      }
+    );
+  }
   return events.sort((a, b3) => {
     if (!a.at && !b3.at) return 0;
     if (!a.at) return 1;
@@ -151954,6 +152053,119 @@ function rescheduleHistoryEvents(booking) {
     if (!b3.at) return -1;
     return b3.at.localeCompare(a.at);
   });
+}
+function onsitePaymentEvent(row2, fallbackId = "") {
+  if (!row2 || typeof row2 !== "object") return null;
+  const data = row2;
+  const amount = asNumber(data.amount);
+  const rawType = asText(data.type);
+  const isRefund = rawType === "refund" || amount !== null && amount < 0;
+  const method = asText(data.method);
+  const txRef = asText(data.transactionReference);
+  const note = asText(data.note);
+  const reason = asText(data.reason);
+  const status = asText(data.status);
+  const methodLabel = method ? method.replace(/-/g, " ").replace(/\b\w/g, (c2) => c2.toUpperCase()) : null;
+  const subjectParts = [methodLabel, txRef ? `Ref ${txRef}` : null].filter(Boolean);
+  const recordedBy = asText(data.recordedBy);
+  const approvedBy = asText(data.approvedBy);
+  return {
+    id: `payment:${asText(data.id) || fallbackId}`,
+    kind: isRefund ? "refund-recorded" : "payment-recorded",
+    at: toIsoTimestamp(data.recordedAt),
+    actorUid: staffUidFrom(recordedBy) || staffUidFrom(approvedBy) || null,
+    actorRole: recordedBy === "guest" ? "guest" : recordedBy === "system" ? "system" : null,
+    actorName: null,
+    summary: isRefund ? status === "paid" ? "Issued refund" : "Recorded refund" : "Recorded payment",
+    subject: subjectParts.length > 0 ? subjectParts.join(" \xB7 ") : null,
+    serviceDate: null,
+    guestIndex: null,
+    reason: reason || null,
+    note: note || null,
+    amount,
+    quantity: null,
+    lateChange: false
+  };
+}
+function storeOrderHistoryEvents(order) {
+  if (!order || typeof order !== "object") return [];
+  const data = order;
+  const id = asText(data.id) || asText(data.orderRef) || "order";
+  const orderRef = asText(data.orderRef);
+  const items = Array.isArray(data.items) ? data.items : [];
+  const itemsPreview = items.map((entry) => {
+    if (!entry || typeof entry !== "object") return "";
+    const item = entry;
+    const name2 = asText(item.name);
+    const qty = asNumber(item.quantity) ?? 1;
+    return name2 ? `${name2} \xD7${qty}` : "";
+  }).filter(Boolean).join(", ");
+  const subjectParts = [orderRef || null, itemsPreview || null].filter(Boolean);
+  const totalAmount = asNumber(data.totalAmount);
+  const handledBy = asText(data.handledBy);
+  const staffUid2 = staffUidFrom(handledBy) || null;
+  const events = [];
+  const createdAt = toIsoTimestamp(data.createdAt);
+  if (createdAt) {
+    events.push({
+      id: `store-order:placed:${id}`,
+      kind: "store-order",
+      at: createdAt,
+      actorUid: staffUid2,
+      actorRole: staffUid2 ? null : "guest",
+      actorName: null,
+      summary: "Placed Spark Essentials order",
+      subject: subjectParts.length > 0 ? subjectParts.join(" \xB7 ") : null,
+      serviceDate: null,
+      guestIndex: null,
+      reason: null,
+      note: asText(data.notes) || null,
+      amount: totalAmount,
+      quantity: null,
+      lateChange: false
+    });
+  }
+  const deliveredAt = toIsoTimestamp(data.deliveredAt);
+  if (deliveredAt) {
+    events.push({
+      id: `store-order:delivered:${id}`,
+      kind: "store-order",
+      at: deliveredAt,
+      actorUid: staffUid2,
+      actorRole: null,
+      actorName: null,
+      summary: "Delivered Spark Essentials order",
+      subject: orderRef || null,
+      serviceDate: null,
+      guestIndex: null,
+      reason: null,
+      note: null,
+      amount: null,
+      quantity: null,
+      lateChange: false
+    });
+  }
+  const billedAt = toIsoTimestamp(data.billedAt);
+  if (billedAt) {
+    events.push({
+      id: `store-order:billed:${id}`,
+      kind: "store-order",
+      at: billedAt,
+      actorUid: staffUid2,
+      actorRole: null,
+      actorName: null,
+      summary: "Billed Spark Essentials order to folio",
+      subject: orderRef || null,
+      serviceDate: null,
+      guestIndex: null,
+      reason: null,
+      note: null,
+      amount: totalAmount,
+      quantity: null,
+      lateChange: false
+    });
+  }
+  return events;
 }
 function mergeBookingHistoryEvents(...groups) {
   const merged = groups.flat().filter((event) => Boolean(event));
@@ -153921,6 +154133,7 @@ __export(shared_exports, {
   normalizeSeasonalRateOverrides: () => normalizeSeasonalRateOverrides,
   normalizeStayRange: () => normalizeStayRange,
   normalizeVatConfig: () => normalizeVatConfig,
+  onsitePaymentEvent: () => onsitePaymentEvent,
   otherAddOnAuditEvent: () => otherAddOnAuditEvent,
   otherAddOnBreakdownByDate: () => otherAddOnBreakdownByDate,
   otherAddOnDraftKey: () => otherAddOnDraftKey,
@@ -153973,6 +154186,7 @@ __export(shared_exports, {
   staggerChild: () => staggerChild,
   staggerContainer: () => staggerContainer,
   startOfDayUtc: () => startOfDayUtc,
+  storeOrderHistoryEvents: () => storeOrderHistoryEvents,
   stripUndefinedValues: () => stripUndefinedValues,
   subscribeToPublicSiteContentBust: () => subscribeToPublicSiteContentBust,
   sumAttributedLedgerEntryAmounts: () => sumAttributedLedgerEntryAmounts,
@@ -245330,7 +245544,7 @@ async function handleCreateStoreOrder(req, res) {
         const stay = staySnap.data() || {};
         const stayRoom = String(stay.roomNumber || "").trim();
         const stayStatus = String(stay.status || "");
-        if (stayRoom !== roomNumber || stayStatus !== "checked-in") {
+        if (stayRoom !== roomNumber || stayStatus === "cancelled") {
           throw new Error("NO_ACTIVE_BOOKING");
         }
         bookingId = staySnap.id;

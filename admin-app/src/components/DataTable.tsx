@@ -8,6 +8,7 @@ export interface DataTableColumn<T> {
   header: string;
   render?: (row: T) => React.ReactNode;
   align?: "start" | "end";
+  sortable?: boolean;
 }
 
 interface DataTableProps<T> {
@@ -18,6 +19,9 @@ interface DataTableProps<T> {
   renderMobileCard?: (row: T) => ReactNode;
   emptyMessage?: string;
   mobileCardShowChevron?: boolean;
+  sortKey?: string | null;
+  sortDirection?: "asc" | "desc";
+  onSort?: (key: string) => void;
   // Per MRB-07 (2026-08-02, per decision #159): a reservation covering
   // several rooms renders as one parent row with its room stays nested
   // beneath it. The caller supplies the already-flattened row list (a
@@ -49,6 +53,9 @@ export function DataTable<T extends { id: string }>({
   renderMobileCard,
   emptyMessage = "No data to show.",
   mobileCardShowChevron = false,
+  sortKey = null,
+  sortDirection = "asc",
+  onSort,
   rowVariant
 }: DataTableProps<T>) {
   const { isMobile } = useBreakpoint();
@@ -79,7 +86,9 @@ export function DataTable<T extends { id: string }>({
                 // so the card list reads as "reservation, then its
                 // rooms" on a phone the same way the table does.
                 rowVariant?.(row) === "child" && "ml-4 bg-gray-50/70 ring-gray-150",
-                rowVariant?.(row) === "parent" && "ring-gray-300"
+                rowVariant?.(row) === "child" && "border-l-2 border-l-primary/30",
+                rowVariant?.(row) === "parent" && "ring-gray-300",
+                rowVariant?.(row) === "parent" && "border-l-2 border-l-primary/70"
               )}
               onClick={() => onRowClick?.(row)}
               onKeyDown={(e) => {
@@ -116,17 +125,44 @@ export function DataTable<T extends { id: string }>({
           <thead className="bg-gray-50">
             <tr>
               {columns.map((column) => (
-                <th
+                  <th
                   key={String(column.key)}
                   className={cn(
                     "px-4 py-3 text-left font-semibold text-gray-600",
                     column.align === "end" && "text-right"
                   )}
                 >
-                  <span className={cn("inline-flex items-center gap-2", column.align === "end" && "justify-end")}>
-                    {column.header}
-                    <ArrowUpDown size={14} className="text-gray-400" />
-                  </span>
+                  {column.sortable && onSort ? (
+                    <button
+                      type="button"
+                      onClick={() => onSort(String(column.key))}
+                      className={cn(
+                        "inline-flex items-center gap-1.5 rounded transition hover:text-gray-900",
+                        column.align === "end" && "justify-end",
+                        sortKey === String(column.key) && "text-gray-900"
+                      )}
+                      aria-sort={
+                        sortKey === String(column.key)
+                          ? sortDirection === "asc"
+                            ? "ascending"
+                            : "descending"
+                          : "none"
+                      }
+                    >
+                      {column.header}
+                      <ArrowUpDown
+                        size={13}
+                        className={cn(
+                          sortKey === String(column.key) ? "text-primary" : "text-gray-400"
+                        )}
+                        aria-hidden="true"
+                      />
+                    </button>
+                  ) : (
+                    <span className={cn("inline-flex items-center gap-1.5", column.align === "end" && "justify-end")}>
+                      {column.header}
+                    </span>
+                  )}
                 </th>
               ))}
             </tr>
@@ -161,7 +197,9 @@ export function DataTable<T extends { id: string }>({
                     // band under their reservation row, and the
                     // reservation row itself keeps a normal white
                     // background so it reads as the group header.
-                    rowVariant?.(row) === "child" && "bg-gray-50/70"
+                    rowVariant?.(row) === "parent" && "border-l-2 border-l-primary/70 bg-white",
+                    rowVariant?.(row) === "child" && "bg-gray-50/70",
+                    rowVariant?.(row) === "child" && "border-l-2 border-l-primary/30"
                   )}
                   onClick={() => onRowClick?.(row)}
                 >

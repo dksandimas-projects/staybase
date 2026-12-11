@@ -27,7 +27,7 @@ export function BookingStoreOrdersCard({
   onBillOrder,
   onNewOrder
 }: BookingStoreOrdersCardProps) {
-  const canPlaceOrder = booking.status === "checked-in";
+  const canPlaceOrder = booking.status !== "cancelled";
   const inProgressOrders = orders.filter(
     (o) => o.status === "placed" || o.status === "confirmed" || o.status === "out-for-delivery"
   );
@@ -37,12 +37,12 @@ export function BookingStoreOrdersCard({
   const unbilledTotal = unbilledRoomBillOrders.reduce((sum, o) => sum + (Number(o.totalAmount) || 0), 0);
   const needsAttention = inProgressOrders.length > 0 || unbilledRoomBillOrders.length > 0;
 
-  const [isExpanded, setIsExpanded] = useState(needsAttention);
+  const [isExpanded, setIsExpanded] = useState(true);
   const [billingOrderId, setBillingOrderId] = useState<string | null>(null);
 
   useEffect(() => {
-    setIsExpanded(needsAttention);
-  }, [booking.id, needsAttention]);
+    setIsExpanded(true);
+  }, [booking.id]);
 
   if (orders.length === 0 && !canPlaceOrder) {
     return null;

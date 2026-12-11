@@ -28,9 +28,11 @@ import {
   bookingMilestoneEvents,
   incidentalChargeEvent,
   mergeBookingHistoryEvents,
+  onsitePaymentEvent,
   otherAddOnAuditEvent,
   rescheduleHistoryEvent,
   rescheduleHistoryEvents,
+  storeOrderHistoryEvents,
   toIsoTimestamp,
   type BookingHistoryEvent
 } from "@spark-inn/shared";
@@ -654,5 +656,106 @@ describe("bookingHistory — the confirmed milestone", () => {
     );
     expect(merged[0]?.kind).toBe("confirmed");
     expect(merged[1]?.kind).toBe("created");
+  });
+});
+
+describe("bookingHistory — onsitePaymentEvent (folio payments & refunds)", () => {
+  it("maps an onsite payment with method, reference, amount, and staff actor", () => {
+    const event = onsitePaymentEvent({
+      id: "pay-1",
+      type: "payment",
+      amount: 2500,
+      method: "gcash",
+      transactionReference: "GC-12345",
+      note: "Collected at front desk",
+      recordedBy: "uid-maria",
+      recordedAt: "2026-12-11T10:00:00.000Z"
+    });
+    expect(event?.kind).toBe("payment-recorded");
+    expect(event?.summary).toBe("Recorded payment");
+    expect(event?.subject).toBe("Gcash · Ref GC-12345");
+    expect(event?.amount).toBe(2500);
+    expect(event?.actorUid).toBe("uid-maria");
+  });
+
+  it("maps a refund with reason and negative amount", () => {
+    const event = onsitePaymentEvent({
+      id: "ref-1",
+      type: "refund",
+      status: "paid",
+      amount: -500,
+      method: "cash",
+      reason: "Early checkout adjustment",
+      recordedBy: "uid-juan",
+      recordedAt: "2026-12-11T11:00:00.000Z"
+    });
+    expect(event?.kind).toBe("refund-recorded");
+    expect(event?.summary).toBe("Issued refund");
+    expect(event?.amount).toBe(-500);
+    expect(event?.reason).toBe("Early checkout adjustment");
+  });
+});
+
+describe("bookingHistory — storeOrderHistoryEvents (Spark Essentials)", () => {
+  it("emits placed, delivered, and billed events for a linked store order", () => {
+    const events = storeOrderHistoryEvents({
+      id: "order-1",
+      orderRef: "SO-20261211-00001",
+      items: [{ name: "C2 355ml", quantity: 1 }],
+      totalAmount: 30,
+      handledBy: "uid-maria",
+      notes: "Extra ice",
+      createdAt: "2026-12-11T09:00:00.000Z",
+      deliveredAt: "2026-12-11T09:15:00.000Z",
+      billedAt: "2026-12-11T09:20:00.000Z"
+    });
+    expect(events).toHaveLength(3);
+    expect(events.map((e) => e.summary)).toEqual([
+      "Placed Spark Essentials order",
+      "Delivered Spark Essentials order",
+      "Billed Spark Essentials order to folio"
+    ]);
+    expect(events[0].subject).toBe("SO-20261211-00001 · C2 355ml ×1");
+    expect(events[0].amount).toBe(30);
+    expect(events[0].actorUid).toBe("uid-maria");
+  });
+
+  it("attributes guest-placed intercom orders with no handledBy to Guest", () => {
+    const events = storeOrderHistoryEvents({
+      id: "order-2",
+      orderRef: "SO-20261211-00002",
+      items: [{ name: "Bottled Water", quantity: 2 }],
+      totalAmount: 60,
+      handledBy: "",
+      createdAt: "2026-12-11T09:00:00.000Z"
+    });
+    expect(events).toHaveLength(1);
+    expect(bookingHistoryActorLabel(events[0], new Map())).toBe("Guest");
+  });
+});
+
+describe("bookingHistory — early check-in & loyalty milestones", () => {
+  it("emits early check-in request + approval and loyalty redemption/award", () => {
+    const events = bookingMilestoneEvents({
+      earlyCheckIn: {
+        status: "approved",
+        requestedTime: "11:00",
+        confirmedTime: "11:30",
+        requestedAt: "2026-12-10T08:00:00.000Z",
+        resolvedAt: "2026-12-10T09:00:00.000Z",
+        resolvedBy: "uid-maria",
+        staffNote: "Room ready early"
+      },
+      pointsRedeemed: 200,
+      pointsRedeemedValue: 200,
+      pointsRedeemedBy: "uid-juan",
+      pointsRedeemedAt: "2026-12-10T07:00:00.000Z",
+      pointsAwarded: 150,
+      pointsAwardedAt: "2026-12-12T04:00:00.000Z"
+    });
+    expect(events.map((e) => e.summary)).toContain("Requested early check-in");
+    expect(events.map((e) => e.summary)).toContain("Approved early check-in");
+    expect(events.map((e) => e.summary)).toContain("Redeemed Spark Rewards points");
+    expect(events.map((e) => e.summary)).toContain("Awarded Spark Rewards points");
   });
 });

@@ -129,9 +129,9 @@ describe("Bookings & Store Orders UX Improvements", () => {
     const modalSrc = readFileSync(resolve(__dirname, "../components/CreateStoreOrderModal.tsx"), "utf8");
     const cardSrc = readFileSync(resolve(__dirname, "../components/BookingStoreOrdersCard.tsx"), "utf8");
 
-    it("restricts staff booking-linked store orders to checked-in stays", () => {
+    it("restricts Spark Essentials tab orders to checked-in stays while allowing non-cancelled bookings from the booking drawer", () => {
       expect(modalSrc).toMatch(/\.filter\(\(b\) => b\.status === "checked-in"\)/);
-      expect(cardSrc).toMatch(/const canPlaceOrder = booking\.status === "checked-in";/);
+      expect(cardSrc).toMatch(/const canPlaceOrder = booking\.status !== "cancelled";/);
     });
 
     it("supports walk-in non-booking mode and disallows add-to-bill on walk-ins", () => {

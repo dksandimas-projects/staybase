@@ -21,9 +21,9 @@ describe("Staff Spark Essentials Orders (Dec 2026)", () => {
     );
   });
 
-  it("restricts explicit staff booking-linked store orders to checked-in stays on the matching room", () => {
+  it("allows explicit staff booking-linked store orders for any non-cancelled stay on the matching room", () => {
     expect(storeHandlerSrc).toMatch(/else if \(requestedBookingId\)/);
-    expect(storeHandlerSrc).toMatch(/if \(stayRoom !== roomNumber \|\| stayStatus !== "checked-in"\) \{\s*throw new Error\("NO_ACTIVE_BOOKING"\);/);
+    expect(storeHandlerSrc).toMatch(/if \(stayRoom !== roomNumber \|\| stayStatus === "cancelled"\) \{\s*throw new Error\("NO_ACTIVE_BOOKING"\);/);
   });
 
   it("bypasses online payment proof upload for staff-authenticated counter orders", () => {

@@ -114,9 +114,9 @@ describe("ATR-10 — the drawer's History tab merges the room-change trail", () 
     expect(historySrc).toMatch(/rescheduleHistoryEvents\(booking\)/);
   });
 
-  it("merges it into the timeline with the other four sources", () => {
+  it("merges it into the timeline with the other history sources", () => {
     expect(historySrc).toMatch(
-      /mergeBookingHistoryEvents\(\s*trailEvents,\s*chargeEvents,\s*milestoneEvents,\s*rescheduleEvents\s*\)/
+      /mergeBookingHistoryEvents\([\s\S]*?trailEvents,[\s\S]*?chargeEvents,[\s\S]*?milestoneEvents,[\s\S]*?rescheduleEvents/
     );
   });
 

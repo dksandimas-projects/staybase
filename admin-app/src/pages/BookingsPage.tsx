@@ -198,7 +198,8 @@ import {
   Search,
   FlaskConical,
   LogIn,
-  LogOut
+  LogOut,
+  MessageSquareText
 } from "lucide-react";
 
 const RESCHEDULABLE_STATUSES = ["pending", "payment-uploaded", "payment-confirmed", "confirmed", "checked-in"];
@@ -246,6 +247,9 @@ type BookingListRow = Booking & {
   // strip's Paid + Balance pills (MRB-12-03). Absent
   // for N=1 / legacy.
   listReservationPaidAmount?: number;
+  listParentGuestName?: string;
+  listParentCheckIn?: string;
+  listParentCheckOut?: string;
 };
 
 let walkinRoomStayKeySeq = 0;
@@ -281,6 +285,51 @@ function formatShortDate(value: any): string {
   const date = toDate(value);
   if (!date) return "—";
   return date.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+}
+
+function formatBookingStatusLabel(status: string): string {
+  const labels: Record<string, string> = {
+    pending: "Pending",
+    "payment-uploaded": "Payment uploaded",
+    "payment-confirmed": "Payment confirmed",
+    confirmed: "Confirmed",
+    "checked-in": "Checked in",
+    "checked-out": "Checked out",
+    cancelled: "Cancelled"
+  };
+  if (labels[status]) return labels[status];
+  const spaced = status.replace(/-/g, " ");
+  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+}
+
+function formatStayDateRange(checkIn: string, checkOut: string, numNights: number): string {
+  const start = toDate(checkIn);
+  const end = toDate(checkOut);
+  const nightsLabel = `${numNights} ${numNights === 1 ? "night" : "nights"}`;
+  if (!start || !end) {
+    return `${checkIn} to ${checkOut} (${nightsLabel})`;
+  }
+  const sameYear = start.getUTCFullYear() === end.getUTCFullYear();
+  const sameMonth = sameYear && start.getUTCMonth() === end.getUTCMonth();
+  const startStr = start.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+  const endStr = sameMonth
+    ? String(end.getUTCDate())
+    : end.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+  return `${startStr} – ${endStr} · ${nightsLabel}`;
+}
+
+function getReservationStatusProgress(children: Booking[]): string | null {
+  const active = children.filter((child) => child.status !== "cancelled");
+  if (active.length < 2) return null;
+  const distinct = new Set(active.map((child) => child.status));
+  if (distinct.size <= 1) return null;
+  const checkedInCount = active.filter((child) => child.status === "checked-in").length;
+  if (checkedInCount > 0) return `${checkedInCount}/${active.length} in-house`;
+  const checkedOutCount = active.filter((child) => child.status === "checked-out").length;
+  if (checkedOutCount > 0) return `${checkedOutCount}/${active.length} checked out`;
+  const confirmedCount = active.filter((child) => child.status === "confirmed").length;
+  if (confirmedCount > 0) return `${confirmedCount}/${active.length} confirmed`;
+  return null;
 }
 
 // Per 2026-07-24 (refactor/unify-payment-reference-fields):
@@ -2078,10 +2127,15 @@ export function BookingsPage() {
               ) : (
                 <ChevronRight size={13} className="text-gray-500" aria-hidden="true" />
               )}
-              <strong className="font-bold">{row.reservationRef || row.bookingRef}</strong>
+              <strong className="font-bold text-gray-900">{row.reservationRef || row.bookingRef}</strong>
+            </>
+          ) : row.listRowKind === "roomStay" ? (
+            <>
+              <span className="select-none text-gray-300" aria-hidden="true">└</span>
+              <span className="text-gray-600">{row.bookingRef}</span>
             </>
           ) : (
-            row.bookingRef
+            <span className="font-medium text-gray-800">{row.bookingRef}</span>
           )}
           {row.isTestData && (
             <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-amber-700">TEST</span>
@@ -2089,18 +2143,74 @@ export function BookingsPage() {
         </span>
       )
     },
-    { key: "guestName", header: "Guest" },
+    {
+      key: "guestName",
+      header: "Guest",
+      render: (row) => {
+        const isRepeatedChildGuest =
+          row.listRowKind === "roomStay" &&
+          Boolean(row.listParentGuestName) &&
+          row.guestName === row.listParentGuestName;
+        const specialRequestText =
+          row.listRowKind === "reservation"
+            ? (row.listChildBookings || [])
+                .filter((child) => (child.specialRequests || "").trim().length > 0)
+                .map((child) => `Room ${child.roomNumber}: ${(child.specialRequests || "").trim()}`)
+                .join("\n")
+            : (row.specialRequests || "").trim();
+        return (
+          <span className="inline-flex items-center gap-1.5">
+            <span
+              className={cn(
+                row.listRowKind === "reservation" && "font-medium text-gray-900",
+                isRepeatedChildGuest && "text-xs text-gray-400"
+              )}
+            >
+              {row.guestName}
+            </span>
+            {specialRequestText && (
+              <span
+                title={`Special request:\n${specialRequestText.slice(0, 160)}`}
+                aria-label="Has special request"
+                className="inline-flex items-center text-amber-600"
+              >
+                <MessageSquareText size={13} aria-hidden="true" />
+              </span>
+            )}
+          </span>
+        );
+      }
+    },
     {
       key: "roomNumber",
       header: "Room",
       render: (row) =>
         row.listRowKind === "reservation" ? (
-          <span className="font-semibold text-gray-700">
-            {row.listRoomCount} rooms
-          </span>
+          <div className="flex flex-col items-start gap-1">
+            <span className="font-semibold text-gray-800">
+              {row.listRoomCount} rooms
+            </span>
+            {row.listChildBookings && row.listChildBookings.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1">
+                {row.listChildBookings.map((child) => (
+                  <span
+                    key={child.id}
+                    className={cn(
+                      "inline-flex items-center rounded bg-gray-100 px-1.5 py-0.5 text-[10px] font-semibold text-gray-600",
+                      child.status === "cancelled" && "bg-red-50 text-red-500 line-through"
+                    )}
+                    title={`Room ${child.roomNumber} (${child.roomType.replace(/-/g, " ")}) · ${formatBookingStatusLabel(child.status)}`}
+                  >
+                    {child.roomNumber}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
         ) : (
           <span>
-            Room {row.roomNumber} ({row.roomType.replace("-", " ")})
+            <span className="font-medium text-gray-800">Room {row.roomNumber}</span>{" "}
+            <span className="text-xs text-gray-500">({row.roomType.replace(/-/g, " ")})</span>
           </span>
         )
     },
@@ -2141,9 +2251,16 @@ export function BookingsPage() {
             </span>
           );
         }
+        const isRepeatedChildDates =
+          row.listRowKind === "roomStay" &&
+          row.listParentCheckIn === row.checkIn &&
+          row.listParentCheckOut === row.checkOut;
         return (
-          <span className="text-xs">
-            {row.checkIn} to {row.checkOut} ({row.numNights} nights)
+          <span
+            className={cn("text-xs", isRepeatedChildDates ? "text-gray-400" : "text-gray-700")}
+            title={`${row.checkIn} to ${row.checkOut}`}
+          >
+            {formatStayDateRange(row.checkIn, row.checkOut, row.numNights)}
           </span>
         );
       }
@@ -2152,141 +2269,216 @@ export function BookingsPage() {
       key: "totalPrice",
       header: "Total",
       align: "end",
-      render: (row) => (
-        <span className="inline-flex flex-col items-end">
-          <strong className="font-bold">{formatPrice(row.totalPrice)}</strong>
-          {/* Per MRB-07: the reservation row states the group balance
-              so the desk can triage a group without expanding it. */}
-          {row.listRowKind === "reservation" && (row.listReservationBalance || 0) > 0 && (
-            <span className="text-[10px] font-semibold text-amber-700">
-              {formatPrice(row.listReservationBalance!)} due
+      render: (row) => {
+        if (row.listRowKind === "reservation") {
+          const balance = row.listReservationBalance || 0;
+          const allCancelled =
+            (row.listChildBookings || []).length > 0 &&
+            (row.listChildBookings || []).every((child) => child.status === "cancelled");
+          return (
+            <span className="inline-flex flex-col items-end">
+              <strong className="font-bold text-gray-900">{formatPrice(row.totalPrice)}</strong>
+              {/* Per MRB-07: the reservation row states the group balance
+                  so the desk can triage a group without expanding it. */}
+              {!allCancelled && balance > 0 ? (
+                <span className="text-[10px] font-semibold text-amber-700">
+                  {formatPrice(balance)} due
+                </span>
+              ) : !allCancelled && row.totalPrice > 0 ? (
+                <span className="text-[10px] font-semibold text-emerald-700">Paid</span>
+              ) : null}
             </span>
-          )}
-        </span>
-      )
+          );
+        }
+        if (row.listRowKind === "roomStay") {
+          return (
+            <span className="inline-flex flex-col items-end">
+              <span className="font-semibold text-gray-700">{formatPrice(row.totalPrice)}</span>
+            </span>
+          );
+        }
+        const balance = row.status === "cancelled" ? 0 : getBookingFolio(row).balance;
+        return (
+          <span className="inline-flex flex-col items-end">
+            <strong className="font-bold text-gray-900">{formatPrice(row.totalPrice)}</strong>
+            {row.status !== "cancelled" && balance > 0 ? (
+              <span className="text-[10px] font-semibold text-amber-700">
+                {formatPrice(balance)} due
+              </span>
+            ) : row.status !== "cancelled" && row.totalPrice > 0 ? (
+              <span className="text-[10px] font-semibold text-emerald-700">Paid</span>
+            ) : null}
+          </span>
+        );
+      }
     },
     {
       key: "status",
       header: "Status",
-      render: (row) => (
-        <div className="flex items-center gap-1.5">
-          {/* Per MRB-12 (2026-08-03, per decision #179 — proposed):
-              the reservation row's Status column reads the
-              `Reservation.paymentStatus` from the header
-              (populated by MRB-12-01's listener). The aggregate
-              pill is the desk's at-a-glance read of the group
-              state — it replaces the previous "Mixed" fallback
-              (which collapsed to a generic chip when the
-              children's per-booking statuses disagreed) with a
-              concrete payment state. The legacy "Mixed" wording
-              is kept as the cold-start fallback for the
-              first paint (when the listener hasn't hydrated yet);
-              the next snapshot replaces it with the aggregate
-              pill. N=1 + legacy null-`reservationId` rows keep
-              the per-booking `StatusBadge` byte-equivalent to
-              pre-MRB-12. */}
-          {row.listRowKind === "reservation" && row.listReservationHeader ? (
-            // Per BAR-02 (2026-08-08, per decision #203):
-            // the `paymentStatus` aggregate is no longer
-            // read from the reservation header. We derive
-            // it from `row.listChildBookings` (which is
-            // already in memory from the row builder) —
-            // the helper returns the same value the
-            // pre-BAR-02 mirror wrote, for both pre- and
-            // post-BAR-02 reservations.
-            renderReservationPaymentStatusPill(
-              computeReservationAggregatePaymentStatus(
-                (row.listChildBookings || []).map((child) => child.status)
-              ),
-              row.listReservationHeader.totalPrice,
-              row.listReservationPaidAmount || 0
-            )
-          ) : row.listRowKind === "reservation" && new Set((row.listChildBookings || []).map((child) => child.status)).size > 1 ? (
-            <span className="inline-flex items-center rounded-full bg-gray-100 px-2 py-0.5 text-[10px] font-bold text-gray-600 ring-1 ring-gray-200">
-              Mixed
-            </span>
-          ) : (
-            <StatusBadge label={row.status.replace("-", " ")} status={row.status} />
-          )}
-          {/* Per MRB-12 (2026-08-03, per decision #179 — proposed)
-              + per BAR-02 (2026-08-08, per decision #203):
-              the cancellation-count chip. Renders only on
-              reservation rows (N>1) when the derived
-              `cancelledRoomCount` is > 0 — the desk never
-              has to expand a row to know a group has
-              cancellations in it. Pre-BAR-02 the value
-              came from the header mirror; BAR-02 derives
-              it from `row.listChildBookings` (which is
-              already in memory from the row builder).
-              Legacy N=1 single-row path keeps the
-              per-booking `StatusBadge` (the `cancelled`
-              tone is already on the badge). The chip's
-              tooltip lists the cancelled room numbers
-              for quick triage. */}
-          {(() => {
-            if (row.listRowKind !== "reservation") return null;
-            const cancelledChildren = (row.listChildBookings || []).filter(
-              (child) => child.status === "cancelled"
-            );
-            if (cancelledChildren.length === 0) return null;
-            return (
+      render: (row) => {
+        const eckRequestedRooms =
+          row.listRowKind === "reservation"
+            ? (row.listChildBookings || []).filter((child) => child.earlyCheckIn?.status === "requested")
+            : row.earlyCheckIn?.status === "requested"
+              ? [row]
+              : [];
+        const eckApprovedRooms =
+          row.listRowKind === "reservation"
+            ? (row.listChildBookings || []).filter((child) => child.earlyCheckIn?.status === "approved")
+            : row.earlyCheckIn?.status === "approved"
+              ? [row]
+              : [];
+        const reservationProgress =
+          row.listRowKind === "reservation"
+            ? getReservationStatusProgress(row.listChildBookings || [])
+            : null;
+        return (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {/* Per MRB-12 (2026-08-03, per decision #179 — proposed):
+                the reservation row's Status column reads the
+                `Reservation.paymentStatus` from the header
+                (populated by MRB-12-01's listener). The aggregate
+                pill is the desk's at-a-glance read of the group
+                state — it replaces the previous "Mixed" fallback
+                (which collapsed to a generic chip when the
+                children's per-booking statuses disagreed) with a
+                concrete payment state. The legacy "Mixed" wording
+                is kept as the cold-start fallback for the
+                first paint (when the listener hasn't hydrated yet);
+                the next snapshot replaces it with the aggregate
+                pill. N=1 + legacy null-`reservationId` rows keep
+                the per-booking `StatusBadge` byte-equivalent to
+                pre-MRB-12. */}
+            {row.listRowKind === "reservation" && row.listReservationHeader ? (
+              // Per BAR-02 (2026-08-08, per decision #203):
+              // the `paymentStatus` aggregate is no longer
+              // read from the reservation header. We derive
+              // it from `row.listChildBookings` (which is
+              // already in memory from the row builder) —
+              // the helper returns the same value the
+              // pre-BAR-02 mirror wrote, for both pre- and
+              // post-BAR-02 reservations.
+              renderReservationPaymentStatusPill(
+                computeReservationAggregatePaymentStatus(
+                  (row.listChildBookings || []).map((child) => child.status)
+                ),
+                row.listReservationHeader.totalPrice,
+                row.listReservationPaidAmount || 0
+              )
+            ) : row.listRowKind === "reservation" && new Set((row.listChildBookings || []).map((child) => child.status)).size > 1 ? (
+              <span className="inline-flex items-center rounded-full bg-gray-100 px-2.5 py-1 text-xs font-semibold text-gray-600 ring-1 ring-inset ring-gray-200">
+                Mixed
+              </span>
+            ) : (
+              <StatusBadge label={formatBookingStatusLabel(row.status)} status={row.status} />
+            )}
+            {reservationProgress && (
+              <span className="inline-flex items-center rounded-full bg-gray-100 px-2 py-0.5 text-[10px] font-semibold text-gray-600 ring-1 ring-inset ring-gray-200">
+                {reservationProgress}
+              </span>
+            )}
+            {/* Per MRB-12 (2026-08-03, per decision #179 — proposed)
+                + per BAR-02 (2026-08-08, per decision #203):
+                the cancellation-count chip. Renders only on
+                reservation rows (N>1) when the derived
+                `cancelledRoomCount` is > 0 — the desk never
+                has to expand a row to know a group has
+                cancellations in it. Pre-BAR-02 the value
+                came from the header mirror; BAR-02 derives
+                it from `row.listChildBookings` (which is
+                already in memory from the row builder).
+                Legacy N=1 single-row path keeps the
+                per-booking `StatusBadge` (the `cancelled`
+                tone is already on the badge). The chip's
+                tooltip lists the cancelled room numbers
+                for quick triage. */}
+            {(() => {
+              if (row.listRowKind !== "reservation") return null;
+              const cancelledChildren = (row.listChildBookings || []).filter(
+                (child) => child.status === "cancelled"
+              );
+              if (cancelledChildren.length === 0) return null;
+              return (
+                <span
+                  title={
+                    "Cancelled rooms in this reservation: " +
+                    cancelledChildren
+                      .map((child) => `Room ${child.roomNumber}`)
+                      .join(", ")
+                  }
+                  className="inline-flex items-center rounded-full bg-red-50 px-2 py-0.5 text-[10px] font-bold text-red-700 ring-1 ring-inset ring-red-200"
+                >
+                  {cancelledChildren.length} cancelled
+                </span>
+              );
+            })()}
+            {eckRequestedRooms.length > 0 && (
               <span
                 title={
-                  "Cancelled rooms in this reservation: " +
-                  cancelledChildren
-                    .map((child) => `Room ${child.roomNumber}`)
-                    .join(", ")
+                  row.listRowKind === "reservation"
+                    ? `Early check-in pending review: ${eckRequestedRooms.map((c) => `Room ${c.roomNumber}`).join(", ")}`
+                    : "Early check-in pending review"
                 }
-                className="inline-flex items-center rounded-full bg-red-50 px-2 py-0.5 text-[10px] font-bold text-red-700 ring-1 ring-inset ring-red-200"
+                className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold text-amber-700 ring-1 ring-amber-200"
               >
-                {cancelledChildren.length} cancelled
+                <span className="relative flex h-1.5 w-1.5">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75" />
+                  <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-amber-500" />
+                </span>
+                ECK
               </span>
-            );
-          })()}
-          {row.earlyCheckIn?.status === "requested" && (
-            <span
-              title="Early check-in pending review"
-              className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold text-amber-700 ring-1 ring-amber-200"
-            >
-              <span className="relative flex h-1.5 w-1.5">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75" />
-                <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-amber-500" />
+            )}
+            {eckRequestedRooms.length === 0 && eckApprovedRooms.length > 0 && (
+              <span
+                title={
+                  row.listRowKind === "reservation"
+                    ? `Early check-in approved: ${eckApprovedRooms.map((c) => `Room ${c.roomNumber}`).join(", ")}`
+                    : "Early check-in approved"
+                }
+                className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[9px] font-bold text-emerald-700 ring-1 ring-emerald-200"
+              >
+                <CheckCircle2 size={9} />
+                ECK
               </span>
-              ECK
-            </span>
-          )}
-          {row.earlyCheckIn?.status === "approved" && (
-            <span
-              title="Early check-in approved"
-              className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[9px] font-bold text-emerald-700 ring-1 ring-emerald-200"
-            >
-              <CheckCircle2 size={9} />
-              ECK
-            </span>
-          )}
-        </div>
-      )
+            )}
+          </div>
+        );
+      }
     },
     {
       key: "action",
       header: "Actions",
       align: "end",
       render: (row) =>
-        // Per MRB-07: a reservation has no single booking workspace, so
-        // its action is to reveal the rooms. Each room then opens its
-        // own drawer as it always has.
         row.listRowKind === "reservation" ? (
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              toggleReservationExpanded(row.listReservationId!);
-            }}
-            className="min-h-[36px] px-3.5 inline-flex items-center gap-1 rounded-lg bg-gray-100 hover:bg-gray-200 text-xs font-semibold text-gray-700 transition"
-          >
-            {expandedReservationIds.has(row.listReservationId!) ? "Hide rooms" : "Show rooms"}
-          </button>
+          <div className="inline-flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setSelectedBooking(row.listChildBookings?.[0] || row);
+                setIsDrawerOpen(true);
+              }}
+              className="min-h-[36px] px-3 inline-flex items-center gap-1 rounded-lg bg-primary-light hover:bg-primary/20 text-xs font-semibold text-primary-dark transition"
+              title="Open group workspace & folio"
+            >
+              <Eye size={12} />
+              Manage
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleReservationExpanded(row.listReservationId!);
+              }}
+              className="min-h-[36px] px-2.5 inline-flex items-center gap-1 rounded-lg bg-gray-100 hover:bg-gray-200 text-xs font-semibold text-gray-700 transition"
+            >
+              {expandedReservationIds.has(row.listReservationId!) ? "Hide rooms" : "Show rooms"}
+            </button>
+          </div>
         ) : (
           <button
+            type="button"
             onClick={(e) => {
               e.stopPropagation();
               setSelectedBooking(row);
@@ -2598,7 +2790,14 @@ export function BookingsPage() {
 
       if (expandedReservationIds.has(reservationId)) {
         for (const child of sorted) {
-          rows.push({ ...child, listRowKind: "roomStay", listReservationId: reservationId });
+          rows.push({
+            ...child,
+            listRowKind: "roomStay",
+            listReservationId: reservationId,
+            listParentGuestName: sorted[0].guestName,
+            listParentCheckIn: sorted[0].checkIn,
+            listParentCheckOut: sorted[0].checkOut
+          });
           emitted.add(child.id);
         }
       } else {
@@ -2685,19 +2884,21 @@ export function BookingsPage() {
     };
     const entry = tone[status] || tone["awaiting-payment"];
     const balance = Math.max(0, totalPrice - paidAmount);
-    // Per MRB-12-02: surface the outstanding amount when
-    // the group is not yet settled. Settled groups show the
-    // state label only (no "₱0 due" noise).
-    const showDue = balance > 0 && status !== "cancelled";
+    const balanceHint =
+      balance > 0 && status !== "cancelled"
+        ? `₱${Math.round(balance).toLocaleString()} balance due`
+        : status !== "cancelled" && totalPrice > 0
+          ? "Fully paid"
+          : undefined;
     return (
       <span
+        title={balanceHint}
         className={cn(
-          "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold ring-1 ring-inset",
+          "inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold ring-1 ring-inset",
           entry.className
         )}
       >
         <span>{entry.label}</span>
-        {showDue && <span className="text-[9px] font-semibold opacity-80">₱{Math.round(balance).toLocaleString()} due</span>}
       </span>
     );
   };
@@ -2846,7 +3047,9 @@ export function BookingsPage() {
     // room cards, rather than repeating the full room detail of its
     // lead room.
     if (row.listRowKind === "reservation") {
-      const mixedStatus = new Set((row.listChildBookings || []).map((child) => child.status)).size > 1;
+      const children = row.listChildBookings || [];
+      const mixedStatus = new Set(children.map((child) => child.status)).size > 1;
+      const progressLabel = getReservationStatusProgress(children);
       return (
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-2">
@@ -2863,16 +3066,29 @@ export function BookingsPage() {
                 <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-amber-700">TEST</span>
               )}
             </span>
-            {mixedStatus ? (
-              <span className="inline-flex items-center rounded-full bg-gray-100 px-2 py-0.5 text-[10px] font-bold text-gray-600 ring-1 ring-gray-200">
-                Mixed
-              </span>
-            ) : (
-              <StatusBadge label={row.status.replace("-", " ")} status={row.status} />
-            )}
+            <span className="inline-flex items-center gap-1">
+              {row.listReservationHeader ? (
+                renderReservationPaymentStatusPill(
+                  computeReservationAggregatePaymentStatus(children.map((child) => child.status)),
+                  row.listReservationHeader.totalPrice,
+                  row.listReservationPaidAmount || 0
+                )
+              ) : mixedStatus ? (
+                <span className="inline-flex items-center rounded-full bg-gray-100 px-2.5 py-1 text-xs font-semibold text-gray-600 ring-1 ring-gray-200">
+                  Mixed
+                </span>
+              ) : (
+                <StatusBadge label={formatBookingStatusLabel(row.status)} status={row.status} />
+              )}
+              {progressLabel && (
+                <span className="inline-flex items-center rounded-full bg-gray-100 px-2 py-0.5 text-[10px] font-semibold text-gray-600 ring-1 ring-inset ring-gray-200">
+                  {progressLabel}
+                </span>
+              )}
+            </span>
           </div>
           <p className="text-base font-bold text-gray-900">{row.guestName}</p>
-          <div className="flex items-center gap-3 text-xs text-gray-600">
+          <div className="flex flex-wrap items-center gap-3 text-xs text-gray-600">
             <span className="flex items-center gap-1">
               <Calendar size={12} className="text-gray-400" aria-hidden="true" />
               {row.checkIn} – {row.checkOut}
@@ -2880,19 +3096,39 @@ export function BookingsPage() {
             <span className="flex items-center gap-1">
               <BedDouble size={12} className="text-gray-400" aria-hidden="true" />
               {row.listRoomCount} rooms
+              {children.length > 0 && (
+                <span className="text-gray-400">
+                  ({children.map((c) => c.roomNumber).join(", ")})
+                </span>
+              )}
             </span>
           </div>
           <div className="flex items-center justify-between">
             <strong className="text-sm font-bold text-gray-900">{formatPrice(row.totalPrice)}</strong>
-            {(row.listReservationBalance || 0) > 0 && (
+            {(row.listReservationBalance || 0) > 0 ? (
               <span className="text-[11px] font-semibold text-amber-700">
                 {formatPrice(row.listReservationBalance!)} due
               </span>
-            )}
+            ) : row.totalPrice > 0 ? (
+              <span className="text-[11px] font-semibold text-emerald-700">Paid</span>
+            ) : null}
           </div>
-          <p className="text-[11px] font-semibold text-gray-500">
-            Tap to {expandedReservationIds.has(row.listReservationId!) ? "hide" : "show"} rooms
-          </p>
+          <div className="flex items-center justify-between pt-0.5">
+            <p className="text-[11px] font-semibold text-gray-500">
+              Tap to {expandedReservationIds.has(row.listReservationId!) ? "hide" : "show"} rooms
+            </p>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setSelectedBooking(children[0] || row);
+                setIsDrawerOpen(true);
+              }}
+              className="min-h-[32px] rounded-lg bg-primary-light px-2.5 text-xs font-semibold text-primary-dark"
+            >
+              Manage
+            </button>
+          </div>
         </div>
       );
     }
@@ -2908,7 +3144,7 @@ export function BookingsPage() {
             <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-amber-700">TEST</span>
           )}
         </span>
-        <StatusBadge label={row.status.replace("-", " ")} status={row.status} />
+        <StatusBadge label={formatBookingStatusLabel(row.status)} status={row.status} />
       </div>
       <p className="text-base font-bold text-gray-900">{row.guestName}</p>
       <div className="flex items-center gap-3 text-xs text-gray-600">
@@ -5905,12 +6141,30 @@ export function BookingsPage() {
     [storeOrders]
   );
 
+  // Keep MRB parent + expanded child rows atomic across pagination boundaries
+  // so expanding a reservation never splits its rooms across two pages or
+  // changes the top-level entry count.
+  const bookingPaginationGroups = useMemo(() => {
+    const groups: Array<{ parent: BookingListRow; children: BookingListRow[] }> = [];
+    for (const row of groupedRows) {
+      if (row.listRowKind === "roomStay" && groups.length > 0) {
+        groups[groups.length - 1].children.push(row);
+      } else {
+        groups.push({ parent: row, children: [] });
+      }
+    }
+    return groups;
+  }, [groupedRows]);
+
   // Reset pagination when the filtered set shrinks or changes
-  const bookingTotalPages = Math.max(1, Math.ceil(groupedRows.length / pageSize));
+  const bookingTotalPages = Math.max(1, Math.ceil(bookingPaginationGroups.length / pageSize));
   const safeBookingPage = Math.min(bookingPage, bookingTotalPages);
   const paginatedBookingRows = useMemo(
-    () => groupedRows.slice((safeBookingPage - 1) * pageSize, safeBookingPage * pageSize),
-    [groupedRows, safeBookingPage, pageSize]
+    () =>
+      bookingPaginationGroups
+        .slice((safeBookingPage - 1) * pageSize, safeBookingPage * pageSize)
+        .flatMap((entry) => [entry.parent, ...entry.children]),
+    [bookingPaginationGroups, safeBookingPage, pageSize]
   );
 
   const storeTotalPages = Math.max(1, Math.ceil(filteredOrders.length / pageSize));
@@ -6391,7 +6645,7 @@ export function BookingsPage() {
             >
               <div className="flex items-center gap-3">
                 <span>
-                  Showing {(safeBookingPage - 1) * pageSize + 1}–{Math.min(safeBookingPage * pageSize, groupedRows.length)} of {groupedRows.length}
+                  Showing {(safeBookingPage - 1) * pageSize + 1}–{Math.min(safeBookingPage * pageSize, bookingPaginationGroups.length)} of {bookingPaginationGroups.length}
                 </span>
                 <label className="inline-flex items-center gap-1.5">
                   <span className="text-gray-400">Per page</span>
@@ -7027,6 +7281,8 @@ export function BookingsPage() {
                 <BookingHistoryTab
                   booking={selectedBooking}
                   charges={selectedBookingCharges}
+                  payments={selectedBookingPayments}
+                  storeOrders={storeOrders.filter((o) => o.bookingId === selectedBooking.id)}
                   active={activeBookingSection === "history"}
                 />
               )}

@@ -44,16 +44,27 @@ import {
   LogOut,
   CreditCard,
   BedDouble,
-  CheckCheck
+  CheckCheck,
+  ShoppingBag,
+  Clock,
+  Award
 } from "lucide-react";
-import { useAdmin, type Booking, type IncidentalCharge } from "../context/AdminContext";
+import {
+  useAdmin,
+  type Booking,
+  type IncidentalCharge,
+  type OnsitePayment,
+  type StoreOrder
+} from "../context/AdminContext";
 import {
   bookingHistoryActorLabel,
   bookingMilestoneEvents,
   buildStaffNameMap,
   incidentalChargeEvent,
   mergeBookingHistoryEvents,
+  onsitePaymentEvent,
   rescheduleHistoryEvents,
+  storeOrderHistoryEvents,
   type BookingHistoryEvent
 } from "@spark-inn/shared";
 import { useBookingHistory } from "../hooks/useBookingHistory";
@@ -63,6 +74,10 @@ interface BookingHistoryTabProps {
   booking: Booking;
   /** The drawer's already-loaded incidental charges (reservation-scoped). */
   charges: IncidentalCharge[];
+  /** The drawer's already-loaded onsite payments and refunds (reservation-scoped). */
+  payments?: OnsitePayment[];
+  /** Spark Essentials store orders linked to this booking (already hydrated in AdminContext). */
+  storeOrders?: StoreOrder[];
   /** Only read the trails while the History section is actually visible. */
   active: boolean;
 }
@@ -77,12 +92,20 @@ function EventIcon({ event }: { event: BookingHistoryEvent }) {
       return <Sparkles size={14} className={className} aria-hidden="true" />;
     case "charge":
       return <Receipt size={14} className={className} aria-hidden="true" />;
+    case "store-order":
+      return <ShoppingBag size={14} className={className} aria-hidden="true" />;
+    case "early-checkin":
+      return <Clock size={14} className={className} aria-hidden="true" />;
+    case "loyalty":
+      return <Award size={14} className={className} aria-hidden="true" />;
     case "checked-in":
       return <LogIn size={14} className={className} aria-hidden="true" />;
     case "checked-out":
       return <LogOut size={14} className={className} aria-hidden="true" />;
     case "payment-confirmed":
     case "payment-rejected":
+    case "payment-recorded":
+    case "refund-recorded":
       return <CreditCard size={14} className={className} aria-hidden="true" />;
     case "room-change":
       return <BedDouble size={14} className={className} aria-hidden="true" />;
@@ -112,7 +135,13 @@ function formatServiceDate(iso: string): string {
   return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
-export function BookingHistoryTab({ booking, charges, active }: BookingHistoryTabProps) {
+export function BookingHistoryTab({
+  booking,
+  charges,
+  payments = [],
+  storeOrders = [],
+  active
+}: BookingHistoryTabProps) {
   const { staff } = useAdmin();
   const staffNameMap = useMemo(() => buildStaffNameMap(staff), [staff]);
   const { events: trailEvents, loading, error } = useBookingHistory(booking.id, active);
@@ -125,6 +154,19 @@ export function BookingHistoryTab({ booking, charges, active }: BookingHistoryTa
     [charges]
   );
 
+  const paymentEvents = useMemo(
+    () =>
+      payments
+        .map((payment) => onsitePaymentEvent(payment, payment.id))
+        .filter((event): event is BookingHistoryEvent => Boolean(event)),
+    [payments]
+  );
+
+  const storeOrderEvents = useMemo(
+    () => storeOrders.flatMap((order) => storeOrderHistoryEvents(order)),
+    [storeOrders]
+  );
+
   const milestoneEvents = useMemo(() => bookingMilestoneEvents(booking), [booking]);
 
   // Per ATR-10 (2026-11-21): the ROOM CHANGE trail. It lives on the
@@ -135,8 +177,15 @@ export function BookingHistoryTab({ booking, charges, active }: BookingHistoryTa
 
   const timeline = useMemo(
     () =>
-      mergeBookingHistoryEvents(trailEvents, chargeEvents, milestoneEvents, rescheduleEvents),
-    [trailEvents, chargeEvents, milestoneEvents, rescheduleEvents]
+      mergeBookingHistoryEvents(
+        trailEvents,
+        chargeEvents,
+        paymentEvents,
+        storeOrderEvents,
+        milestoneEvents,
+        rescheduleEvents
+      ),
+    [trailEvents, chargeEvents, paymentEvents, storeOrderEvents, milestoneEvents, rescheduleEvents]
   );
 
   /**
@@ -228,8 +277,9 @@ export function BookingHistoryTab({ booking, charges, active }: BookingHistoryTa
           data-testid="booking-history-empty"
           className="mt-4 rounded-lg border border-dashed border-gray-200 bg-gray-50 px-3 py-4 text-[11px] leading-relaxed text-gray-500"
         >
-          Nothing recorded yet. Breakfast changes, add-on changes, incidental
-          charges, room changes and check-ins appear here as they happen.
+          Nothing recorded yet. Breakfast changes, add-on changes, Spark Essentials
+          orders, payments, refunds, incidental charges, room changes and check-ins
+          appear here as they happen.
         </p>
       )}
 
@@ -274,17 +324,16 @@ export function BookingHistoryTab({ booking, charges, active }: BookingHistoryTa
                   </p>
                   <p className="mt-0.5 text-xs font-medium text-gray-800">
                     {event.summary}
-                    {(event.kind === "charge" || event.kind === "room-change") &&
-                      event.amount !== null && (
-                        <span
-                          className={`ml-1.5 font-bold ${
-                            event.amount < 0 ? "text-red-600" : "text-gray-900"
-                          }`}
-                        >
-                          {event.kind === "room-change" && event.amount > 0 ? "+" : ""}
-                          {formatPrice(event.amount)}
-                        </span>
-                      )}
+                    {event.amount !== null && (
+                      <span
+                        className={`ml-1.5 font-bold ${
+                          event.amount < 0 ? "text-red-600" : "text-gray-900"
+                        }`}
+                      >
+                        {event.kind === "room-change" && event.amount > 0 ? "+" : ""}
+                        {formatPrice(event.amount)}
+                      </span>
+                    )}
                   </p>
                   {details.length > 0 && (
                     <p className="mt-0.5 text-[11px] text-gray-500">
