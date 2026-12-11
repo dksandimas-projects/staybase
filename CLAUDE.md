@@ -112,6 +112,7 @@ Load only the bundle for your task type — do not read all MDs.
 - `plan/features/AUTH-ROLES.md` — Login, protected routes, role-based access
 - `plan/features/DASHBOARD-OVERVIEW.md` — Stat cards, room grid, housekeeping toggle
 - `plan/features/BOOKINGS-MANAGEMENT.md` — Booking table, drawer, walk-in creation, receipt
+- `plan/features/MRB-DRAWER-HIERARCHY.md` — Proposed Option A 2-level MRB booking drawer redesign (`Reservation` vs `Rooms` hierarchy, block `MRB-16`, spec locked 2026-12-11)
 - `plan/features/ROOM-MANAGEMENT.md` — Edit rooms, photos, status, block reason
 - `plan/features/RATE-MANAGEMENT.md` — Rates, weekend rates, corporate rate, discounts
 - `plan/features/RATE-CALENDAR.md` — Month grid of effective rates, seasonal overrides, holiday labels
