@@ -1,7 +1,7 @@
-# Multi-Room Booking Drawer Hierarchy (MRB-16 / Option A)
+# Multi-Room Booking Drawer Hierarchy (MRB-16 / Stacked Layout)
 > App: `admin-app` (`/bookings` Booking Detail Drawer)
-> Phase: Phase 12 — Post-Launch (Block `MRB-16`, proposed 2026-12-11)
-> Status: Proposed (Spec locked via `/grill-me` — not yet implemented)
+> Phase: Phase 12 — Post-Launch (Block `MRB-16`, proposed 2026-12-11, refined 2026-12-11)
+> Status: Proposed (Spec locked — not yet implemented)
 > Requires: `CLAUDE.md`, `plan/docs/FRONTEND.md`, `plan/admin-app/CLAUDE.md`, `plan/features/ADMIN-MOBILE.md`, `plan/features/BOOKINGS-MANAGEMENT.md`
 
 ---
@@ -14,84 +14,87 @@ Today's multi-room booking (MRB, `N > 1`) drawer places a room switcher (`Room 1
 - **Hybrid Folio tab:** Inside `Folio`, reservation-wide totals (`Total / Paid / Balance`, `Charge breakdown`, `Payment history`, `Incidental charges`, `Collect`, `Print receipt PDF`) sit alongside room-specific controls (`View nightly rate details` inside the same Folio summary card, `BookingStoreOrdersCard`, `Discount or voucher`, `Spark Rewards Redemption`, and `Preview receipt page`). Switching rooms while on Folio freezes half the screen while changing the other half.
 - **Leaking scopes in other tabs:** `Overview` mixes room-specific early check-in/bed setup with reservation-level preferences and expected arrival time; `History` mixes per-booking audit trails and room store orders with reservation-wide payments and charges; `Actions & Emails` relies on small scope chips (`this room` vs `all N rooms`), and `Cancel Booking` is badged `this room` even though clicking it opens a `This room / All N rooms` scope picker.
 
-The underlying data model is already cleanly separated — **money, payments, and receipts are reservation-level**, while **check-in, room assignment, breakfast, add-ons, and room moves are room-level**. This spec aligns the MRB drawer UI to that hierarchy while leaving single-room (`N = 1`) and legacy (`reservationId == null`) drawers **completely untouched**.
+The underlying data model is already cleanly separated — **booker identity, money, payments, and receipts are reservation-level**, while **check-in, room assignment, breakfast, add-ons, and room moves are room-level**. This spec aligns the MRB drawer vertically to that exact hierarchy while leaving single-room (`N = 1`) and legacy (`reservationId == null`) drawers **completely untouched**.
 
 ---
 
 ## Locked Design Decisions (2026-12-11)
 
-1. **MRB-only scope (`N > 1`).** Single-room (`N = 1`) and legacy (`reservationId == null`) bookings keep the existing flat 7-tab `BookingDrawerWorkspaceHeader` layout byte-equivalent. The 2-level hierarchy activates only when `selectedReservationContext !== null`.
+1. **MRB-only scope (`N > 1`).** Single-room (`N = 1`) and legacy (`reservationId == null`) bookings keep the existing flat 7-tab `BookingDrawerWorkspaceHeader` layout byte-equivalent. The stacked hierarchy activates only when `selectedReservationContext !== null`.
 2. **Zero backend, API, or Firestore schema changes.** All reservation-level and room-level data (`reservationsMap`, `reservationPaidAmount`, `selectedReservationContext`, `selectedBookingPayments`, `selectedBookingCharges`, `storeOrders`, `bookings`) is already hydrated in `BookingsPage.tsx` and `AdminContext.tsx`.
-3. **History tab placement:** Lives at the **Reservation** level only, with room filter pills (`All rooms | Room 101 | Room 102 | ...`). Avoids duplicating the tab inside every room and keeps the room sub-tab bar to 5 clean tabs.
-4. **Smart entry points:**
-   - Clicking a **Reservation parent row (`Manage`)** or deep-linking via `?reservationId=` / `?reservationRef=` lands on **Reservation → Folio**.
-   - Clicking a **specific child room row** or deep-linking via `?bookingId=` lands on **Room X → Overview** (with one-tap access to Reservation `Folio` or sibling rooms in the top switcher).
-   - Switching between sibling rooms (`Room 101` → `Room 102`) preserves the currently active **room sub-tab** (e.g., working through `Check-in` room by room).
+3. **Stacked top-to-bottom hierarchy (no mixed tab bar):**
+   - **Section 1 — Persistent Reservation Header:** Booker name, contact (`mailto:` / `tel:`), copyable reservation ref, booking source, stay date range (`varies by room` if divergent), and compact read-only guest requests / expected arrival time strip when non-empty.
+   - **Section 2 — Collapsible Reservation Folio & Group Block:** Sits directly below the header. When collapsed, shows a single scannable summary bar (`All N rooms · Total / Paid / Balance`, payment status/alert pill, and quick `Expand Folio` / `Collect` / `Receipt` actions) so the Rooms section below sits immediately above the fold. When expanded, reveals the reservation-wide `Folio`, `History` (with room filter pills), and `Group Actions & Emails` tabs.
+   - **Section 3 — Tabbed Rooms Section:** Sits below the Reservation Folio block inside a clearly framed `Rooms (N)` container. Top bar lists only the physical rooms (`Room 101 | Room 102 | Room 103`), and everything inside the selected room tab is 100% room-scoped (`Room Sub-Header` + `Overview`, `Check-in`, `Breakfast`, `Other Add-Ons`, `Room Actions`).
+4. **Smart collapse/expand defaults:**
+   - Opening from a **Reservation parent row (`Manage`)**, deep-linking via `?reservationId=` / `?reservationRef=`, or opening a reservation with **pending payment proof (`payment-uploaded`)** starts with the **Reservation Folio block expanded** (on its `Folio` tab).
+   - Opening from a **specific child room row** or deep-linking via `?bookingId=` (when no payment proof is pending) starts with the **Reservation Folio block collapsed** and selects that room's tab directly below, so Front Desk can work check-in / breakfast / add-ons without scrolling past 1,000px of Folio.
+   - Switching between sibling room tabs (`Room 101` → `Room 102`) preserves the currently active **room sub-tab** (e.g., checking in rooms sequentially).
 5. **Discounts, Gov ID verification & Spark Rewards split:**
-   - Money adjustments (`Apply discount / voucher`, `Re-verify rejected ID`, `Spark Rewards Redemption`) live inside **Reservation → Folio → Per-Room Breakdown**, where every room is listed and expandable so every peso reconciles visually with the group total.
-   - Senior/PWD ID photo verification stays inside **Room X → Check-in**. When the IDG gate blocks payment verification in Reservation → Folio, the amber IDG alert banner provides a **one-click jump link** directly to the affected room's `Check-in` tab.
-6. **Reservation-level Guest Requests & Expected Arrival Time:**
-   - When non-empty, a compact read-only summary strip (expected arrival time + preferences/request snippet) renders inside the **persistent Reservation Header** so Front Desk sees it regardless of active tab or room.
-   - Each room's `bedSetup` and staff-captured notes (`BookingSpecialRequestsEditor`) stay inside **Room X → Overview**.
+   - Money adjustments (`Apply discount / voucher`, `Re-verify rejected ID`, `Spark Rewards Redemption`) live inside **Reservation Folio → Per-Room Breakdown**, where every room is listed and expandable so every peso reconciles visually with the group total.
+   - Senior/PWD ID photo verification stays inside **Room X → Check-in**. When the IDG gate blocks payment verification in Reservation Folio, the amber IDG alert banner provides a **one-click jump link** that collapses Folio (or scrolls) and switches straight to the affected room's `Check-in` tab.
+6. **History tab placement:** Lives inside the **Reservation Folio & Group Block** (`History` tab) with client-side room filter pills (`All rooms | Room 101 | Room 102 | ...`), keeping the room sub-tab bar to 5 clean tabs.
 7. **Locked cancellation scope per surface:**
    - **Room X → Room Actions** offers `Cancel Room X` (locked to `scope = "room"`).
    - **Reservation → Group Actions** offers `Cancel all N rooms` (locked to `scope = "reservation"`, hidden/disabled if all rooms are already `checked-out` or `cancelled`).
    - Both surfaces render `CancellationPreviewPanel` and require a cancellation reason (per BK-05 / CRL-06).
 8. **Cancelled rooms remain inspectable:**
-   - Cancelled sibling rooms stay clickable in the top Room pills bar as muted/strikethrough pills with a red status dot so staff can inspect their `CancellationLiabilityPanel` or refund status.
-   - In **Reservation → Folio → Per-Room Breakdown**, cancelled rooms render as muted `Cancelled` rows excluded from the active room subtotal.
-9. **Mobile navigation (`< 768px`):**
-   - One horizontally scrollable top scope strip (`Folio · History · Group | Rm 101 · Rm 102`) with 44px minimum touch targets.
-   - When a room is selected, a compact horizontally scrollable Room sub-tab row (`Overview · Check-in · Breakfast · Add-Ons · Actions`) appears directly underneath it with sticky positioning.
+   - Cancelled sibling rooms stay clickable in the `Rooms (N)` tab bar as muted/strikethrough tabs with a red status dot so staff can inspect their `CancellationLiabilityPanel` or refund status.
+   - In **Reservation Folio → Per-Room Breakdown**, cancelled rooms render as muted `Cancelled` rows excluded from the active room subtotal.
+9. **Mobile layout (`< 768px`):**
+   - The stacked layout naturally fits narrow viewports without cramped 2-in-1 tab bars: compact Reservation Header → 1-row collapsible Folio summary bar → horizontally scrollable `Rooms (N)` tabs → horizontally scrollable Room sub-tabs, all with 44px minimum touch targets.
 
 ---
 
 ## Information Architecture & Scope Map
 
-### Top-Level Structure (MRB `N > 1`)
+### Vertical Layout Order (MRB `N > 1`)
 
-- **Drawer title:** `Reservation {reservationRef}` (replaces `Booking {bookingRef}` for `N > 1`).
-- **Persistent Reservation Header:**
-  - Reservation ref (copyable), room count badge (`N rooms`), guest name, clickable `mailto:` and `tel:`, booking source.
-  - Date range (with `varies by room` badge and per-room tooltip when `actualDateRange.isDivergent === true`, preserving `data-testid="reservation-strip-actual-range"`).
-  - Single **`All N rooms` Total / Paid / Balance** strip (preserving `data-testid="reservation-strip-money"` — never duplicated below).
-  - Compact read-only **Guest requests / expected arrival time** strip when any reservation-level preference, request, or arrival time is present.
-- **Top-Level Scope Switcher (`role="tablist"`):**
-  - **Reservation group:** `Folio` (red indicator dot when group balance due or payment proof pending), `History`, `Group Actions`.
-  - Visual divider.
-  - **Rooms group:** Status-dot room pills (`Room 101`, `Room 102`, ..., preserving `data-testid="mrb-room-pill-{roomNumber}"`). Cancelled rooms appear muted/strikethrough with a red dot.
+1. **Drawer Title:** `Reservation {reservationRef}` (replaces `Booking {bookingRef}` for `N > 1`).
+2. **Section 1 — Persistent Reservation Header:**
+   - Booker name, clickable `mailto:` and `tel:`, copyable reservation ref, booking source, room count (`N rooms`).
+   - Date range (with `varies by room` badge and per-room tooltip when `actualDateRange.isDivergent === true`, preserving `data-testid="reservation-strip-actual-range"`).
+   - Compact read-only **Guest requests / expected arrival time** strip when any reservation-level preference, request, or arrival time is present.
+3. **Section 2 — Collapsible Reservation Folio & Group Block:**
+   - **Always-visible header bar** (preserving `data-testid="reservation-strip-money"`): `Reservation Folio · All N rooms`, inline `Total / Paid / Balance` pills, red alert dot/badge when proof pending or balance due, plus `Expand / Collapse` toggle.
+   - **Expanded panel** with 3 reservation-only tabs (`Folio`, `History`, `Group Actions & Emails`):
+     - **Folio:** Group `Total / Paid / Balance`, Charge breakdown, expandable **Per-Room Breakdown** (`Room 101`, `Room 102`, ... with nightly rate details, discount/voucher, Re-verify ID, Spark Rewards), all rooms' Spark Essentials orders (badged `Room {num}`), Incidental charges, Payment proof & verification (with IDG jump link to affected room's `Check-in`), Payment history, Refunds, and `Print receipt PDF`.
+     - **History:** Group timeline merging payments, charges, store orders, milestones, and reschedule history across all rooms, with room filter pills (`All rooms | Room 101 | ...`).
+     - **Group Actions & Emails:** `Confirm with Balance`, `Add room to this reservation` (preserving `data-testid="add-room-button"`), locked `Cancel all N rooms`, and reservation email resend controls.
+4. **Section 3 — Framed `Rooms (N)` Section:**
+   - Clean room tab bar (`Room 101 | Room 102 | Room 103`, preserving `data-testid="mrb-room-pill-{roomNumber}"`) with status dots; cancelled rooms rendered muted/strikethrough with a red dot.
+   - Active room card (`rounded-card` border + light tint header):
+     - **Compact Room Sub-Header:** Room # & type, status badge, approved early check-in badge, room dates & nights, Adults / Children / Extra breakdown, **this room's subtotal only** (`totalPrice + otherAddOnTotal`), provenance line, and 4-step lifecycle stepper.
+     - `CancellationLiabilityPanel` when viewing a cancelled room.
+     - **5 Room Sub-Tabs:** `Overview` (early check-in, bed setup, staff notes), `Check-in` (readiness, registration form, Senior/PWD ID photo verification), `Breakfast`, `Other Add-Ons`, `Room Actions` (`Move / upgrade room`, `Extend stay`, locked `Cancel Room X`).
 
 ### Scope Mapping Table
 
 | Feature / Panel | Single-Room (`N = 1`) — Unchanged | MRB (`N > 1`) — Authoritative Home |
 |---|---|---|
-| Guest identity & contact | `BookingDrawerWorkspaceHeader` | **Persistent Reservation Header** |
-| Group Total / Paid / Balance | `BookingDrawerWorkspaceHeader` | **Persistent Reservation Header** (once) |
-| Reservation special requests & arrival time | Overview tab | **Persistent Reservation Header** (compact read-only strip) |
-| Folio summary, Charge breakdown, Payment proof, Payment history, Refunds, Incidentals, Receipt PDF | Folio tab | **Reservation → Folio** |
-| Per-room nightly rate breakdown, Discount/Voucher, Re-verify rejected ID, Spark Rewards | Folio tab | **Reservation → Folio → Per-Room Breakdown** |
-| Spark Essentials store orders | Folio tab (single booking) | **Reservation → Folio** (all N rooms' orders, each row badged `Room {num}`) |
-| Activity timeline | History tab | **Reservation → History** (all rooms + group payments/charges, with room filter pills) |
-| Confirm with balance, Add room, Cancel all N rooms, Group emails | Actions & Emails tab | **Reservation → Group Actions & Emails** |
-| Room status, lifecycle stepper, room dates, guest breakdown, **room subtotal**, provenance | `BookingDrawerWorkspaceHeader` | **Room X → Room Sub-Header** |
-| Cancellation liability panel (when room cancelled) | Top of drawer | **Room X** (top of Room X workspace when viewing a cancelled room) |
-| Early check-in, bed setup, staff special-request notes | Overview tab | **Room X → Overview** |
-| Check-in readiness, registration form, Senior/PWD ID photo verification | Check-in tab | **Room X → Check-in** |
-| Breakfast meal grid & refund liability | Breakfast tab | **Room X → Breakfast** |
-| Other Add-Ons grid | Other Add-Ons tab | **Room X → Other Add-Ons** |
-| Move / upgrade room, Extend stay, Cancel this room | Actions & Emails tab | **Room X → Room Actions** |
+| Booker identity, contact, source, dates | `BookingDrawerWorkspaceHeader` | **Section 1: Reservation Header** |
+| Reservation special requests & arrival time | Overview tab | **Section 1: Reservation Header** (compact read-only strip) |
+| Group Total / Paid / Balance | `BookingDrawerWorkspaceHeader` | **Section 2: Reservation Folio Bar** (once, never duplicated in rooms) |
+| Charge breakdown, Payment proof, Payment history, Refunds, Incidentals, Receipt PDF | Folio tab | **Section 2: Reservation Folio** (expanded) |
+| Per-room nightly rate breakdown, Discount/Voucher, Re-verify ID, Spark Rewards | Folio tab | **Section 2: Reservation Folio → Per-Room Breakdown** |
+| Spark Essentials store orders | Folio tab (single booking) | **Section 2: Reservation Folio** (all N rooms' orders, badged `Room {num}`) |
+| Activity timeline | History tab | **Section 2: Reservation → History** (with room filter pills) |
+| Confirm with balance, Add room, Cancel all N rooms, Group emails | Actions & Emails tab | **Section 2: Reservation → Group Actions & Emails** |
+| Room status, lifecycle, dates, guests, **room subtotal**, provenance | `BookingDrawerWorkspaceHeader` | **Section 3: Room X → Room Sub-Header** |
+| Early check-in, bed setup, staff special-request notes | Overview tab | **Section 3: Room X → Overview** |
+| Check-in readiness, registration form, Senior/PWD ID photo verification | Check-in tab | **Section 3: Room X → Check-in** |
+| Breakfast meal grid & refund liability | Breakfast tab | **Section 3: Room X → Breakfast** |
+| Other Add-Ons grid | Other Add-Ons tab | **Section 3: Room X → Other Add-Ons** |
+| Move / upgrade room, Extend stay, Cancel this room | Actions & Emails tab | **Section 3: Room X → Room Actions** |
 
 ### Sticky Footer Primary CTA Contract (MRB)
 
-The sticky footer CTA follows the active scope — eliminating the need for `this room` / `all N rooms` disclaimer badges on buttons:
-
-- **When in Reservation scope (`Folio`, `History`, `Group Actions`):**
-  - Any room in `payment-uploaded` → `Review proof in Folio` (or `Verify & Record Payment` when already on Folio, gated by IDG).
-  - Group `balance > 0` on `Folio` (and at least one active room in `confirmed` / `checked-in` / `checked-out`) → `Collect ₱{balance}`.
-  - Otherwise → no misleading room check-in/check-out CTA; secondary `Group Actions` shortcut remains available.
-- **When in Room X scope (`Overview`, `Check-in`, `Breakfast`, `Other Add-Ons`, `Room Actions`):**
+- **When Reservation Folio block is expanded** and requires financial action:
+  - Any room in `payment-uploaded` → `Verify & Record Payment` (gated by IDG).
+  - Group `balance > 0` (at least one active room in `confirmed` / `checked-in` / `checked-out`) → `Collect ₱{balance}`.
+- **Otherwise (working in the selected Room X tab):**
   - `pending` → `Confirm Room {num}`
-  - `payment-uploaded` → `Go to Reservation Folio to verify payment` (one-tap switch to `Reservation → Folio`)
+  - `payment-uploaded` → `Expand Folio to verify payment` (expands Section 2 and scrolls to proof)
   - `payment-confirmed` → `Confirm Room {num}`
   - `confirmed` → `Check in Room {num}`
   - `checked-in` → `Check out Room {num}`
@@ -103,33 +106,36 @@ The sticky footer CTA follows the active scope — eliminating the need for `thi
 
 ### New Components (Extracted Out of `BookingsPage.tsx`)
 
-1. **`admin-app/src/components/MrbDrawerNav.tsx`**
-   - Owns the `MrbDrawerScope` discriminated union (`reservation` vs `room`), the Persistent Reservation Header, and the Top-Level Scope Switcher (`role="tablist"`, keyboard arrow-key navigation, 44px touch targets, horizontal mobile scroll).
-2. **`admin-app/src/components/MrbRoomSubHeader.tsx`**
-   - Compact room-only header (status badge, room # & type, approved early check-in badge, room dates & nights, Adults/Children/Extra breakdown, **this room's subtotal**, provenance line, 4-step lifecycle indicator) + the 5-tab room sub-bar (`Overview`, `Check-in`, `Breakfast`, `Other Add-Ons`, `Room Actions`).
+1. **`admin-app/src/components/MrbReservationHeader.tsx`**
+   - Renders Section 1 (Booker name, `mailto:`/`tel:`, copyable reservation ref, source, room count, stay dates + `varies by room` badge, compact guest requests/arrival strip).
+2. **`admin-app/src/components/MrbReservationFolioBlock.tsx`**
+   - Renders Section 2: collapsible bar with group `Total / Paid / Balance` (`reservation-strip-money`) + alert indicators, and expanded 3-tab body (`Folio`, `History`, `Group Actions & Emails`).
 3. **`admin-app/src/components/MrbFolioRoomBreakdown.tsx`**
-   - Renders inside **Reservation → Folio**. Lists all rooms in the reservation as expandable rows with per-room subtotal, status pill, discount/voucher chip, and Spark Rewards chip. Expanding a room reveals its `AdminPriceBreakdown`, room-level `Apply discount` / `Re-verify ID`, and `Spark Rewards Redemption` controls. Footer sum reconciles directly against `selectedFolioBaseTotal + selectedFolioOtherAddOnTotal`.
+   - Renders inside expanded Reservation Folio: expandable per-room rows showing each room's subtotal, status pill (muted for cancelled rooms), nightly `AdminPriceBreakdown`, discount/voucher / Re-verify ID, and Spark Rewards controls — reconciling 100% with the group total.
+4. **`admin-app/src/components/MrbRoomsSection.tsx`**
+   - Renders Section 3: framed `Rooms (N)` container, horizontally scrollable room tab bar (`mrb-room-pill-{roomNumber}`), compact Room Sub-Header (room-only subtotal, guests, dates, lifecycle, provenance), and the 5-tab room sub-bar (`Overview`, `Check-in`, `Breakfast`, `Other Add-Ons`, `Room Actions`).
 
 ### Existing Files to Extend
 
 1. **`admin-app/src/components/BookingStoreOrdersCard.tsx`**
-   - Optional `roomNumberByBookingId?: Record<string, string>` prop for MRB Folio mode: renders a `Room {num}` chip on each store order row and allows creating a new store order for a chosen active room. Single-room callers omit the prop and stay unchanged.
+   - Optional `roomNumberByBookingId?: Record<string, string>` prop for MRB Folio mode: renders a `Room {num}` chip on each order row and supports placing a new order for a chosen active room. Single-room callers stay unchanged.
 2. **`admin-app/src/components/BookingHistoryTab.tsx`**
-   - Optional `rooms?: Booking[]` prop for MRB Reservation History mode: merges milestones, `rescheduleHistory[]`, and store orders across all sibling rooms alongside the already-loaded reservation payments & charges, with client-side room filter pills (`All rooms` / `Room 101` / `Room 102`). Preserves active-only audit listener discipline (never attaches N×2 simultaneous audit listeners on mount).
+   - Optional `rooms?: Booking[]` prop for MRB Reservation History mode: merges milestones, `rescheduleHistory[]`, and store orders across all sibling rooms alongside the already-loaded reservation payments & charges, with client-side room filter pills (`All rooms` / `Room 101` / ...). Keeps active-only audit listener discipline (never mounts N×2 simultaneous audit listeners).
 3. **`admin-app/src/pages/BookingsPage.tsx`**
-   - Manages `mrbScope` state (`null` for `N = 1` / legacy bookings), keeps `selectedBooking` synced with the active room (or lead room when in Reservation scope so existing modals work without API changes), branches the `<Drawer>` body cleanly between the untouched `N = 1` layout and the new Option A MRB layout, and routes `renderBookingPrimaryAction()` through the active scope.
-   - Replaces the single-room `Preview receipt page` link in MRB Folio so staff only see reservation-accurate receipt actions (`Print receipt PDF`).
+   - Adds `isMrbFolioExpanded`, `mrbReservationTab` (`"folio" | "history" | "actions"`), and `mrbRoomTab` (`"overview" | "check-in" | "breakfast" | "addons" | "actions"`) states when `selectedReservationContext !== null`.
+   - Keeps `N = 1` / legacy branch completely untouched.
+   - Wires smart expand/collapse defaults on drawer open, IDG jump-to-room-checkin, locked cancel scopes, and scope-aware sticky footer CTA.
+   - Omits single-room `Preview receipt page` in MRB Folio so staff only see reservation-accurate `Print receipt PDF`.
 
 ---
 
 ## Verification & Implementation Checklist
 
 - [ ] Create feature branch `feature/mrb-drawer-hierarchy` off `dev`.
-- [ ] Build `MrbDrawerNav.tsx` and `MrbRoomSubHeader.tsx` with 44px touch targets, `aria-selected`, keyboard arrow nav, and mobile horizontal scroll.
-- [ ] Build `MrbFolioRoomBreakdown.tsx` (including cancelled-room muted state and subtotal reconciliation) and add optional room badges to `BookingStoreOrdersCard.tsx`.
-- [ ] Extend `BookingHistoryTab.tsx` with optional multi-room merge + room filter pills (without multiplying Firestore listeners).
-- [ ] Wire Option A MRB branch in `BookingsPage.tsx`, preserving `N = 1` / legacy byte-equivalence, smart entry points, IDG one-click jump to Room Check-in, locked cancel scopes, and scope-aware sticky footer CTA.
-- [ ] Add `admin-app/src/__tests__/mrb-drawer-hierarchy.test.tsx` (`react-dom/server` render tests + source-contract guards) and reconcile any affected assertions in `mrb-12-admin-reservation-affordance.test.ts`, `mrb-07-admin-multi-room.test.ts`, `mrb-14-04-per-child-dates-ui.test.ts`, `phase-12-booking-drawer-ux.test.ts`, and `phase-12-booking-drawer-folio-interaction.test.ts`.
+- [ ] Build `MrbReservationHeader.tsx`, `MrbReservationFolioBlock.tsx`, `MrbFolioRoomBreakdown.tsx`, and `MrbRoomsSection.tsx` with 44px touch targets, `aria-expanded` / `aria-selected`, keyboard arrow nav, and mobile horizontal scroll.
+- [ ] Add optional room badges to `BookingStoreOrdersCard.tsx` and optional multi-room merge + room filter pills to `BookingHistoryTab.tsx`.
+- [ ] Wire the stacked MRB layout in `BookingsPage.tsx`, preserving `N = 1` / legacy byte-equivalence, smart collapse/expand defaults, IDG one-click jump to Room Check-in, locked cancel scopes, and scope-aware sticky footer CTA.
+- [ ] Add `admin-app/src/__tests__/mrb-drawer-hierarchy.test.tsx` (`react-dom/server` render tests + source-contract guards) and reconcile any affected assertions in existing MRB/drawer tests.
 - [ ] Verify `npm run build -w admin-app` and `npx vitest run` in `admin-app` pass with zero regressions.
 - [ ] Update `plan/features/BOOKINGS-MANAGEMENT.md` and `plan/docs/DECISIONS-FEATURES.md` upon implementation, and run `npm run docs:audit`.
-- [ ] Visually verify both `N = 1` (zero regressions) and `N > 1` (desktop + mobile) in the browser before merging to `dev`.
+- [ ] Visually verify both `N = 1` (zero regressions) and `N > 1` (desktop + mobile, Folio expanded & collapsed) in the browser before merging to `dev`.
