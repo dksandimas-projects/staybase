@@ -137,7 +137,7 @@ describe("FOL-02 — live reference wiring (header + Folio proof card)", () => {
       // for the `||` fallback to the italic text — TS
       // would error on the un-parenthesized form.
       expect(drawerWorkspaceSrc).toMatch(
-        /\{\s*\(\s*latestPaymentReference\s*\?\?\s*getLatestPaymentReference\(booking\)\s*\)\s*\|\|/
+        /\{\s*\(\s*latestPaymentReference\s*\?\?\s*getLatestPaymentReference\(booking\)\s*\)\s*\?/
       );
     });
   });

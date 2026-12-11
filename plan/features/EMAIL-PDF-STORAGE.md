@@ -12,7 +12,7 @@ Covers three related concerns: Resend email flows via Vercel API routes, jsPDF r
 
 ## Email Flows (Resend via Vercel API)
 
-All email sent through Vercel API routes. From address: `sparkinn.dev@gmail.com` via Resend.
+All email sent through Vercel API routes via Resend. Outbound `From` defaults to `Spark Inn <noreply@sparkinnbohol.com>` (`RESEND_FROM_EMAIL` / `RESEND_FROM_DISPLAY_NAME`), and `Reply-To` resolves from `settings/hotelConfig.replyToEmail` (falling back to `supportEmail` / `RESEND_REPLY_TO_EMAIL`) so guest replies always reach the hotel's reservations inbox.
 
 **The hotel's CONTACT details have ONE source of truth (HC-01, decision #328).** The footer of every guest email (the address, the front-desk phone, the support email), the receipt-PDF header, the `mailto:` CTA links and the Resend `replyTo` are resolved from **`settings/hotelConfig`** — the document the admin edits in Settings → Hotel Info — with `hotel.config.ts` as the DEPLOY-TIME FALLBACK for a field the runtime document does not carry. The server reads it through `guest-app/server/lib/hotelContact.ts` (`loadHotelContact()`, 60s cache) and every surface resolves it through the shared `resolveHotelContact` (`shared/utils/hotelContact.ts`), which also normalises the address (a one-line string in the runtime document; a `{ street, city, region, postalCode }` object in `hotel.config.ts`) and NEVER reads the legacy `contactEmail` / `contactPhone` fields. The Resend **sender identity** is a separate concern and stays env-driven (`RESEND_FROM_EMAIL` / `RESEND_ADMIN_EMAIL`).
 

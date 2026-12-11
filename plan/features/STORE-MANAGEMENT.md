@@ -48,7 +48,8 @@ Settings is admin-only. Front Desk processes guest orders and billing from the o
 ## Order Management (new dashboard page or section within Bookings)
 
 ### UI Checklist
-- [x] Orders list — order ref, room number, guest name (if booking found), items summary, total, payment method, status badge, timestamp (payment method and timestamp details are viewed in the detail drawer to keep the table columns clean)
+- [x] Orders list — order ref, room number (or `WALK-IN` for counter orders), guest name (if booking found), items summary, total, payment method, status badge, timestamp (payment method and timestamp details are viewed in the detail drawer to keep the table columns clean), live pending count badge on the `Spark Essentials Orders` tab, quick-advance status button (`Confirm` → `Send Out` → `Mark Delivered`), Room-to-Booking jump action, pagination, and filtered CSV export (`bookingsExport.ts`)
+- [x] Staff-created store orders (`CreateStoreOrderModal`, shipped 2026-12-11) — callable from both the `Spark Essentials Orders` tab and a `checked-in` booking's Folio card (`BookingStoreOrdersCard`). Supports two modes: **Checked-in Room Stay** (restricted to `checked-in` bookings on both client and server) and **Walk-in / Counter Order** (`isWalkIn: true`, `roomNumber: "WALK-IN"`, `bookingId: null`, disallows `add-to-bill`). Uses the hotel's configured store payment methods (skipping online proof upload for staff in-person orders) and stamps `handledBy` + optional `notes`.
 - [x] Filter by status, by payment method, by date range (search and status filters are on the Bookings page list; date range filtering is supported in the Reports page table)
 - [x] Order detail drawer — full item list, quantities, total, payment method, GCash proof (if applicable), linked booking ref, room number, notes
 - [x] Status action buttons — context-aware:

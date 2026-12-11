@@ -109,4 +109,46 @@ describe("Bookings & Store Orders UX Improvements", () => {
       expect(drawerSrc).toMatch(/data-testid="tab-badge-checkin"/);
     });
   });
+
+  describe("Re-verify Discount ID & Compact MRB Strip", () => {
+    const src = readFileSync(resolve(__dirname, "../pages/BookingsPage.tsx"), "utf8");
+
+    it("shows uploaded discount ID photo preview and staff display name in Re-verify ID confirmation", () => {
+      expect(src).toMatch(/data-testid="reverify-discount-id-preview"/);
+      expect(src).toMatch(/data-testid="reverify-discount-no-id"/);
+      expect(src).toMatch(/staffNameFor\(staffNameMap,\s*selectedBooking\.discountRejectedBy,\s*"Staff"\)/);
+    });
+
+    it("uses status-dot room pills in the compact MRB reservation strip", () => {
+      expect(src).toMatch(/selectedReservationContext\.rooms\.map\(\(sibling\) => \{/);
+      expect(src).toMatch(/const dotColor =/);
+    });
+  });
+
+  describe("Staff Spark Essentials Order Modal & Folio Card", () => {
+    const modalSrc = readFileSync(resolve(__dirname, "../components/CreateStoreOrderModal.tsx"), "utf8");
+    const cardSrc = readFileSync(resolve(__dirname, "../components/BookingStoreOrdersCard.tsx"), "utf8");
+
+    it("restricts staff booking-linked store orders to checked-in stays", () => {
+      expect(modalSrc).toMatch(/\.filter\(\(b\) => b\.status === "checked-in"\)/);
+      expect(cardSrc).toMatch(/const canPlaceOrder = booking\.status === "checked-in";/);
+    });
+
+    it("supports walk-in non-booking mode and disallows add-to-bill on walk-ins", () => {
+      expect(modalSrc).toMatch(/const \[orderMode, setOrderMode\] = useState<"room" \| "walkin">\("room"\);/);
+      expect(modalSrc).toMatch(/source\.filter\(\(m\) => m\.method !== "add-to-bill"\)/);
+      expect(modalSrc).toMatch(/isWalkIn/);
+    });
+
+    it("uses configured store payment methods prop instead of a hardcoded list", () => {
+      expect(modalSrc).toMatch(/paymentMethods:\s*Array<\{\s*method:\s*string;\s*label:\s*string\s*\}>/);
+      expect(modalSrc).toMatch(/const source = paymentMethods\.length > 0 \? paymentMethods : fallback;/);
+    });
+
+    it("renders unbilled room-bill badge and New Order CTA in BookingStoreOrdersCard", () => {
+      expect(cardSrc).toMatch(/data-testid="booking-store-orders-card"/);
+      expect(cardSrc).toMatch(/data-testid="booking-store-unbilled-badge"/);
+      expect(cardSrc).toMatch(/data-testid="booking-drawer-new-store-order-btn"/);
+    });
+  });
 });

@@ -94,6 +94,9 @@ Detect known crawler user-agents at the edge and stream an `index.html` variant 
 ### 7. Admin app stays out
 - Confirm `admin-app/index.html` carries `<meta name="robots" content="noindex, nofollow">` and ships the disallow `robots.txt`.
 
+### 8. AI search readiness (`/llms.txt`)
+- `guest-app/public/llms.txt` — structured Markdown overview of property details, room types, amenities, corporate stays, policies, and direct booking links for LLM/AI crawlers (shipped 2026-12-11, `abdae24`).
+
 ---
 
 ## White-label rules (hard)
@@ -113,6 +116,7 @@ Detect known crawler user-agents at the edge and stream an `index.html` variant 
 - [x] X (Twitter) Card Validator shows `summary_large_image`.
 - [x] Google Rich Results Test validates the Hotel JSON-LD with no errors.
 - [x] `admin.{domain}` is `noindex` and disallowed.
+- [x] `https://{domain}/llms.txt` returns 200 with structured property overview and direct links.
 - [x] Google Search Console + Bing Webmaster Tools: sitemap submitted, no coverage errors (post-deploy manual step).
 
 ---

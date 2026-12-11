@@ -195,7 +195,7 @@ describe("MRB-07 — Bookings list: reservation rows with nested room stays", ()
   });
 
   it("renders the nesting through the DataTable's row variant", () => {
-    expect(bookingsPageSrc).toMatch(/rows=\{groupedRows\}/);
+    expect(bookingsPageSrc).toMatch(/rows=\{paginatedBookingRows\}/);
     expect(bookingsPageSrc).toMatch(/rowVariant=\{\(row\) =>/);
     expect(dataTableSrc).toMatch(
       /rowVariant\?: \(row: T\) => "parent" \| "child" \| undefined;/
@@ -271,7 +271,7 @@ describe("MRB-07 — action scope + deep links", () => {
       /Room \{selectedReservationContext\.position\} of \{selectedReservationContext\.roomCount\}/
     );
     expect(bookingsPageSrc).toMatch(
-      /selectedReservationContext\.rooms\.map\(\(sibling\) => \(/
+      /selectedReservationContext\.rooms\.map\(\(sibling\) => [({]/
     );
     expect(bookingsPageSrc).toMatch(/onClick=\{\(\) => setSelectedBooking\(sibling\)\}/);
   });

@@ -206,7 +206,7 @@ Both routes return the discount/rate details on success. Never expose full vouch
 
 | Route | Method | Auth | Purpose |
 |---|---|---|---|
-| `/api/store/create-order` | POST | None | Create store order with server-side stock check, active booking lookup, and order ref generation; stock decrements on staff confirmation |
+| `/api/store/create-order` | POST | Session token (guest) or Staff Bearer token | Create store order with server-side stock check, `checked-in` booking lookup (or staff `isWalkIn: true` non-booking counter order with `bookingId: null` and no `add-to-bill`), optional `bookingId` / `notes` for staff, and order ref generation; staff counter orders bypass online proof upload; stock decrements on staff confirmation |
 | `/api/store/cancel-order` | POST | None (room + order ref match) | Cancel a placed store order from the guest intercom and restore reserved stock once |
 | `/api/store/order-status` | POST | None (room + order ref match) | Return the latest guest-safe order status for the intercom tracker |
 | `/api/store/deliver-order` | POST | Staff | Atomically mark an out-for-delivery order delivered and append one deterministic direct-payment tender; Add to Bill creates no tender |
