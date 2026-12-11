@@ -25,6 +25,7 @@
    - **Applies retroactively to existing un-cancelled bookings** (respecting any `corporate-override` snapshot), and on multi-room cancellations charges **1 night per cancelled room**.
    - **Partial deposit rule:** Retain up to what the guest actually paid (`retainedAmount = min(netCollected, penalty)`, `policyRefund = max(0, netCollected - penalty)`) — no extra invoice if their deposit was less than 1 night.
    - **Guest Self-Cancellation Toggle (`guestCancellationEnabled`):** Instant-persisting toggle in Settings (default `true`). When toggled OFF, `/my-booking` hides the self-cancel button and shows a contact notice (Messenger + Phone), and `handleCancelBooking` rejects non-staff cancel requests (`403 GUEST_CANCELLATION_DISABLED`) while Staff/Admin cancellation remains active.
+   - **Staff Cancellation Alerts:** Every guest self-cancellation (paid or unpaid) creates an in-app Admin Bell notification (clearly noting refund amount or ₱0) **and** sends a staff email alert to `RESEND_ADMIN_EMAIL`.
 3. **#6 Complimentary Breakfast Quota & #1 Promotions Manager:**
    - Free quota (default `2` per room per morning) applies to **any meal in the breakfast catalog**.
    - Allocated to the **first `N` ordered meals per room per morning** regardless of which guest slots ordered (so if Guest 2 skips breakfast, Guests 1 & 3 receive the 2 free meals; extra ordered meals beyond `N` pay catalog price).
