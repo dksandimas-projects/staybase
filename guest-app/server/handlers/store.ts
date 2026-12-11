@@ -350,7 +350,7 @@ export async function handleCreateStoreOrder(req: any, res: any) {
   if (isStaffWalkIn && body.paymentMethod === "add-to-bill") {
     return res.status(400).json({
       success: false,
-      error: "Walk-in store orders cannot be billed to a room. Please choose Cash (COD)."
+      error: "Walk-in store orders cannot be billed to a room. Please choose another payment method."
     });
   }
 
@@ -437,7 +437,9 @@ export async function handleCreateStoreOrder(req: any, res: any) {
     rawPaymentProofUrl.includes(encodedProofPrefix)
       ? rawPaymentProofUrl
       : "";
-  if (isOnlinePaymentMethod && !paymentProofPath && !paymentProofUrl) {
+  // Staff-authenticated counter orders verify direct payments in person,
+  // so only guest self-service orders require an uploaded transfer proof.
+  if (!isStaffRequest && isOnlinePaymentMethod && !paymentProofPath && !paymentProofUrl) {
     return res.status(400).json({ success: false, error: "Payment proof is required for this method." });
   }
 

@@ -1244,7 +1244,7 @@ export interface AdminContextType {
     roomNumber: string;
     guestName: string;
     items: Array<{ itemId: string; quantity: number }>;
-    paymentMethod: "add-to-bill" | "cod";
+    paymentMethod: string;
     notes?: string;
   }) => Promise<{ success: boolean; orderId?: string; orderRef?: string; totalAmount?: number; error?: string }>;
   updateStoreOrderStatus: (orderId: string, status: StoreOrder["status"], cancellationReason?: string) => void | Promise<void>;

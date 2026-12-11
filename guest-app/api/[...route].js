@@ -144094,7 +144094,7 @@ var VERSION2;
 var init_VERSION = __esm({
   "../shared/VERSION.ts"() {
     "use strict";
-    VERSION2 = "2.46.0";
+    VERSION2 = "2.46.1";
   }
 });
 
@@ -245210,7 +245210,7 @@ async function handleCreateStoreOrder(req, res) {
   if (isStaffWalkIn && body.paymentMethod === "add-to-bill") {
     return res.status(400).json({
       success: false,
-      error: "Walk-in store orders cannot be billed to a room. Please choose Cash (COD)."
+      error: "Walk-in store orders cannot be billed to a room. Please choose another payment method."
     });
   }
   const roomId = isStaffWalkIn ? "walk-in" : String(body.roomId).trim();
@@ -245255,7 +245255,7 @@ async function handleCreateStoreOrder(req, res) {
   const rawPaymentProofUrl = typeof body.paymentProofUrl === "string" ? body.paymentProofUrl.trim() : "";
   const encodedProofPrefix = encodeURIComponent(expectedProofPrefix);
   const paymentProofUrl = rawPaymentProofUrl.startsWith("https://firebasestorage.googleapis.com/") && rawPaymentProofUrl.includes(encodedProofPrefix) ? rawPaymentProofUrl : "";
-  if (isOnlinePaymentMethod2 && !paymentProofPath && !paymentProofUrl) {
+  if (!isStaffRequest && isOnlinePaymentMethod2 && !paymentProofPath && !paymentProofUrl) {
     return res.status(400).json({ success: false, error: "Payment proof is required for this method." });
   }
   const normalizedItems = Array.from(

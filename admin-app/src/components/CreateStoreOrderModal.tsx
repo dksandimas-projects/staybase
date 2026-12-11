@@ -11,6 +11,7 @@ interface CreateStoreOrderModalProps {
   bookings: Booking[];
   rooms: Room[];
   storeItems: StoreItem[];
+  paymentMethods: Array<{ method: string; label: string }>;
   initialBooking?: Booking | null;
   onCreateOrder: (input: {
     bookingId?: string | null;
@@ -19,7 +20,7 @@ interface CreateStoreOrderModalProps {
     roomNumber: string;
     guestName: string;
     items: Array<{ itemId: string; quantity: number }>;
-    paymentMethod: "add-to-bill" | "cod";
+    paymentMethod: string;
     notes?: string;
   }) => Promise<{ success: boolean; orderId?: string; orderRef?: string; totalAmount?: number; error?: string }>;
 }
@@ -30,6 +31,7 @@ export function CreateStoreOrderModal({
   bookings,
   rooms,
   storeItems,
+  paymentMethods,
   initialBooking = null,
   onCreateOrder
 }: CreateStoreOrderModalProps) {
@@ -52,10 +54,42 @@ export function CreateStoreOrderModal({
   const [walkInGuestName, setWalkInGuestName] = useState("");
   const [search, setSearch] = useState("");
   const [quantities, setQuantities] = useState<Record<string, number>>({});
-  const [paymentMethod, setPaymentMethod] = useState<"add-to-bill" | "cod">("add-to-bill");
+  const [paymentMethod, setPaymentMethod] = useState<string>("add-to-bill");
   const [notes, setNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const isWalkIn = !initialBooking && orderMode === "walkin";
+
+  const availablePaymentMethods = useMemo(() => {
+    const fallback = [
+      { method: "add-to-bill", label: "Add to Room Bill" },
+      { method: "cod", label: "Cash on Delivery" }
+    ];
+    const source = paymentMethods.length > 0 ? paymentMethods : fallback;
+    return isWalkIn
+      ? source.filter((m) => m.method !== "add-to-bill")
+      : source;
+  }, [paymentMethods, isWalkIn]);
+
+  const pickDefaultPaymentMethod = (mode: "room" | "walkin") => {
+    const source = paymentMethods.length > 0
+      ? paymentMethods
+      : [
+          { method: "add-to-bill", label: "Add to Room Bill" },
+          { method: "cod", label: "Cash on Delivery" }
+        ];
+    const candidates = mode === "walkin"
+      ? source.filter((m) => m.method !== "add-to-bill")
+      : source;
+    if (mode === "room" && candidates.some((m) => m.method === "add-to-bill")) {
+      return "add-to-bill";
+    }
+    if (candidates.some((m) => m.method === "cod")) {
+      return "cod";
+    }
+    return candidates[0]?.method || "";
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -67,12 +101,17 @@ export function CreateStoreOrderModal({
     setWalkInGuestName("");
     setSearch("");
     setQuantities({});
-    setPaymentMethod(defaultMode === "walkin" ? "cod" : "add-to-bill");
+    setPaymentMethod(pickDefaultPaymentMethod(defaultMode));
     setNotes("");
     setErrorMessage(null);
   }, [open, initialBooking?.id, eligibleBookings]);
 
-  const isWalkIn = !initialBooking && orderMode === "walkin";
+  useEffect(() => {
+    if (availablePaymentMethods.length === 0) return;
+    if (!availablePaymentMethods.some((m) => m.method === paymentMethod)) {
+      setPaymentMethod(pickDefaultPaymentMethod(isWalkIn ? "walkin" : "room"));
+    }
+  }, [availablePaymentMethods, paymentMethod, isWalkIn]);
 
   const targetBooking = useMemo(() => {
     if (isWalkIn) return null;
@@ -151,7 +190,7 @@ export function CreateStoreOrderModal({
           itemId: entry.item.id,
           quantity: entry.quantity
         })),
-        paymentMethod: isWalkIn ? "cod" : paymentMethod,
+        paymentMethod,
         notes: notes.trim()
       });
 
@@ -190,7 +229,7 @@ export function CreateStoreOrderModal({
               type="submit"
               form="create-store-order-form"
               data-testid="submit-create-store-order-btn"
-              disabled={submitting || (!isWalkIn && !targetBooking) || selectedEntries.length === 0}
+              disabled={submitting || (!isWalkIn && !targetBooking) || selectedEntries.length === 0 || !paymentMethod}
               className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg bg-primary px-5 text-xs font-bold text-white shadow-sm transition hover:bg-primary-dark active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {submitting ? (
@@ -233,7 +272,7 @@ export function CreateStoreOrderModal({
                 data-testid="store-order-mode-room"
                 onClick={() => {
                   setOrderMode("room");
-                  setPaymentMethod("add-to-bill");
+                  setPaymentMethod(pickDefaultPaymentMethod("room"));
                 }}
                 className={cn(
                   "min-h-[38px] rounded-md text-xs font-bold transition",
@@ -249,7 +288,7 @@ export function CreateStoreOrderModal({
                 data-testid="store-order-mode-walkin"
                 onClick={() => {
                   setOrderMode("walkin");
-                  setPaymentMethod("cod");
+                  setPaymentMethod(pickDefaultPaymentMethod("walkin"));
                 }}
                 className={cn(
                   "min-h-[38px] rounded-md text-xs font-bold transition",
@@ -380,17 +419,25 @@ export function CreateStoreOrderModal({
           <label className="flex flex-col gap-1.5 text-xs font-semibold text-gray-700">
             Payment Method
             <select
-              value={isWalkIn ? "cod" : paymentMethod}
-              disabled={isWalkIn}
-              onChange={(e) => setPaymentMethod(e.target.value as "add-to-bill" | "cod")}
+              data-testid="create-store-order-payment-select"
+              value={paymentMethod}
+              disabled={availablePaymentMethods.length === 0}
+              onChange={(e) => setPaymentMethod(e.target.value)}
               className="min-h-[44px] w-full rounded-lg border border-gray-250 bg-white px-3 text-xs text-gray-900 disabled:bg-gray-50 disabled:text-gray-600"
             >
-              {!isWalkIn && <option value="add-to-bill">Add to Room Bill (Folio)</option>}
-              <option value="cod">Cash (COD / Counter)</option>
+              {availablePaymentMethods.length === 0 ? (
+                <option value="">No store payment methods enabled in Settings</option>
+              ) : (
+                availablePaymentMethods.map((m) => (
+                  <option key={m.method} value={m.method}>
+                    {m.label}
+                  </option>
+                ))
+              )}
             </select>
             {isWalkIn && (
               <span className="text-[10px] font-normal text-gray-500">
-                Walk-in orders settle directly in cash (no room folio).
+                Add to Room Bill is unavailable for walk-in orders.
               </span>
             )}
           </label>

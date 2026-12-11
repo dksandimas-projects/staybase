@@ -15,6 +15,7 @@ import {
   // the data model.
   BOOKING_STATUSES,
   getCheckInReadiness,
+  getEffectiveStorePaymentMethods,
   getIdVerificationState,
   getLatestPaymentReference,
   getManilaDateInfo,
@@ -8718,6 +8719,7 @@ export function BookingsPage() {
         bookings={bookings}
         rooms={rooms}
         storeItems={storeItems}
+        paymentMethods={getEffectiveStorePaymentMethods(hotelConfig.paymentMethods)}
         initialBooking={createStoreOrderBooking}
         onCreateOrder={async (input) => {
           const result = await createStoreOrder(input);
