@@ -7532,15 +7532,46 @@ export function BookingsPage() {
               <ConfirmForm
                 title="Re-verify this rejected discount?"
                 message={
-                  <div className="space-y-2 text-xs text-gray-700">
+                  <div className="space-y-3 text-xs text-gray-700">
                     <p>
                       This booking's <strong>{selectedBooking.discountType?.toUpperCase()}</strong> discount was rejected.
                     </p>
                     <p className="rounded-lg border border-amber-200 bg-amber-50/60 px-3 py-2 leading-relaxed">
-                      <strong>{selectedBooking.discountRejectedBy || "Staff"}</strong> · {selectedBooking.discountRejectionReason || "No reason recorded"}
+                      <strong>{staffNameFor(staffNameMap, selectedBooking.discountRejectedBy, "Staff")}</strong> · {selectedBooking.discountRejectionReason || "No reason recorded"}
                     </p>
-                    <p>
-                      Confirming flips <code className="rounded bg-gray-100 px-1">discountVerified: true</code> and clears <code className="rounded bg-gray-100 px-1">discountRejected: false</code> on this booking. The discount is restored on the folio.
+                    {selectedBooking.discountIdPhotoUrl ? (
+                      <div
+                        data-testid="reverify-discount-id-preview"
+                        className="max-w-[260px] overflow-hidden rounded-lg border border-gray-200 bg-white"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setImagePreview({
+                            title: `${selectedBooking.discountType?.toUpperCase()} ID for ${selectedBooking.bookingRef}`,
+                            url: selectedBooking.discountIdPhotoUrl ?? ""
+                          })}
+                          className="block w-full"
+                        >
+                          <img
+                            src={selectedBooking.discountIdPhotoUrl}
+                            alt={`${selectedBooking.discountType} ID`}
+                            className="h-auto max-h-44 w-full object-cover hover:opacity-90"
+                          />
+                        </button>
+                        <p className="border-t border-gray-150 bg-gray-50 py-1 text-center text-[10px] text-gray-500">
+                          Click ID image to enlarge
+                        </p>
+                      </div>
+                    ) : (
+                      <p
+                        data-testid="reverify-discount-no-id"
+                        className="rounded-lg border border-red-200 bg-red-50/60 px-3 py-2 text-[11px] font-medium text-red-700"
+                      >
+                        No ID photo is attached to this booking. Please sight the guest&apos;s physical ID before restoring the discount.
+                      </p>
+                    )}
+                    <p className="text-gray-600">
+                      Confirming marks this ID as verified and restores the discount on the folio.
                     </p>
                   </div>
                 }
