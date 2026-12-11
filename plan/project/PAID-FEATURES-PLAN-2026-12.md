@@ -1,8 +1,8 @@
 # Implementation Plan — December 2026 Paid Feature Updates (Addendum No. 1)
 
-> **Requires:** `CLAUDE.md`, `plan/docs/GOTCHAS.md`, `plan/features/PROMOTIONS.md`, `plan/features/BREAKFAST.md`
+> **Requires:** `CLAUDE.md`, `plan/docs/GOTCHAS.md`, `plan/features/PROMOTIONS.md`, `plan/features/BREAKFAST.md`, `plan/features/MRB-DRAWER-HIERARCHY.md`, `plan/features/ADDON-PREP.md`
 > **Scope:** Section 1.3 (6 Paid Features) + optional Section 1.4 (Promotions Manager Phase 2) of Addendum No. 1.
-> **Status:** Plan locked & grilled (2026-12-11) — awaiting client approval before implementation.
+> **Status:** Plan locked & grilled (2026-12-11; synced post-Dec 11 UX/Store/MRB-16/AOP updates) — awaiting client approval before implementation.
 > **Constraint:** Zero new Vercel serverless functions (all server endpoints live inside `guest-app/server/apiRouter.ts` → rebuilt `guest-app/api/[...route].js`).
 
 ---
@@ -56,7 +56,7 @@
 #### `#13` Separate Public & Corporate Online Booking Toggles
 - **Projection:** Project `onlineBookingEnabled`, `corporateBookingEnabled` (both default `true`), and `onlineBookingDisabledMessage` in `shared/types/publicHotelConfig.ts` and `guest-app/server/lib/publicHotelConfig.ts`.
 - **Admin:** Add two instant-persisting switches + editable notice message in `admin-app/src/pages/SettingsPage.tsx`.
-- **Guest & Server:** Render Maintenance Card with Messenger (`messengerUrl`) & Phone (`frontDeskPhone`) CTAs on `BookingPage.tsx` (when `!onlineBookingEnabled`) and `CorporateBookingPage.tsx` (when `!corporateBookingEnabled`); enforce server-side (`503 ONLINE_BOOKING_DISABLED`) in `handleCreateBooking`.
+- **Guest & Server:** Render Maintenance Card with Messenger (reusing already-shipped `messengerUrl` in `PublicHotelConfig`) & Phone (`frontDeskPhone`) CTAs on `BookingPage.tsx` (when `!onlineBookingEnabled`) and `CorporateBookingPage.tsx` (when `!corporateBookingEnabled`); enforce server-side (`503 ONLINE_BOOKING_DISABLED`) in `handleCreateBooking`.
 
 ---
 
@@ -67,6 +67,7 @@
   - In `evaluateCancelPreview`, when `penaltyMode === "nights"` and `!isBeforeCutoff`, compute `penaltyAmount = Math.min(subtotal, firstNightRate * penaltyNightsAfter)`, `retainedAmount = Math.min(netCollected, penaltyAmount)`, and `policyRefund = Math.max(0, netCollected - retainedAmount)`.
 - **Server (`guest-app/server/handlers/bookings.ts`):**
   - In `handleCancelPreview` and `handleCancelBooking`, resolve active live Settings policy retroactively for un-cancelled bookings (unless the booking carries a `corporate-override` snapshot), charging 1 night per cancelled room on multi-room cancellations.
+  - On guest self-cancellation, emit the unconditional staff Bell notification + `RESEND_ADMIN_EMAIL` email alert (reusing `noreply@sparkinnbohol.com` + `replyToEmail`). Coordinate with `plan/features/ADDON-PREP.md` (`AOP-03`) when the cancelled booking also has an `arranged` add-on so both alerts (or an escalated alert) fire cleanly without colliding.
 - **Admin (`admin-app/src/pages/SettingsPage.tsx`) & Guest (`BookingLookupPage.tsx`):**
   - Add mode selector (`Percentage Refund` vs `N-Night Charge`), cutoff days input (default `3` days = `72` hours), penalty nights input (default `1`), live policy text preview, and an instant-persisting **Allow Guest Self-Cancellation** toggle (`guestCancellationEnabled`, projected via `PublicHotelConfig`).
   - When `guestCancellationEnabled === false`, `/my-booking` replaces the Cancel button with a Messenger/Phone contact notice and `handleCancelBooking` refuses non-staff cancel requests (`403 GUEST_CANCELLATION_DISABLED`).
@@ -82,7 +83,7 @@
   - `promotions/{promotionId}` collection + Firestore/Storage rules (`isStaff()` read, `isAdmin()` write).
   - Public projection inside `GET /api/public/hotel-config` (`activePromotions`).
   - Shared pricing hierarchy (`seasonalRates.ts`, `pricing.ts`, `bookingDiscounts.ts`) including mixed-window split nights, stacking toggles, Senior/PWD best-of-two, and reschedule repricing toggle.
-  - Admin `/rates` → Promotions tab + Rate Calendar indicators + Walk-in selector; Guest Homepage single highest-priority promo banner + Rooms + Booking Step 1–4 + `/my-booking`.
+  - Admin `/rates` → Promotions tab + Rate Calendar indicators + Walk-in selector; Guest Homepage single highest-priority promo banner + Rooms + Booking Step 1–4 (targeting the shipped stacked landscape room-type card layout on Step 1) + `/my-booking`.
 - **Optional Phase 2 (`PRM-09..12`, if Client selects Section 1.4):**
   - `minNights`, `applicableDaysOfWeek`, `blackoutDates`, `link_only` (`?promo=<slug>`), transactional `usageCap`/`usageCount`, and Promo Revenue Attribution in `admin-app/src/pages/ReportsPage.tsx`.
 
@@ -96,11 +97,16 @@
   - `POST /api/bookings/edit-request/approve` (`isAdmin()` — transactional apply obeying FOL-03: for booking edits, re-verifies room availability if dates/room changed and updates room booking + parent reservation total; for payment corrections, marks original payment doc `voided: true` with audit metadata and appends the corrected replacement entry + refreshes denormalized `onsitePayments[]` and balance; writes `bookings.edit-approved` or `bookings.payment-corrected` audit row; optionally sends guest email if checked).
   - `POST /api/bookings/edit-request/reject` (`isAdmin()` — marks rejected with reason + audit row).
 - **Editable Fields:**
-  - **Booking details:** Guest name/email/phone, stay dates, room type/number, adults/children/extra beds, manual rate/total override (with required reason).
-  - **Recorded payments:** Amount, payment method, and transaction reference on any non-voided positive payment entry (with required reason; executed as void-and-replace so the ledger remains append-only and never inflates Refunds).
+  - **Booking details:** Guest name/email/phone, stay dates, room type/number, adults/children/extra beds (prefilled from the hydrated `numAdults` / `numChildren` / `extraBedCount` fields in `AdminContext`), manual rate/total override (with required reason; must preserve `"add-to-bill"` Spark Essentials store order charges). Date-changing edits must enforce the same stay-window guard as reschedule for any `breakfastSelections` or `otherAddOnSelections` / `otherAddOnPrep` entries falling outside the new stay range.
+  - **Recorded payments:** Amount, payment method, and transaction reference on any non-voided positive **booking folio `payments` subcollection** entry (with required reason; executed as void-and-replace so the ledger remains append-only and never inflates Refunds). Explicitly scoped to folio room/booking payments — `storeOrders` counter payments are out of scope.
   - Allowed on `pending`, `payment-uploaded`, `payment-confirmed`, `confirmed`, `checked-in`; blocked on `checked-out` and `cancelled`.
-- **Ledger & Reports Readers (`shared/utils/bookingPaidAmount.ts`, `shared/utils/bookingFolio.ts`, `admin-app/src/utils/bookingPaymentEntries.ts`, `ReportsPage.tsx`):** Filter out `voided === true` entries from `totalPaid`, balance, Daily Close, and Reports totals while displaying struck-through voided entries with reason in the Folio payment history.
-- **Admin UI (`AdminContext.tsx`, `BookingsPage.tsx`):** Live `bookingEditRequests` listener (staff UID dep per RPT-01), **"Edit Booking / Override Rate"** modal in Booking Drawer, **"Request Correction" / "Correct Payment"** action on each Folio payment row, Admin side-by-side **Pending Edit Approval** card (before → after diff, price/balance delta, optional "Notify guest by email" checkbox), and Pending Edits filter badge.
+- **Ledger, History & Reports Readers (`shared/utils/bookingPaidAmount.ts`, `shared/utils/bookingFolio.ts`, `shared/utils/bookingHistory.ts`, `admin-app/src/utils/bookingPaymentEntries.ts`, `admin-app/src/components/BookingHistoryTab.tsx`, `ReportsPage.tsx`):**
+  - Filter out `voided === true` entries from `totalPaid`, balance, Daily Close, and Reports totals while displaying struck-through voided entries with reason in the Folio payment history.
+  - Update `onsitePaymentEvent()` in `shared/utils/bookingHistory.ts` and `BookingHistoryTab.tsx` so `voided === true` payment entries render distinctly as `"Voided payment"` (struck-through with `voidReason` + `voidedBy`) instead of duplicate active `"Recorded payment"` rows, and add `"booking-edited"` / `"payment-corrected"` timeline event kinds.
+- **Admin UI (`AdminContext.tsx`, `BookingsPage.tsx`, plus `MRB-16` components if shipped prior to Milestone D):**
+  - Live `bookingEditRequests` listener (staff UID dep per RPT-01), **"Edit Booking / Override Rate"** modal, **"Request Correction" / "Correct Payment"** action on each Folio payment row, Admin side-by-side **Pending Edit Approval** card (before → after diff, price/balance delta, optional "Notify guest by email" checkbox using `noreply@sparkinnbohol.com` + `replyToEmail`), and Pending Edits filter badge.
+  - **MRB Booking List (`9ba77f4`):** Surface the Pending Edits badge on the collapsible **MRB Reservation parent row** whenever any child room edit or reservation payment correction is pending (not only on collapsed child rows).
+  - **MRB Drawer Placement (`plan/features/MRB-DRAWER-HIERARCHY.md`):** On single-room (`N = 1`) drawers, keep actions in the flat 7-tab layout. On `N > 1` stacked MRB drawers, place **Payment Correction** + reservation-scoped Pending Approval cards in **Section 2 (Reservation Folio)**, and **Edit Booking / Rate Override** + room-scoped Pending Approval cards (badged `Room {num}`) in **Section 3 (Room X → Room Actions)** / **Section 2 (Per-Room Breakdown)**.
 
 ---
 
