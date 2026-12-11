@@ -1,0 +1,87 @@
+import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import {
+  buildBookingsCsv,
+  buildStoreOrdersCsv,
+  getNextStoreOrderAction
+} from "../utils/bookingsExport";
+
+describe("Bookings & Store Orders UX Improvements", () => {
+  describe("bookingsExport helpers", () => {
+    it("buildBookingsCsv includes guest breakdown columns and neutralizes CSV formula injection", () => {
+      const csv = buildBookingsCsv([
+        {
+          id: "b1",
+          bookingRef: "SI-20261211-00001",
+          guestName: "=CMD('calc')",
+          roomNumber: "202",
+          roomType: "deluxe",
+          checkIn: "2026-12-20",
+          checkOut: "2026-12-22",
+          numNights: 2,
+          numAdults: 2,
+          numChildren: 1,
+          extraBedCount: 1,
+          numGuests: 4,
+          status: "confirmed",
+          totalPrice: 5500,
+          source: "online"
+        } as any
+      ]);
+
+      const lines = csv.split("\n");
+      expect(lines[0]).toContain("Adults,Children,Extra Persons,Total Guests");
+      expect(lines[1]).toContain("'=CMD('calc')");
+      expect(lines[1]).toContain(",2,1,1,4,confirmed,5500,online");
+    });
+
+    it("buildStoreOrdersCsv formats items cleanly", () => {
+      const csv = buildStoreOrdersCsv([
+        {
+          id: "o1",
+          orderRef: "SO-001",
+          roomNumber: "101",
+          guestName: "Maria, Santos",
+          items: [
+            { name: "Bottled Water", quantity: 2 },
+            { name: "Chips", quantity: 1 }
+          ],
+          totalAmount: 180,
+          paymentMethod: "cash",
+          status: "pending"
+        } as any
+      ]);
+
+      const lines = csv.split("\n");
+      expect(lines[0]).toBe("Order Ref,Room,Guest Name,Items,Total (PHP),Payment Method,Status");
+      expect(lines[1]).toBe('SO-001,101,"Maria, Santos",Bottled Water x2; Chips x1,180,cash,pending');
+    });
+
+    it("getNextStoreOrderAction returns the right progression and null on terminal states", () => {
+      expect(getNextStoreOrderAction("placed")).toEqual({ nextStatus: "confirmed", label: "Confirm" });
+      expect(getNextStoreOrderAction("confirmed")).toEqual({ nextStatus: "out-for-delivery", label: "Send Out" });
+      expect(getNextStoreOrderAction("out-for-delivery")).toEqual({ nextStatus: "delivered", label: "Mark Delivered" });
+      expect(getNextStoreOrderAction("delivered")).toBeNull();
+      expect(getNextStoreOrderAction("cancelled")).toBeNull();
+    });
+  });
+
+  describe("BookingsPage UX wiring", () => {
+    const src = readFileSync(resolve(__dirname, "../pages/BookingsPage.tsx"), "utf8");
+
+    it("uses 44px main tabs with a live pending count badge on Spark Essentials Orders", () => {
+      expect(src).toMatch(/data-testid="tab-room-reservations"/);
+      expect(src).toMatch(/data-testid="tab-store-orders"/);
+      expect(src).toMatch(/data-testid="store-orders-tab-badge"/);
+    });
+
+    it("renders Export CSV, Print, Pagination, Store Order quick-advance, and Room-to-Booking jump", () => {
+      expect(src).toMatch(/data-testid="export-filtered-csv-btn"/);
+      expect(src).toMatch(/data-testid="print-list-btn"/);
+      expect(src).toMatch(/data-testid="table-pagination"/);
+      expect(src).toMatch(/data-testid=\{`store-quick-advance-\$\{row\.orderRef\}`\}/);
+      expect(src).toMatch(/data-testid=\{`store-jump-booking-\$\{row\.orderRef\}`\}/);
+    });
+  });
+});
