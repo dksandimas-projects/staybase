@@ -6510,96 +6510,64 @@ export function BookingsPage() {
                 is the friction that makes staff avoid group bookings.
                 Absent entirely for single-room and legacy bookings. */}
             {selectedReservationContext && (
-              <div className="rounded-xl border border-gray-200 bg-gray-50/70 p-3">
+              <div className="rounded-xl border border-gray-200 bg-gray-50/80 px-3.5 py-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[11px] font-bold text-gray-700">
-                    Reservation {selectedReservationContext.reservationRef || "—"}
-                    <span className="ml-2 font-semibold text-gray-500">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs font-bold text-gray-800">
+                      Reservation {selectedReservationContext.reservationRef || "—"}
+                    </span>
+                    <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-semibold text-gray-500 ring-1 ring-inset ring-gray-200">
                       Room {selectedReservationContext.position} of {selectedReservationContext.roomCount}
                     </span>
-                  </span>
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-400">
-                    Actions below apply to this room unless marked
-                  </span>
+                  </div>
+                  {(() => {
+                    const reservationId = selectedReservationContext.reservationId;
+                    const reservationHeader = reservationsMap.get(reservationId);
+                    const paidAmount = reservationPaidAmount[reservationId] || 0;
+                    const reservationTotal = reservationHeader
+                      ? reservationHeader.totalPrice
+                      : selectedReservationContext.rooms.reduce(
+                          (sum, child) => sum + (child.totalPrice || 0),
+                          0
+                        );
+                    const reservationPaid = reservationHeader
+                      ? paidAmount
+                      : selectedReservationContext.rooms.reduce(
+                          (sum, child) => {
+                            const folio = getBookingFolio(child);
+                            return sum + Math.max(0, (folio.grandTotal || 0) - folio.balance);
+                          },
+                          0
+                        );
+                    const reservationBalance = Math.max(0, reservationTotal - reservationPaid);
+                    return (
+                      <div
+                        data-testid="reservation-strip-money"
+                        className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-white px-2.5 py-1 text-[11px] ring-1 ring-inset ring-gray-200"
+                        aria-label="Reservation money"
+                      >
+                        <span className="text-[9px] font-bold uppercase tracking-wider text-gray-400">
+                          All {selectedReservationContext.roomCount} rooms
+                        </span>
+                        <span className="text-gray-600">
+                          Total <strong className="font-bold text-gray-900">{formatPrice(reservationTotal)}</strong>
+                        </span>
+                        <span className="text-gray-600">
+                          Paid <strong className="font-bold text-gray-900">{formatPrice(reservationPaid)}</strong>
+                        </span>
+                        <span className="text-gray-600">
+                          Balance{" "}
+                          <strong className={cn(
+                            "font-bold",
+                            reservationBalance > 0 ? "text-amber-700" : "text-status-green-text"
+                          )}>
+                            {formatPrice(reservationBalance)}
+                          </strong>
+                        </span>
+                      </div>
+                    );
+                  })()}
                 </div>
-                {/* Per MRB-12 (2026-08-03, per decision #179 — proposed):
-                    the reservation-scope money pills. The Total /
-                    Paid / Balance come from the `Reservation` header
-                    + the reservation-scope paid-amount aggregate
-                    (MRB-12-01) — independent of which room the
-                    desk is currently looking at. The per-room
-                    `BookingDrawerWorkspaceHeader` below (line 4426+)
-                    keeps its own per-room money; the strip's pills
-                    are the GROUP-level read, not a replacement. The
-                    pills appear as soon as the header + the paid
-                    aggregate are in memory; otherwise the row falls
-                    back to the per-child sum so the first paint is
-                    never empty. Hidden when the reservation context
-                    is null (N=1 / legacy) — the strip already gates
-                    on that. */}
-                {(() => {
-                  const reservationId = selectedReservationContext.reservationId;
-                  const reservationHeader = reservationsMap.get(reservationId);
-                  const paidAmount = reservationPaidAmount[reservationId] || 0;
-                  const reservationTotal = reservationHeader
-                    ? reservationHeader.totalPrice
-                    : selectedReservationContext.rooms.reduce(
-                        (sum, child) => sum + (child.totalPrice || 0),
-                        0
-                      );
-                  // Per-room paid = totalPrice - balance (capped at 0;
-                  // a negative balance means overpayment, which the
-                  // strip renders as the overpayment). The fallback
-                  // keeps the first paint byte-equivalent to the
-                  // pre-MRB-12 surface; the listener's next tick
-                  // replaces it with the header-sourced values.
-                  const reservationPaid = reservationHeader
-                    ? paidAmount
-                    : selectedReservationContext.rooms.reduce(
-                        (sum, child) => {
-                          const folio = getBookingFolio(child);
-                          return sum + Math.max(0, (folio.grandTotal || 0) - folio.balance);
-                        },
-                        0
-                      );
-                  const reservationBalance = Math.max(0, reservationTotal - reservationPaid);
-                  return (
-                    <div
-                      data-testid="reservation-strip-money"
-                      className="mt-2 grid grid-cols-3 gap-1.5"
-                      aria-label="Reservation money"
-                    >
-                      <div className="rounded-md bg-white px-2 py-1 ring-1 ring-inset ring-gray-200">
-                        <p className="text-[8px] font-bold uppercase tracking-wider text-gray-400">Total</p>
-                        <p className="mt-0.5 text-xs font-bold text-gray-900">{formatPrice(reservationTotal)}</p>
-                      </div>
-                      <div className="rounded-md bg-white px-2 py-1 ring-1 ring-inset ring-gray-200">
-                        <p className="text-[8px] font-bold uppercase tracking-wider text-gray-400">Paid</p>
-                        <p className="mt-0.5 text-xs font-bold text-gray-900">{formatPrice(reservationPaid)}</p>
-                      </div>
-                      <div className="rounded-md bg-white px-2 py-1 ring-1 ring-inset ring-gray-200">
-                        <p className="text-[8px] font-bold uppercase tracking-wider text-gray-400">Balance</p>
-                        <p className={cn(
-                          "mt-0.5 text-xs font-bold",
-                          reservationBalance > 0 ? "text-amber-700" : "text-status-green-text"
-                        )}>
-                          {formatPrice(reservationBalance)}
-                        </p>
-                      </div>
-                    </div>
-                  );
-                })()}
-                {/* Per MRB-14 (2026-08-03, per decision #180): the
-                    "Actual range" pill row. Surfaces when the
-                    reservation's children have diverged from the
-                    header's original shared dates (a room has been
-                    rescheduled to a different check-in / check-out).
-                    The pill shows MIN(children.checkIn) →
-                    MAX(children.checkOut) and a "varies by room"
-                    badge. The per-room dates are still listed on the
-                    existing per-booking header below this strip.
-                    Hidden for N=1 / legacy reservations (no
-                    `actualDateRange` to read; no children to diverge). */}
                 {(() => {
                   const reservationId = selectedReservationContext.reservationId;
                   const reservationHeader = reservationsMap.get(reservationId);
@@ -6626,23 +6594,58 @@ export function BookingsPage() {
                     </div>
                   );
                 })()}
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  {selectedReservationContext.rooms.map((sibling) => (
-                    <button
-                      key={sibling.id}
-                      type="button"
-                      onClick={() => setSelectedBooking(sibling)}
-                      aria-current={sibling.id === selectedBooking.id ? "true" : undefined}
-                      className={cn(
-                        "min-h-[32px] rounded-lg px-2.5 text-[11px] font-semibold transition",
-                        sibling.id === selectedBooking.id
-                          ? "bg-primary text-white"
-                          : "bg-white text-gray-700 ring-1 ring-gray-200 hover:bg-gray-100"
-                      )}
-                    >
-                      Room {sibling.roomNumber}
-                    </button>
-                  ))}
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap gap-1.5">
+                    {selectedReservationContext.rooms.map((sibling) => {
+                      const isCurrent = sibling.id === selectedBooking.id;
+                      const dotColor =
+                        sibling.status === "checked-in"
+                          ? "bg-emerald-500"
+                          : sibling.status === "confirmed" || sibling.status === "payment-confirmed"
+                            ? "bg-sky-500"
+                            : sibling.status === "cancelled"
+                              ? "bg-red-400"
+                              : sibling.status === "checked-out"
+                                ? "bg-gray-400"
+                                : "bg-amber-400";
+                      const siblingTypeLabel = sibling.roomType
+                        ? sibling.roomType.replace(/-/g, " ")
+                        : "";
+                      return (
+                        <button
+                          key={sibling.id}
+                          type="button"
+                          data-testid={`mrb-room-pill-${sibling.roomNumber}`}
+                          onClick={() => setSelectedBooking(sibling)}
+                          aria-current={isCurrent ? "true" : undefined}
+                          title={`Room ${sibling.roomNumber} (${sibling.status.replace(/-/g, " ")})`}
+                          className={cn(
+                            "inline-flex min-h-[34px] items-center gap-1.5 rounded-lg px-2.5 text-[11px] font-semibold transition",
+                            isCurrent
+                              ? "bg-primary text-white shadow-sm"
+                              : "bg-white text-gray-700 ring-1 ring-gray-200 hover:bg-gray-100"
+                          )}
+                        >
+                          <span
+                            className={cn(
+                              "h-2 w-2 rounded-full",
+                              isCurrent ? "bg-white" : dotColor
+                            )}
+                            aria-hidden="true"
+                          />
+                          <span>Room {sibling.roomNumber}</span>
+                          {siblingTypeLabel && (
+                            <span className={cn("capitalize text-[10px]", isCurrent ? "text-white/80" : "text-gray-400")}>
+                              · {siblingTypeLabel}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-400">
+                    Actions below apply to this room unless marked
+                  </span>
                 </div>
               </div>
             )}
@@ -7870,18 +7873,16 @@ export function BookingsPage() {
             {!selectedBooking.earlyCheckIn
               && currentUser?.role === "admin"
               && ["payment-confirmed", "confirmed"].includes(selectedBooking.status) && (
-              <div className="space-y-3" data-testid="admin-grant-early-checkin-panel">
-                <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-gray-400">
-                  <Clock size={14} className="text-primary" />
-                  Early Check-In
-                </h3>
-                <div className="space-y-3 rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-xs text-emerald-900">
-                  <div>
-                    <p className="font-bold">Grant early check-in</p>
-                    <p className="mt-1 text-emerald-800">Add an early arrival time directly to this booking. The guest will be notified by email.</p>
-                  </div>
-
-                  {earlyCheckInAction !== "grant" ? (
+              <div data-testid="admin-grant-early-checkin-panel">
+                {earlyCheckInAction !== "grant" ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 text-xs text-emerald-900">
+                    <div className="flex items-center gap-2">
+                      <Clock size={14} className="shrink-0 text-emerald-700" aria-hidden="true" />
+                      <span>
+                        <strong>Early check-in:</strong>{" "}
+                        <span className="text-emerald-800">None requested</span>
+                      </span>
+                    </div>
                     <button
                       type="button"
                       onClick={() => {
@@ -7889,12 +7890,18 @@ export function BookingsPage() {
                         setEarlyCheckInTimeOverride(EARLY_CHECKIN_DEFAULT_TIME);
                         setEarlyCheckInStaffNote("");
                       }}
-                      className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-4 text-[11px] font-bold text-white shadow-sm transition hover:bg-emerald-700 active:scale-95 sm:w-auto"
+                      className="inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 text-[11px] font-bold text-white shadow-sm transition hover:bg-emerald-700 active:scale-95"
                     >
                       <CheckCircle2 size={13} />
                       Grant early check-in
                     </button>
-                  ) : (
+                  </div>
+                ) : (
+                  <div className="space-y-3 rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-xs text-emerald-900">
+                    <div>
+                      <p className="font-bold">Grant early check-in</p>
+                      <p className="mt-1 text-emerald-800">Add an early arrival time directly to this booking. The guest will be notified by email.</p>
+                    </div>
                     <div className="space-y-3 border-t border-emerald-200 pt-3">
                       <label className="flex flex-col gap-1 text-[10px] font-bold uppercase tracking-wider text-emerald-800">
                         Early Check-In Time
@@ -7965,8 +7972,8 @@ export function BookingsPage() {
                         </button>
                       </div>
                     </div>
-                  )}
-                </div>
+                  </div>
+                )}
               </div>
             )}
             {selectedBooking.earlyCheckIn && ["payment-confirmed", "confirmed", "checked-in"].includes(selectedBooking.status) && (() => {
