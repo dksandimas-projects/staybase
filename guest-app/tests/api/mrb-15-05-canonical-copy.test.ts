@@ -307,7 +307,7 @@ describe("MRB-15-05 — Receipt PDF labels use the canonical terminology (no 'Gr
       expect(guestBlock[0]).toMatch(/label: "Phone"/);
     }
     const stayRowsBlock = adminBookingsPageSrc.match(
-      /const stayRows = \[[\s\S]{0,3000}?label: "Rate"/
+      /const stayRows = \[[\s\S]{0,4500}?label: "Rate"/
     );
     expect(
       stayRowsBlock,
@@ -315,12 +315,12 @@ describe("MRB-15-05 — Receipt PDF labels use the canonical terminology (no 'Gr
     ).toBeTruthy();
     if (!stayRowsBlock) return;
     // The "Rooms" / "Room" label is a
-    // conditional on `isReservationReceipt` —
+    // conditional on `isMultiRoomReceipt` —
     // the receipt uses "Rooms" for
-    // reservation-scope + "Room" for
-    // single-booking. The canonical terms are
+    // multi-room reservations + "Room" for
+    // single-room stays. The canonical terms are
     // both present.
-    expect(stayRowsBlock[0]).toMatch(/label: isReservationReceipt \? "Rooms" : "Room"/);
+    expect(stayRowsBlock[0]).toMatch(/label: isMultiRoomReceipt \? "Rooms" : "Room"/);
     expect(stayRowsBlock[0]).toMatch(/label: "Dates"/);
     expect(stayRowsBlock[0]).toMatch(/label: "Stay"/);
     expect(stayRowsBlock[0]).toMatch(/label: "Rate"/);

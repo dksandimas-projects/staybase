@@ -205,14 +205,13 @@ describe("HC-01 — source-text guards", () => {
     expect(emailSrc).not.toMatch(/config\.frontDeskPhone/);
     expect(emailSrc).not.toMatch(/config\.dpoEmail/);
     expect(emailSrc).not.toMatch(/config\.address\b/);
-    // `config.supportEmail` may survive in EXACTLY two places: the
-    // Resend SENDER identity (`FROM_ADDRESS`) and the staff-alert
-    // recipient (`ADMIN_EMAIL`). Both are env-driven DEPLOY-TIME
-    // IDENTITIES, not the guest-visible contact details — they are
-    // `RESEND_FROM_EMAIL` / `RESEND_ADMIN_EMAIL` in production.
+    // `config.supportEmail` may survive in EXACTLY one place: the
+    // staff-alert recipient (`ADMIN_EMAIL`). `FROM_ADDRESS` now falls
+    // back to the noreply sender (`noreply@sparkinnbohol.com`) while
+    // guest replies route via the configurable `Reply-To` header.
     const supportEmailReads = emailSrc.match(/config\.supportEmail/g) || [];
-    expect(supportEmailReads.length).toBe(2);
-    expect(emailSrc).toMatch(/const FROM_ADDRESS = process\.env\.RESEND_FROM_EMAIL \|\| config\.supportEmail;/);
+    expect(supportEmailReads.length).toBe(1);
+    expect(emailSrc).toMatch(/const FROM_ADDRESS = process\.env\.RESEND_FROM_EMAIL \|\| "noreply@sparkinnbohol\.com";/);
     expect(emailSrc).toMatch(/const ADMIN_EMAIL = process\.env\.RESEND_ADMIN_EMAIL \|\| config\.supportEmail;/);
   });
 

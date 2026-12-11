@@ -110,7 +110,7 @@ describe("HSD-03 — allowlist + copy + accept attribute", () => {
   test("upload card copy mentions HEIC auto-conversion", () => {
     // Staff need to know HEIC works so they don't fall back to
     // "ask the guest to convert" — the iPhone workflow Just Works.
-    expect(pageSrc).toMatch(/HEIC from iPhone cameras is auto-converted/);
+    expect(pageSrc).toMatch(/iPhone HEIC \(auto-converted\)|HEIC from iPhone cameras is auto-converted/);
   });
 });
 
