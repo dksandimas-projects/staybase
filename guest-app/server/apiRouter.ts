@@ -17,7 +17,7 @@ import { handleUpdateTerms } from "./handlers/legal";
 import { handleCreateStaff, handleDisableStaff, handleUpdateStaff } from "./handlers/admin";
 import { handleCancelStoreOrder, handleConfirmStoreOrder, handleCreateStoreOrder, handleDeliverStoreOrder, handleGetStoreOrderStatus, handleStaffStoreOrderStatus } from "./handlers/store";
 import { formatUnknownEndpoint } from "./lib/apiPath";
-import { handleVerifyIntercomGuest, handleSendGuestMessage } from "./handlers/intercom";
+import { handleVerifyIntercomGuest, handleSendGuestMessage, handleIntercomRoomStatus } from "./handlers/intercom";
 import { handleEmailTrigger, handleEmailPreview } from "./handlers/email";
 import { handleH2BackfillStatus, handleH2LookupTokenBackfill, handleJanitorStats, handleJanitorStorageSweep } from "./handlers/janitor";
 import { handleGetBreakfastConfig } from "./handlers/breakfast-config";
@@ -2146,6 +2146,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
     (req as any).staff = authResult;
     return await handleStaffStoreOrderStatus(req, res);
+  }
+
+  if (domain === "intercom" && action === "room-status" && req.method === "GET") {
+    if (process.env.NODE_ENV !== "test" && isRateLimited(`intercom-room-status:${ip}`, 60, 60000)) {
+      return res.status(429).json({ success: false, error: "Too many requests. Please try again in a minute." });
+    }
+    return await handleIntercomRoomStatus(req, res);
   }
 
   if (domain === "intercom" && action === "verify-guest" && req.method === "POST") {

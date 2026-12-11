@@ -296,6 +296,16 @@ export async function handleSendGuestMessage(req: any, res: any) {
       roomNumber
     });
 
+    // Ensure the room thread is active in the front-desk inbox whenever
+    // a checked-in guest sends a message.
+    await adminDb.collection("intercoms").doc(roomNumber).set({
+      roomId: roomNumber,
+      roomNumber,
+      currentStayId: verified.bookingId,
+      resolved: false,
+      updatedAt: new Date()
+    }, { merge: true }).catch(() => undefined);
+
     return res.status(200).json({ success: true });
   } catch (error) {
     console.error("Failed to send intercom message:", error);
@@ -355,6 +365,7 @@ export async function handleVerifyIntercomGuest(req: any, res: any) {
         roomNumber,
         currentStayId: currentStay.id,
         currentStayToken: sessionToken,
+        resolved: false,
         updatedAt: new Date()
       }, { merge: true });
       return res.status(200).json({
@@ -373,6 +384,7 @@ export async function handleVerifyIntercomGuest(req: any, res: any) {
       roomNumber,
       currentStayId: currentStay.id,
       currentStayToken: sessionToken,
+      resolved: false,
       updatedAt: new Date()
     }, { merge: true });
 
@@ -383,5 +395,87 @@ export async function handleVerifyIntercomGuest(req: any, res: any) {
   } catch (error) {
     console.error("Intercom guest verification failed:", error);
     return res.status(500).json({ success: false, error: "Unable to verify this intercom session." });
+  }
+}
+
+/**
+ * Authoritative room occupancy lookup for the guest Intercom QR flow.
+ * Resolves a room by document ID, roomNumber, or qrToken and checks both
+ * `rooms.status === "occupied"` AND whether an active `checked-in` booking
+ * exists for that room (preventing intermittent "vacant/unavailable" lockouts
+ * when `rooms.status` drifts out of sync). Returns no PII.
+ */
+export async function handleIntercomRoomStatus(req: any, res: any) {
+  if (req.method !== "GET") {
+    return res.status(405).json({ success: false, error: "Method not allowed." });
+  }
+
+  const rawRoomParam = String(req.query?.roomId || req.query?.roomNumber || "").trim();
+  if (!rawRoomParam || rawRoomParam.length > 128) {
+    return res.status(400).json({ success: false, error: "Invalid room identifier." });
+  }
+
+  try {
+    let roomDoc: FirebaseFirestore.DocumentSnapshot | null = null;
+    const direct = await adminDb.collection("rooms").doc(rawRoomParam).get();
+    if (direct.exists) {
+      roomDoc = direct;
+    } else {
+      const byNumber = await adminDb.collection("rooms")
+        .where("roomNumber", "==", rawRoomParam)
+        .limit(1)
+        .get();
+      if (!byNumber.empty) {
+        roomDoc = byNumber.docs[0];
+      } else {
+        const byToken = await adminDb.collection("rooms")
+          .where("qrToken", "==", rawRoomParam)
+          .limit(1)
+          .get();
+        if (!byToken.empty) {
+          roomDoc = byToken.docs[0];
+        }
+      }
+    }
+
+    if (!roomDoc || !roomDoc.exists) {
+      return res.status(200).json({
+        success: true,
+        data: { valid: false, roomNumber: "", occupied: false }
+      });
+    }
+
+    const roomData = roomDoc.data() || {};
+    const resolvedRoomNumber = String(roomData.roomNumber || roomDoc.id || "").trim();
+    if (!resolvedRoomNumber) {
+      return res.status(200).json({
+        success: true,
+        data: { valid: false, roomNumber: "", occupied: false }
+      });
+    }
+
+    const roomIsOccupied = String(roomData.status || "") === "occupied";
+    const activeStay = await getCurrentStay(resolvedRoomNumber);
+    const hasCheckedInStay = Boolean(activeStay);
+
+    // Self-heal drifted room status when an active checked-in stay exists.
+    if (hasCheckedInStay && !roomIsOccupied) {
+      await roomDoc.ref.update({
+        status: "occupied",
+        updatedAt: new Date()
+      }).catch(() => undefined);
+    }
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        valid: true,
+        roomNumber: resolvedRoomNumber,
+        occupied: roomIsOccupied || hasCheckedInStay
+      }
+    });
+  } catch (error) {
+    console.error("Intercom room status lookup failed:", error);
+    return res.status(500).json({ success: false, error: "Unable to verify room status." });
   }
 }

@@ -144094,7 +144094,7 @@ var VERSION2;
 var init_VERSION = __esm({
   "../shared/VERSION.ts"() {
     "use strict";
-    VERSION2 = "2.36.3";
+    VERSION2 = "2.36.5";
   }
 });
 
@@ -239992,6 +239992,17 @@ async function handleCheckinBooking(req, res) {
         status: "occupied",
         updatedAt: now
       });
+      const checkinRoomNumber = String(roomData.roomNumber || bookingData.roomNumber || "").trim();
+      if (checkinRoomNumber) {
+        const intercomRef = adminDb.collection("intercoms").doc(checkinRoomNumber);
+        transaction.set(intercomRef, {
+          roomId: checkinRoomNumber,
+          roomNumber: checkinRoomNumber,
+          currentStayId: bookingId,
+          resolved: false,
+          updatedAt: now
+        }, { merge: true });
+      }
       if (bookingReservationId.length > 0) {
         const reservationRef = adminDb.collection("reservations").doc(bookingReservationId);
         transaction.update(reservationRef, {
@@ -245959,6 +245970,13 @@ async function handleSendGuestMessage(req, res) {
       currentStayId: verified.bookingId,
       roomNumber
     });
+    await adminDb.collection("intercoms").doc(roomNumber).set({
+      roomId: roomNumber,
+      roomNumber,
+      currentStayId: verified.bookingId,
+      resolved: false,
+      updatedAt: /* @__PURE__ */ new Date()
+    }, { merge: true }).catch(() => void 0);
     return res.status(200).json({ success: true });
   } catch (error) {
     console.error("Failed to send intercom message:", error);
@@ -246005,6 +246023,7 @@ async function handleVerifyIntercomGuest(req, res) {
         roomNumber,
         currentStayId: currentStay.id,
         currentStayToken: sessionToken,
+        resolved: false,
         updatedAt: /* @__PURE__ */ new Date()
       }, { merge: true });
       return res.status(200).json({
@@ -246021,6 +246040,7 @@ async function handleVerifyIntercomGuest(req, res) {
       roomNumber,
       currentStayId: currentStay.id,
       currentStayToken: sessionToken,
+      resolved: false,
       updatedAt: /* @__PURE__ */ new Date()
     }, { merge: true });
     return res.status(200).json({
@@ -246030,6 +246050,66 @@ async function handleVerifyIntercomGuest(req, res) {
   } catch (error) {
     console.error("Intercom guest verification failed:", error);
     return res.status(500).json({ success: false, error: "Unable to verify this intercom session." });
+  }
+}
+async function handleIntercomRoomStatus(req, res) {
+  if (req.method !== "GET") {
+    return res.status(405).json({ success: false, error: "Method not allowed." });
+  }
+  const rawRoomParam = String(req.query?.roomId || req.query?.roomNumber || "").trim();
+  if (!rawRoomParam || rawRoomParam.length > 128) {
+    return res.status(400).json({ success: false, error: "Invalid room identifier." });
+  }
+  try {
+    let roomDoc = null;
+    const direct = await adminDb.collection("rooms").doc(rawRoomParam).get();
+    if (direct.exists) {
+      roomDoc = direct;
+    } else {
+      const byNumber = await adminDb.collection("rooms").where("roomNumber", "==", rawRoomParam).limit(1).get();
+      if (!byNumber.empty) {
+        roomDoc = byNumber.docs[0];
+      } else {
+        const byToken = await adminDb.collection("rooms").where("qrToken", "==", rawRoomParam).limit(1).get();
+        if (!byToken.empty) {
+          roomDoc = byToken.docs[0];
+        }
+      }
+    }
+    if (!roomDoc || !roomDoc.exists) {
+      return res.status(200).json({
+        success: true,
+        data: { valid: false, roomNumber: "", occupied: false }
+      });
+    }
+    const roomData = roomDoc.data() || {};
+    const resolvedRoomNumber = String(roomData.roomNumber || roomDoc.id || "").trim();
+    if (!resolvedRoomNumber) {
+      return res.status(200).json({
+        success: true,
+        data: { valid: false, roomNumber: "", occupied: false }
+      });
+    }
+    const roomIsOccupied = String(roomData.status || "") === "occupied";
+    const activeStay = await getCurrentStay(resolvedRoomNumber);
+    const hasCheckedInStay = Boolean(activeStay);
+    if (hasCheckedInStay && !roomIsOccupied) {
+      await roomDoc.ref.update({
+        status: "occupied",
+        updatedAt: /* @__PURE__ */ new Date()
+      }).catch(() => void 0);
+    }
+    return res.status(200).json({
+      success: true,
+      data: {
+        valid: true,
+        roomNumber: resolvedRoomNumber,
+        occupied: roomIsOccupied || hasCheckedInStay
+      }
+    });
+  } catch (error) {
+    console.error("Intercom room status lookup failed:", error);
+    return res.status(500).json({ success: false, error: "Unable to verify room status." });
   }
 }
 
@@ -251740,6 +251820,12 @@ async function handler(req, res) {
     }
     req.staff = authResult;
     return await handleStaffStoreOrderStatus(req, res);
+  }
+  if (domain === "intercom" && action === "room-status" && req.method === "GET") {
+    if (process.env.NODE_ENV !== "test" && isRateLimited(`intercom-room-status:${ip}`, 60, 6e4)) {
+      return res.status(429).json({ success: false, error: "Too many requests. Please try again in a minute." });
+    }
+    return await handleIntercomRoomStatus(req, res);
   }
   if (domain === "intercom" && action === "verify-guest" && req.method === "POST") {
     if (process.env.NODE_ENV !== "test" && isRateLimited(`intercom-verify:${ip}`, 20, 6e4)) {

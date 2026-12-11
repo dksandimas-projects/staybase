@@ -11,7 +11,7 @@ import { useToast } from "../components/Toast";
 // housekeeping.
 import { RoomAttributionNote } from "../components/RoomAttributionNote";
 import { formatPrice } from "../utils/format";
-import { BedDouble, Edit3, Plus, AlertCircle, EyeOff, Trash2, ChevronDown, ChevronUp } from "lucide-react";
+import { BedDouble, Edit3, Plus, AlertCircle, EyeOff, Trash2, ChevronDown, ChevronUp, Unlock } from "lucide-react";
 import config from "@config";
 
 const EMPTY_FORM: CreateRoomInput = {
@@ -28,7 +28,9 @@ const EMPTY_FORM: CreateRoomInput = {
 export function RoomsPage() {
   const {
     rooms,
+    roomBlocks,
     updateRoomConfig,
+    unblockRoom,
     addRoomBlock,
     createRoom,
     deleteRoom,
@@ -73,6 +75,43 @@ export function RoomsPage() {
   const [isCreating, setIsCreating] = useState(false);
   const createRoomNumberRef = useRef<HTMLInputElement | null>(null);
 
+  // Unblock confirmation state
+  const [unblockTarget, setUnblockTarget] = useState<Room | null>(null);
+  const [isUnblocking, setIsUnblocking] = useState(false);
+
+  const activeBlocksByRoom = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const block of roomBlocks) {
+      if (block.status !== "cancelled" && block.roomId) {
+        map.set(block.roomId, (map.get(block.roomId) || 0) + 1);
+      }
+    }
+    return map;
+  }, [roomBlocks]);
+
+  const activeBlocksForUnblock = unblockTarget ? (activeBlocksByRoom.get(unblockTarget.id) || 0) : 0;
+
+  const handleConfirmUnblock = async () => {
+    if (!unblockTarget || isUnblocking) return;
+    setIsUnblocking(true);
+    const result = await unblockRoom(unblockTarget.id);
+    setIsUnblocking(false);
+    if (!result.success) {
+      toast.error("Failed to unblock room", result.error || "Please try again.");
+      return;
+    }
+    const extraNote = result.cancelledBlocks > 0
+      ? ` and cancelled ${result.cancelledBlocks} calendar block${result.cancelledBlocks === 1 ? "" : "s"}`
+      : "";
+    toast.success("Room unblocked", `Room ${unblockTarget.roomNumber} is now available${extraNote}.`);
+    if (selectedRoom?.id === unblockTarget.id) {
+      setStatus("available");
+      setStatusBlockReason("");
+      setIsEditDrawerOpen(false);
+    }
+    setUnblockTarget(null);
+  };
+
   // Delete confirmation state
   const [deleteTarget, setDeleteTarget] = useState<Room | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -99,14 +138,14 @@ export function RoomsPage() {
     setIsEditDrawerOpen(true);
   };
 
-  const handleConfigSubmit = (e: React.FormEvent) => {
+  const handleConfigSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (selectedRoom) {
       if (status === "blocked" && !statusBlockReason.trim()) {
         toast.error("Block reason required", "Choose a reason before saving a room as blocked.");
         return;
       }
-      updateRoomConfig(selectedRoom.id, {
+      const result = await updateRoomConfig(selectedRoom.id, {
         name: roomName.trim(),
         type: editRoomType,
         status,
@@ -114,6 +153,10 @@ export function RoomsPage() {
         remarks: editRemarks.trim(),
         blockReason: status === "blocked" ? statusBlockReason.trim() : ""
       });
+      if (!result.success) {
+        toast.error("Failed to save room", result.error || "Please try again.");
+        return;
+      }
       toast.success("Room updated", `Room ${selectedRoom.roomNumber} configuration saved`);
       setIsEditDrawerOpen(false);
     }
@@ -270,6 +313,8 @@ export function RoomsPage() {
       <div className="grid gap-4 sm:grid-cols-2 sm:gap-6 lg:grid-cols-3">
         {rooms.map((room) => {
           const isBlocked = room.status === "blocked";
+          const roomCalendarBlockCount = activeBlocksByRoom.get(room.id) || 0;
+          const canUnblock = isBlocked || roomCalendarBlockCount > 0;
           const activeCount = hasActiveBookings(room.id);
 
           return (
@@ -298,6 +343,11 @@ export function RoomsPage() {
                       <span>{room.blockReason}</span>
                     </div>
                   )}
+                  {roomCalendarBlockCount > 0 && (
+                    <div className="mt-2 rounded bg-amber-50 border border-amber-200 px-2 py-1.5 text-[10px] text-amber-800 font-medium">
+                      {roomCalendarBlockCount} active calendar block{roomCalendarBlockCount === 1 ? "" : "s"}
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -305,14 +355,27 @@ export function RoomsPage() {
                 <span className="text-[10px] uppercase tracking-wider font-semibold text-gray-400">
                   {activeCount > 0 ? `${activeCount} active booking${activeCount === 1 ? "" : "s"}` : "No active bookings"}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => handleEditClick(room)}
-                  className="min-h-[44px] px-3.5 inline-flex items-center gap-1.5 rounded-lg border border-gray-200 hover:border-primary hover:text-primary text-xs font-semibold text-gray-700 transition"
-                >
-                  <Edit3 size={12} aria-hidden="true" />
-                  Configure Room
-                </button>
+                <div className="flex items-center gap-2">
+                  {canUnblock && (
+                    <button
+                      type="button"
+                      data-testid={`unblock-room-${room.roomNumber}`}
+                      onClick={() => setUnblockTarget(room)}
+                      className="min-h-[44px] px-3 inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-xs font-semibold text-emerald-800 transition"
+                    >
+                      <Unlock size={12} aria-hidden="true" />
+                      Unblock
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => handleEditClick(room)}
+                    className="min-h-[44px] px-3.5 inline-flex items-center gap-1.5 rounded-lg border border-gray-200 hover:border-primary hover:text-primary text-xs font-semibold text-gray-700 transition"
+                  >
+                    <Edit3 size={12} aria-hidden="true" />
+                    Configure Room
+                  </button>
+                </div>
               </div>
             </div>
           );
@@ -470,6 +533,17 @@ export function RoomsPage() {
               >
                 Save Room Configurations
               </button>
+              {selectedRoom && (selectedRoom.status === "blocked" || (activeBlocksByRoom.get(selectedRoom.id) || 0) > 0) && (
+                <button
+                  type="button"
+                  data-testid="drawer-unblock-room-btn"
+                  onClick={() => setUnblockTarget(selectedRoom)}
+                  className="min-h-[44px] w-full inline-flex items-center justify-center gap-2 rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-xs font-bold text-emerald-800 transition"
+                >
+                  <Unlock size={14} aria-hidden="true" />
+                  Unblock Room
+                </button>
+              )}
             </form>
 
             <div className="border-t border-gray-150 pt-6">
@@ -712,7 +786,44 @@ export function RoomsPage() {
                   <>
                     This room has <strong>{activeBookingsForDelete}</strong> active booking{activeBookingsForDelete === 1 ? "" : "s"}
                     {" "}(pending, confirmed, or in-house). Cancel or check them out first, then come back to delete the room.
-                  </>
+                    <Modal
+        title={unblockTarget ? `Unblock Room ${unblockTarget.roomNumber}?` : ""}
+        open={Boolean(unblockTarget)}
+        onClose={() => { if (!isUnblocking) setUnblockTarget(null); }}
+      >
+        {unblockTarget && (
+          <div className="space-y-4">
+            <p className="text-xs leading-relaxed text-gray-600">
+              This will set <strong>Room {unblockTarget.roomNumber}</strong> back to <strong>Available</strong> and clear its room-level block status and reason.
+            </p>
+            {activeBlocksForUnblock > 0 && (
+              <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                <strong>{activeBlocksForUnblock} active calendar date-range block{activeBlocksForUnblock === 1 ? "" : "s"}</strong> for Room {unblockTarget.roomNumber} will also be cancelled.
+              </div>
+            )}
+            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <button
+                type="button"
+                disabled={isUnblocking}
+                onClick={() => setUnblockTarget(null)}
+                className="min-h-[44px] rounded-lg border border-gray-200 px-4 text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                data-testid="confirm-unblock-room-btn"
+                disabled={isUnblocking}
+                onClick={() => void handleConfirmUnblock()}
+                className="min-h-[44px] rounded-lg bg-primary px-4 text-xs font-bold text-white shadow-sm hover:bg-primary-dark disabled:opacity-50"
+              >
+                {isUnblocking ? "Unblocking..." : "Confirm Unblock"}
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
+    </>
                 }
                 confirmLabel="Got it"
                 cancelLabel="Back"
@@ -748,8 +859,82 @@ export function RoomsPage() {
                     Delete could not be completed. Review the toast and try again.
                   </p>
                 )}
-              </>
+                <Modal
+        title={unblockTarget ? `Unblock Room ${unblockTarget.roomNumber}?` : ""}
+        open={Boolean(unblockTarget)}
+        onClose={() => { if (!isUnblocking) setUnblockTarget(null); }}
+      >
+        {unblockTarget && (
+          <div className="space-y-4">
+            <p className="text-xs leading-relaxed text-gray-600">
+              This will set <strong>Room {unblockTarget.roomNumber}</strong> back to <strong>Available</strong> and clear its room-level block status and reason.
+            </p>
+            {activeBlocksForUnblock > 0 && (
+              <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                <strong>{activeBlocksForUnblock} active calendar date-range block{activeBlocksForUnblock === 1 ? "" : "s"}</strong> for Room {unblockTarget.roomNumber} will also be cancelled.
+              </div>
             )}
+            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <button
+                type="button"
+                disabled={isUnblocking}
+                onClick={() => setUnblockTarget(null)}
+                className="min-h-[44px] rounded-lg border border-gray-200 px-4 text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                data-testid="confirm-unblock-room-btn"
+                disabled={isUnblocking}
+                onClick={() => void handleConfirmUnblock()}
+                className="min-h-[44px] rounded-lg bg-primary px-4 text-xs font-bold text-white shadow-sm hover:bg-primary-dark disabled:opacity-50"
+              >
+                {isUnblocking ? "Unblocking..." : "Confirm Unblock"}
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
+    </>
+            )}
+          </div>
+        )}
+      </Modal>
+      <Modal
+        title={unblockTarget ? `Unblock Room ${unblockTarget.roomNumber}?` : ""}
+        open={Boolean(unblockTarget)}
+        onClose={() => { if (!isUnblocking) setUnblockTarget(null); }}
+      >
+        {unblockTarget && (
+          <div className="space-y-4">
+            <p className="text-xs leading-relaxed text-gray-600">
+              This will set <strong>Room {unblockTarget.roomNumber}</strong> back to <strong>Available</strong> and clear its room-level block status and reason.
+            </p>
+            {activeBlocksForUnblock > 0 && (
+              <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                <strong>{activeBlocksForUnblock} active calendar date-range block{activeBlocksForUnblock === 1 ? "" : "s"}</strong> for Room {unblockTarget.roomNumber} will also be cancelled.
+              </div>
+            )}
+            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <button
+                type="button"
+                disabled={isUnblocking}
+                onClick={() => setUnblockTarget(null)}
+                className="min-h-[44px] rounded-lg border border-gray-200 px-4 text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                data-testid="confirm-unblock-room-btn"
+                disabled={isUnblocking}
+                onClick={() => void handleConfirmUnblock()}
+                className="min-h-[44px] rounded-lg bg-primary px-4 text-xs font-bold text-white shadow-sm hover:bg-primary-dark disabled:opacity-50"
+              >
+                {isUnblocking ? "Unblocking..." : "Confirm Unblock"}
+              </button>
+            </div>
           </div>
         )}
       </Modal>

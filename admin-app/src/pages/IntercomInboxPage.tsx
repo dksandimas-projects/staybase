@@ -258,17 +258,42 @@ export function IntercomInboxPage() {
     });
   };
 
-  // Get rooms with active occupancy or intercom history, then filter by resolved state
+  // Track every room with an active checked-in booking so checked-in guests
+  // always appear in the Active Inbox even if `rooms.status` drifted or a
+  // previous stay's thread was marked resolved.
+  const checkedInBookingByRoom = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const booking of bookings) {
+      if (booking.status === "checked-in" && booking.roomNumber) {
+        map.set(booking.roomNumber, booking.id);
+      }
+    }
+    return map;
+  }, [bookings]);
+
+  // Get rooms with active occupancy, checked-in booking, or intercom history
   const allThreadRooms = useMemo(
-    () => rooms.filter((room) => room.status === "occupied" || intercoms[room.roomNumber]),
-    [intercoms, rooms]
+    () => rooms.filter((room) => (
+      room.status === "occupied"
+      || checkedInBookingByRoom.has(room.roomNumber)
+      || Boolean(intercoms[room.roomNumber])
+    )),
+    [checkedInBookingByRoom, intercoms, rooms]
   );
   const filteredRooms = useMemo(
     () => allThreadRooms.filter((room) => {
-      const isResolved = !!intercomThreads[room.roomNumber]?.resolved;
-      return threadFilter === "resolved" ? isResolved : !isResolved;
+      const thread = intercomThreads[room.roomNumber];
+      const activeStayId = checkedInBookingByRoom.get(room.roomNumber);
+      // If a brand-new checked-in stay is in this room and the resolved flag
+      // belongs to a different (previous) stay, keep the room in Active.
+      const isResolvedForCurrentStay = Boolean(thread?.resolved) && (
+        !activeStayId
+        || !thread?.currentStayId
+        || thread.currentStayId === activeStayId
+      );
+      return threadFilter === "resolved" ? isResolvedForCurrentStay : !isResolvedForCurrentStay;
     }),
-    [allThreadRooms, intercomThreads, threadFilter]
+    [allThreadRooms, checkedInBookingByRoom, intercomThreads, threadFilter]
   );
 
   // Current chat logs
