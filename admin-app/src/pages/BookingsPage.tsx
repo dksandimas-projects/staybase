@@ -143,6 +143,8 @@ import {
 import { BookingRegistrationForm } from "../components/BookingRegistrationForm";
 import { BookingEmailActions } from "../components/BookingEmailActions";
 import { IncidentalChargeList } from "../components/IncidentalChargeList";
+import { BookingStoreOrdersCard } from "../components/BookingStoreOrdersCard";
+import { CreateStoreOrderModal } from "../components/CreateStoreOrderModal";
 // Per ATR-08 follow-up (2026-11-21): the booking drawer's HISTORY
 // tab — the per-booking timeline of who changed what, and when.
 import { BookingHistoryTab } from "../components/BookingHistoryTab";
@@ -773,6 +775,8 @@ export function BookingsPage() {
     releaseStaffInventoryHold,
     resendBookingEmail,
     storeOrders,
+    storeItems,
+    createStoreOrder,
     updateStoreOrderStatus,
     billStoreOrder,
     roomTypes,
@@ -1017,6 +1021,8 @@ export function BookingsPage() {
   const [quickAdvancingOrderId, setQuickAdvancingOrderId] = useState<string | null>(null);
   const [earlyCheckInToggle, setEarlyCheckInToggle] = useState<{ bookingId: string; open: boolean } | null>(null);
   const [discountToggle, setDiscountToggle] = useState<{ bookingId: string; open: boolean } | null>(null);
+  const [showCreateStoreOrderModal, setShowCreateStoreOrderModal] = useState(false);
+  const [createStoreOrderBooking, setCreateStoreOrderBooking] = useState<Booking | null>(null);
 
   // Per FSO-13 (2026-11-23): a filter RESET must go through ONE
   // `writeParams` call.
@@ -5971,6 +5977,20 @@ export function BookingsPage() {
             New Booking
           </button>
         )}
+        {activeMainTab === "store" && (
+          <button
+            type="button"
+            data-testid="new-store-order-btn"
+            onClick={() => {
+              setCreateStoreOrderBooking(null);
+              setShowCreateStoreOrderModal(true);
+            }}
+            className="min-h-[44px] px-5 inline-flex items-center justify-center gap-1.5 rounded-lg bg-primary hover:bg-primary-dark active:scale-[0.98] text-sm font-semibold text-white shadow-sm transition"
+          >
+            <Plus size={16} />
+            New Store Order
+          </button>
+        )}
       </header>
 
       {/* FSO-01: Main navigation tabs */}
@@ -8287,6 +8307,22 @@ export function BookingsPage() {
             </BookingDrawerSectionPanel>
 
             <BookingDrawerSectionPanel section="folio" activeSection={activeBookingSection} className="lg:w-[calc(66.667%-0.5rem)]">
+            <BookingStoreOrdersCard
+              booking={selectedBooking}
+              orders={storeOrders.filter((o) => o.bookingId === selectedBooking.id)}
+              onOpenOrder={(order) => {
+                setSelectedOrder(order);
+                setIsOrderDrawerOpen(true);
+              }}
+              onBillOrder={async (orderId) => {
+                await billStoreOrder(orderId);
+                toast.success("Order billed to folio", "The room balance now reflects this Spark Essentials order.");
+              }}
+              onNewOrder={() => {
+                setCreateStoreOrderBooking(selectedBooking);
+                setShowCreateStoreOrderModal(true);
+              }}
+            />
             <IncidentalChargeList
               charges={selectedBookingCharges}
               booking={selectedBooking}
@@ -8664,6 +8700,29 @@ export function BookingsPage() {
           </div>
         )}
       </Drawer>
+
+      {/* Shared New Spark Essentials Order modal (triggered from both top-level Store tab and Booking Drawer Folio) */}
+      <CreateStoreOrderModal
+        open={showCreateStoreOrderModal}
+        onClose={() => {
+          setShowCreateStoreOrderModal(false);
+          setCreateStoreOrderBooking(null);
+        }}
+        bookings={bookings}
+        rooms={rooms}
+        storeItems={storeItems}
+        initialBooking={createStoreOrderBooking}
+        onCreateOrder={async (input) => {
+          const result = await createStoreOrder(input);
+          if (result.success) {
+            toast.success(
+              "Store order placed",
+              `${result.orderRef || "Order"} created for Room ${input.roomNumber} (${formatPrice(result.totalAmount || 0)}).`
+            );
+          }
+          return result;
+        }}
+      />
 
       {/* Store Order Detail Drawer (D-05) */}
       <Drawer

@@ -144094,7 +144094,7 @@ var VERSION2;
 var init_VERSION = __esm({
   "../shared/VERSION.ts"() {
     "use strict";
-    VERSION2 = "2.36.6";
+    VERSION2 = "2.43.0";
   }
 });
 
@@ -245060,6 +245060,7 @@ init_notifications();
 init_email();
 init_test_runs();
 var MAX_GUEST_NAME_LENGTH = 120;
+var MAX_NOTES_LENGTH = 500;
 var MAX_ROOM_NUMBER_LENGTH = 12;
 var MAX_ORDER_REF_LENGTH = 40;
 var MAX_REASON_LENGTH = 500;
@@ -245205,6 +245206,8 @@ async function handleCreateStoreOrder(req, res) {
   const roomId = String(body.roomId).trim();
   const roomNumber = String(body.roomNumber).trim();
   const guestName = String(body.guestName).trim();
+  const requestedBookingId = isStaffRequest && typeof body.bookingId === "string" ? body.bookingId.trim().slice(0, 64) : "";
+  const staffNotes = isStaffRequest && typeof body.notes === "string" ? body.notes.trim().slice(0, MAX_NOTES_LENGTH) : "";
   if (roomId.length === 0 || roomId.length > 64) {
     return res.status(400).json({ success: false, error: "Invalid room id." });
   }
@@ -245307,6 +245310,18 @@ async function handleCreateStoreOrder(req, res) {
           throw new Error("NO_ACTIVE_BOOKING");
         }
         bookingId = staySnap.id;
+      } else if (requestedBookingId) {
+        const staySnap = await transaction.get(adminDb.collection("bookings").doc(requestedBookingId));
+        if (!staySnap.exists) {
+          throw new Error("NO_ACTIVE_BOOKING");
+        }
+        const stay = staySnap.data() || {};
+        const stayRoom = String(stay.roomNumber || "").trim();
+        const stayStatus = String(stay.status || "");
+        if (stayRoom !== roomNumber || stayStatus !== "confirmed" && stayStatus !== "checked-in") {
+          throw new Error("NO_ACTIVE_BOOKING");
+        }
+        bookingId = staySnap.id;
       } else {
         const activeBookingQuery = adminDb.collection("bookings").where("roomNumber", "==", roomNumber).where("status", "in", ["confirmed", "checked-in"]).limit(1);
         const activeBookingSnapshot = await transaction.get(activeBookingQuery);
@@ -245345,8 +245360,8 @@ async function handleCreateStoreOrder(req, res) {
         isBilled: false,
         billedAt: null,
         cancellationReason: "",
-        handledBy: "",
-        notes: "",
+        handledBy: isStaffRequest ? String(req.staff?.uid || "") : "",
+        notes: staffNotes,
         // Per ETR-23 (2026-11-19): the test-run stamp. Present only
         // while a run is active — a missing flag means "live data"
         // (ETR-08's live-by-default rule still holds for every order

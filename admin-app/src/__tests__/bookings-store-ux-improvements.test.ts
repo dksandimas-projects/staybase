@@ -76,7 +76,7 @@ describe("Bookings & Store Orders UX Improvements", () => {
       expect(src).toMatch(/data-testid="store-orders-tab-badge"/);
     });
 
-    it("renders Export CSV, Print, Pagination, Store Order quick-advance, Room-to-Booking jump, and collapsible early check-in banner", () => {
+    it("renders Export CSV, Print, Pagination, Store Order quick-advance, Room-to-Booking jump, collapsible early check-in banner, and shared Spark Essentials order entry points", () => {
       expect(src).toMatch(/data-testid="export-filtered-csv-btn"/);
       expect(src).toMatch(/data-testid="print-list-btn"/);
       expect(src).toMatch(/data-testid="table-pagination"/);
@@ -86,6 +86,9 @@ describe("Bookings & Store Orders UX Improvements", () => {
       expect(src).toMatch(/data-testid="expand-early-checkin-btn"/);
       expect(src).toMatch(/aria-expanded=\{isExpanded\}/);
       expect(src).toMatch(/handleToggleEarlyCheckIn/);
+      expect(src).toMatch(/data-testid="new-store-order-btn"/);
+      expect(src).toMatch(/<BookingStoreOrdersCard/);
+      expect(src).toMatch(/<CreateStoreOrderModal/);
     });
   });
 

@@ -20,6 +20,12 @@ interface CreateStoreOrderBody {
   roomNumber: string;
   guestName: string;
   items: StoreOrderItemInput[];
+  // Optional explicit booking link for staff-created orders so the
+  // front desk always attaches the order to the exact stay it is
+  // viewing (rather than an arbitrary active booking in the room).
+  bookingId?: string;
+  // Optional staff note (e.g. "counter purchase", "extra ice").
+  notes?: string;
   // Per RPT-17 / F08 (2026-10-22): the intercom session capability
   // token the server issued to the guest in this room. It is the
   // guest's ONLY credential for `create-order` — the body fields
@@ -342,6 +348,12 @@ export async function handleCreateStoreOrder(req: any, res: any) {
   const roomId = String(body.roomId).trim();
   const roomNumber = String(body.roomNumber).trim();
   const guestName = String(body.guestName).trim();
+  const requestedBookingId = isStaffRequest && typeof body.bookingId === "string"
+    ? body.bookingId.trim().slice(0, 64)
+    : "";
+  const staffNotes = isStaffRequest && typeof body.notes === "string"
+    ? body.notes.trim().slice(0, MAX_NOTES_LENGTH)
+    : "";
   if (roomId.length === 0 || roomId.length > 64) {
     return res.status(400).json({ success: false, error: "Invalid room id." });
   }
@@ -504,6 +516,18 @@ export async function handleCreateStoreOrder(req: any, res: any) {
           throw new Error("NO_ACTIVE_BOOKING");
         }
         bookingId = staySnap.id;
+      } else if (requestedBookingId) {
+        const staySnap = await transaction.get(adminDb.collection("bookings").doc(requestedBookingId));
+        if (!staySnap.exists) {
+          throw new Error("NO_ACTIVE_BOOKING");
+        }
+        const stay = staySnap.data() || {};
+        const stayRoom = String(stay.roomNumber || "").trim();
+        const stayStatus = String(stay.status || "");
+        if (stayRoom !== roomNumber || (stayStatus !== "confirmed" && stayStatus !== "checked-in")) {
+          throw new Error("NO_ACTIVE_BOOKING");
+        }
+        bookingId = staySnap.id;
       } else {
         const activeBookingQuery = adminDb.collection("bookings")
           .where("roomNumber", "==", roomNumber)
@@ -563,8 +587,8 @@ export async function handleCreateStoreOrder(req: any, res: any) {
         isBilled: false,
         billedAt: null,
         cancellationReason: "",
-        handledBy: "",
-        notes: "",
+        handledBy: isStaffRequest ? String(req.staff?.uid || "") : "",
+        notes: staffNotes,
         // Per ETR-23 (2026-11-19): the test-run stamp. Present only
         // while a run is active — a missing flag means "live data"
         // (ETR-08's live-by-default rule still holds for every order

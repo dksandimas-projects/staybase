@@ -1237,6 +1237,15 @@ export interface AdminContextType {
 
   // Store Orders
   storeOrders: StoreOrder[];
+  createStoreOrder: (input: {
+    bookingId: string;
+    roomId: string;
+    roomNumber: string;
+    guestName: string;
+    items: Array<{ itemId: string; quantity: number }>;
+    paymentMethod: "add-to-bill" | "cod";
+    notes?: string;
+  }) => Promise<{ success: boolean; orderId?: string; orderRef?: string; totalAmount?: number; error?: string }>;
   updateStoreOrderStatus: (orderId: string, status: StoreOrder["status"], cancellationReason?: string) => void | Promise<void>;
   billStoreOrder: (orderId: string) => void | Promise<void>;
   storeItems: StoreItem[];
@@ -7135,6 +7144,41 @@ adminPreviousCallRoomIdRef.current = nextCall?.roomId ?? null;
     });
   };
 
+  const createStoreOrder: AdminContextType["createStoreOrder"] = async (input) => {
+    try {
+      const token = await auth.currentUser?.getIdToken(true);
+      const apiBase = getApiBaseUrl().replace(/\/$/, "");
+      const response = await fetch(`${apiBase}/api/store/create-order`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": token ? `Bearer ${token}` : ""
+        },
+        body: JSON.stringify({
+          bookingId: input.bookingId,
+          roomId: input.roomId,
+          roomNumber: input.roomNumber,
+          guestName: input.guestName,
+          items: input.items,
+          paymentMethod: input.paymentMethod,
+          notes: input.notes || ""
+        })
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || !payload?.success) {
+        return { success: false, error: payload?.error || "Unable to place store order." };
+      }
+      return {
+        success: true,
+        orderId: payload.data?.orderId,
+        orderRef: payload.data?.orderRef,
+        totalAmount: payload.data?.totalAmount
+      };
+    } catch (err: any) {
+      return { success: false, error: err?.message || "Network error while placing store order." };
+    }
+  };
+
   // Store Catalog State — live from Firestore
   const [storeItems, setStoreItems] = useState<StoreItem[]>([]);
 
@@ -9536,6 +9580,7 @@ adminPreviousCallRoomIdRef.current = nextCall?.roomId ?? null;
         updateAudioRouting: audioRoutingState.updateRouting,
         resetAudioRouting: audioRoutingState.resetToDefault,
         storeOrders,
+        createStoreOrder,
         updateStoreOrderStatus,
         billStoreOrder,
         storeItems,

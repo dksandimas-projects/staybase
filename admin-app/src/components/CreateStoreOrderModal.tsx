@@ -1,0 +1,340 @@
+import { useEffect, useMemo, useState } from "react";
+import { Loader2, Minus, Plus, Search, ShoppingBag } from "lucide-react";
+import type { Booking, Room, StoreItem } from "../context/AdminContext";
+import { Modal } from "./Modal";
+import { formatPrice } from "../utils/format";
+import { cn } from "../utils/cn";
+
+interface CreateStoreOrderModalProps {
+  open: boolean;
+  onClose: () => void;
+  bookings: Booking[];
+  rooms: Room[];
+  storeItems: StoreItem[];
+  initialBooking?: Booking | null;
+  onCreateOrder: (input: {
+    bookingId: string;
+    roomId: string;
+    roomNumber: string;
+    guestName: string;
+    items: Array<{ itemId: string; quantity: number }>;
+    paymentMethod: "add-to-bill" | "cod";
+    notes?: string;
+  }) => Promise<{ success: boolean; orderId?: string; orderRef?: string; totalAmount?: number; error?: string }>;
+}
+
+export function CreateStoreOrderModal({
+  open,
+  onClose,
+  bookings,
+  rooms,
+  storeItems,
+  initialBooking = null,
+  onCreateOrder
+}: CreateStoreOrderModalProps) {
+  const eligibleBookings = useMemo(() => {
+    return bookings
+      .filter((b) => b.status === "checked-in" || b.status === "confirmed")
+      .sort((a, b) => {
+        if (a.status === "checked-in" && b.status !== "checked-in") return -1;
+        if (b.status === "checked-in" && a.status !== "checked-in") return 1;
+        return String(a.roomNumber || "").localeCompare(String(b.roomNumber || ""), undefined, { numeric: true });
+      });
+  }, [bookings]);
+
+  const activeItems = useMemo(() => {
+    return storeItems
+      .filter((item) => item.isActive)
+      .sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name));
+  }, [storeItems]);
+
+  const [selectedBookingId, setSelectedBookingId] = useState<string>("");
+  const [search, setSearch] = useState("");
+  const [quantities, setQuantities] = useState<Record<string, number>>({});
+  const [paymentMethod, setPaymentMethod] = useState<"add-to-bill" | "cod">("add-to-bill");
+  const [notes, setNotes] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setSelectedBookingId(initialBooking?.id || eligibleBookings[0]?.id || "");
+    setSearch("");
+    setQuantities({});
+    setPaymentMethod("add-to-bill");
+    setNotes("");
+    setErrorMessage(null);
+  }, [open, initialBooking?.id, eligibleBookings]);
+
+  const targetBooking = useMemo(() => {
+    if (initialBooking) return initialBooking;
+    return eligibleBookings.find((b) => b.id === selectedBookingId) || null;
+  }, [initialBooking, eligibleBookings, selectedBookingId]);
+
+  const filteredItems = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return activeItems;
+    return activeItems.filter(
+      (item) =>
+        item.name.toLowerCase().includes(q)
+        || item.category.toLowerCase().includes(q)
+        || (item.description || "").toLowerCase().includes(q)
+    );
+  }, [activeItems, search]);
+
+  const selectedEntries = useMemo(() => {
+    return activeItems
+      .map((item) => ({ item, quantity: quantities[item.id] || 0 }))
+      .filter((entry) => entry.quantity > 0);
+  }, [activeItems, quantities]);
+
+  const totalAmount = useMemo(() => {
+    return selectedEntries.reduce((sum, entry) => sum + entry.item.price * entry.quantity, 0);
+  }, [selectedEntries]);
+
+  const totalUnits = useMemo(() => {
+    return selectedEntries.reduce((sum, entry) => sum + entry.quantity, 0);
+  }, [selectedEntries]);
+
+  const updateQty = (item: StoreItem, delta: number) => {
+    setQuantities((prev) => {
+      const current = prev[item.id] || 0;
+      const maxAllowed = item.stock === null ? 99 : Math.max(0, item.stock);
+      const next = Math.max(0, Math.min(maxAllowed, current + delta));
+      if (next === 0) {
+        const copy = { ...prev };
+        delete copy[item.id];
+        return copy;
+      }
+      return { ...prev, [item.id]: next };
+    });
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMessage(null);
+
+    if (!targetBooking) {
+      setErrorMessage("Please select an active booking.");
+      return;
+    }
+    if (selectedEntries.length === 0) {
+      setErrorMessage("Add at least one Spark Essentials item to place the order.");
+      return;
+    }
+
+    const matchedRoom = rooms.find((r) => r.roomNumber === targetBooking.roomNumber);
+    const roomId = matchedRoom?.id || targetBooking.roomId || targetBooking.roomNumber;
+
+    setSubmitting(true);
+    try {
+      const result = await onCreateOrder({
+        bookingId: targetBooking.id,
+        roomId,
+        roomNumber: targetBooking.roomNumber,
+        guestName: targetBooking.guestName,
+        items: selectedEntries.map((entry) => ({
+          itemId: entry.item.id,
+          quantity: entry.quantity
+        })),
+        paymentMethod,
+        notes: notes.trim()
+      });
+
+      if (!result.success) {
+        setErrorMessage(result.error || "Unable to place store order.");
+        return;
+      }
+      onClose();
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="New Spark Essentials Order"
+      className="max-w-2xl"
+      footer={
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <div className="text-xs text-gray-600">
+            <span className="font-semibold">{totalUnits}</span> {totalUnits === 1 ? "item" : "items"} ·{" "}
+            <strong className="text-sm text-gray-900">{formatPrice(totalAmount)}</strong>
+          </div>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={onClose}
+              className="min-h-[44px] rounded-lg border border-gray-250 bg-white px-4 text-xs font-bold text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              form="create-store-order-form"
+              data-testid="submit-create-store-order-btn"
+              disabled={submitting || !targetBooking || selectedEntries.length === 0}
+              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg bg-primary px-5 text-xs font-bold text-white shadow-sm transition hover:bg-primary-dark active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {submitting ? (
+                <>
+                  <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+                  Placing order…
+                </>
+              ) : (
+                <>
+                  <ShoppingBag size={14} aria-hidden="true" />
+                  Place Order
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+      }
+    >
+      <form id="create-store-order-form" onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
+        {errorMessage && (
+          <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">
+            {errorMessage}
+          </div>
+        )}
+
+        {/* Guest & Room target */}
+        {initialBooking ? (
+          <div className="rounded-lg border border-primary/20 bg-primary-light/30 px-3.5 py-2.5 text-xs">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-primary-dark">Linked Booking</p>
+            <p className="mt-0.5 font-bold text-gray-900">
+              Room {initialBooking.roomNumber} · {initialBooking.guestName}{" "}
+              <span className="font-mono text-[11px] font-semibold text-gray-500">({initialBooking.bookingRef})</span>
+            </p>
+          </div>
+        ) : (
+          <label className="flex flex-col gap-1.5 text-xs font-semibold text-gray-700">
+            Room / Active Booking
+            <select
+              data-testid="create-store-order-booking-select"
+              value={selectedBookingId}
+              onChange={(e) => setSelectedBookingId(e.target.value)}
+              className="min-h-[44px] w-full rounded-lg border border-gray-250 bg-white px-3 text-xs text-gray-900"
+            >
+              {eligibleBookings.length === 0 ? (
+                <option value="">No checked-in or confirmed bookings available</option>
+              ) : (
+                eligibleBookings.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    Room {b.roomNumber} — {b.guestName} ({b.status === "checked-in" ? "Checked In" : "Confirmed"} · {b.bookingRef})
+                  </option>
+                ))
+              )}
+            </select>
+          </label>
+        )}
+
+        {/* Catalog picker */}
+        <div className="space-y-2">
+          <div className="relative">
+            <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" aria-hidden="true" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search drinks, snacks, toiletries…"
+              className="min-h-[44px] w-full rounded-lg border border-gray-250 bg-white pl-9 pr-3 text-xs text-gray-900 placeholder:text-gray-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary-light"
+            />
+          </div>
+
+          <div className="max-h-64 divide-y divide-gray-100 overflow-y-auto rounded-lg border border-gray-200 bg-white">
+            {filteredItems.length === 0 ? (
+              <p className="p-4 text-center text-xs text-gray-500">No matching Spark Essentials items found.</p>
+            ) : (
+              filteredItems.map((item) => {
+                const qty = quantities[item.id] || 0;
+                const isOutOfStock = item.stock !== null && item.stock <= 0;
+                const atStockLimit = item.stock !== null && qty >= item.stock;
+                return (
+                  <div
+                    key={item.id}
+                    className={cn(
+                      "flex items-center justify-between gap-3 px-3 py-2.5 text-xs",
+                      qty > 0 && "bg-primary-light/20",
+                      isOutOfStock && "opacity-50"
+                    )}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-bold text-gray-900">{item.name}</span>
+                        <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[9px] font-bold uppercase text-gray-500">
+                          {item.category}
+                        </span>
+                        {item.stock !== null && (
+                          <span className={cn(
+                            "text-[10px] font-semibold",
+                            isOutOfStock ? "text-red-600" : "text-gray-500"
+                          )}>
+                            {isOutOfStock ? "Out of stock" : `${item.stock} in stock`}
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-0.5 font-semibold text-primary-dark">{formatPrice(item.price)}</p>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        aria-label={`Decrease ${item.name}`}
+                        disabled={qty === 0}
+                        onClick={() => updateQty(item, -1)}
+                        className="flex h-9 w-9 items-center justify-center rounded-lg border border-gray-250 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-40"
+                      >
+                        <Minus size={13} />
+                      </button>
+                      <span className="w-6 text-center font-bold text-gray-900">{qty}</span>
+                      <button
+                        type="button"
+                        aria-label={`Increase ${item.name}`}
+                        disabled={isOutOfStock || atStockLimit}
+                        onClick={() => updateQty(item, 1)}
+                        className="flex h-9 w-9 items-center justify-center rounded-lg border border-gray-250 bg-white text-gray-700 hover:border-primary hover:text-primary disabled:opacity-40"
+                      >
+                        <Plus size={13} />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+
+        {/* Payment method & notes */}
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="flex flex-col gap-1.5 text-xs font-semibold text-gray-700">
+            Payment Method
+            <select
+              value={paymentMethod}
+              onChange={(e) => setPaymentMethod(e.target.value as "add-to-bill" | "cod")}
+              className="min-h-[44px] w-full rounded-lg border border-gray-250 bg-white px-3 text-xs text-gray-900"
+            >
+              <option value="add-to-bill">Add to Room Bill (Folio)</option>
+              <option value="cod">Cash on Delivery (COD)</option>
+            </select>
+          </label>
+          <label className="flex flex-col gap-1.5 text-xs font-semibold text-gray-700">
+            Staff Note (optional)
+            <input
+              type="text"
+              maxLength={500}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="e.g. Front desk counter purchase, extra ice"
+              className="min-h-[44px] w-full rounded-lg border border-gray-250 bg-white px-3 text-xs text-gray-900 placeholder:text-gray-400"
+            />
+          </label>
+        </div>
+      </form>
+    </Modal>
+  );
+}
