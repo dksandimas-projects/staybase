@@ -20,6 +20,7 @@ Each piece of information lives in exactly one MD. Reference it elsewhere — ne
 | API route surface | `plan/docs/API-ROUTES.md` |
 | Feature UI + logic checklists | Relevant `plan/features/*.md` |
 | Promotional campaigns (booking/stay windows, promo rates, breakfast quota) | `plan/features/PROMOTIONS.md` |
+| Add-on advance prep widget, 3-state workflow & bell alerts | `plan/features/ADDON-PREP.md` |
 | Five-step guest booking mobile UX refresh | `plan/features/BOOKING-MOBILE-UX.md` |
 | Staff audit trail — `auditLogs` action vocabulary, PII redaction list, attribution fields, retention | `plan/features/AUDIT-TRAIL.md` |
 | Wireframe workflow, screen checklist, Stitch asset map | `plan/docs/WIREFRAME-WORKFLOW.md` |
@@ -234,7 +235,7 @@ Block specced → items ship (`⬜` → `✅`) → when every item is done, move
 
 ### Block code registry
 
-Keep codes unique. In use as of 2026-12-09 — open: `WRV` `WPM` `NBS` `DSC` `PEX` `CVQ` `CHD` `EXB` `PMH` `MRB` `RTS` `BDUX` `FSO` `ETR` `FLR` `PC` `CRL` `CRT` `MBUX` `ATR` (staff audit trail — proposed 2026-11-20, spec `plan/features/AUDIT-TRAIL.md`) `PRM` (promotional campaigns — proposed 2026-12-09, spec `plan/features/PROMOTIONS.md`). **Shipped blocks still listed here:** `IMT` (guest hold extension — IMT-01..06 complete, decision #237) · `BR` (breakfast redesign — BR-01..08 complete 2026-10-14 at `2.0.0`, decision #238) · `SR` (special requests + bed setup — SR-01..05 complete 2026-10-12) · `EXT` (extend stay — EXT-01..03 complete 2026-10-14) · `CAL` (calendar bulk blocks + staff inventory hold — complete 2026-10-12, decision CAL-01) · `VAT` (admin VAT toggle — VAT-01 complete 2026-10-12) · `SET-SBG` (Settings sidebar grouping — SET-SBG-01 complete 2026-10-12). Archived: `GCR` `CWB` `LCE` `ECE` `GSD` `BSP` `MBP` `WSN` `HSD` `MBZ` `FIN` `FR` `FL` `PF` `QA` `NC` `AUD` `SA`.
+Keep codes unique. In use as of 2026-12-09 — open: `WRV` `WPM` `NBS` `DSC` `PEX` `CVQ` `CHD` `EXB` `PMH` `MRB` `RTS` `BDUX` `FSO` `ETR` `FLR` `PC` `CRL` `CRT` `MBUX` `ATR` (staff audit trail — proposed 2026-11-20, spec `plan/features/AUDIT-TRAIL.md`) `PRM` (promotional campaigns — proposed 2026-12-09, spec `plan/features/PROMOTIONS.md`) `AOP` (add-on advance prep & notifications — proposed 2026-12-11, spec `plan/features/ADDON-PREP.md`). **Shipped blocks still listed here:** `IMT` (guest hold extension — IMT-01..06 complete, decision #237) · `BR` (breakfast redesign — BR-01..08 complete 2026-10-14 at `2.0.0`, decision #238) · `SR` (special requests + bed setup — SR-01..05 complete 2026-10-12) · `EXT` (extend stay — EXT-01..03 complete 2026-10-14) · `CAL` (calendar bulk blocks + staff inventory hold — complete 2026-10-12, decision CAL-01) · `VAT` (admin VAT toggle — VAT-01 complete 2026-10-12) · `SET-SBG` (Settings sidebar grouping — SET-SBG-01 complete 2026-10-12). Archived: `GCR` `CWB` `LCE` `ECE` `GSD` `BSP` `MBP` `WSN` `HSD` `MBZ` `FIN` `FR` `FL` `PF` `QA` `NC` `AUD` `SA`.
 
 ---
 
