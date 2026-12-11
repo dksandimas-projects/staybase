@@ -61,7 +61,7 @@ describe("booking history tab — the drawer section", () => {
     // label ("Breakfast") to overflow its cell. The tab row is now a
     // content-width scrolling row.
     expect(workspaceSrc).not.toMatch(/grid min-w-\[420px\] grid-cols-5/);
-    expect(workspaceSrc).toMatch(/className="flex min-w-max gap-1" role="tablist"/);
+    expect(workspaceSrc).toMatch(/className="flex min-w-(?:max|full)[^"]*" role="tablist"/);
     // The tabs still keep their 44px touch target and never shrink.
     expect(workspaceSrc).toMatch(/min-h-\[44px\] shrink-0/);
   });

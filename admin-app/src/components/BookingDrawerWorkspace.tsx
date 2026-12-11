@@ -281,7 +281,30 @@ export function BookingDrawerWorkspaceHeader({
   const breakfastMealCount = booking.breakfastSelections
     ? Object.keys(booking.breakfastSelections).length
     : 0;
+  const addOnSelectionCount = booking.otherAddOnSelections
+    ? Object.keys(booking.otherAddOnSelections).length
+    : 0;
   const hasRegistrationCaptured = Boolean(booking.guestRegistration);
+
+  const handleTabKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>, currentIndex: number) => {
+    let nextIndex: number | null = null;
+    if (event.key === "ArrowRight") {
+      nextIndex = (currentIndex + 1) % sections.length;
+    } else if (event.key === "ArrowLeft") {
+      nextIndex = (currentIndex - 1 + sections.length) % sections.length;
+    } else if (event.key === "Home") {
+      nextIndex = 0;
+    } else if (event.key === "End") {
+      nextIndex = sections.length - 1;
+    }
+    if (nextIndex === null) return;
+    event.preventDefault();
+    const nextSection = sections[nextIndex].id;
+    onSectionChange(nextSection);
+    window.requestAnimationFrame(() => {
+      document.getElementById(`booking-drawer-tab-${nextSection}`)?.focus();
+    });
+  };
 
   const handleCopyBookingRef = () => {
     if (!booking.bookingRef || typeof navigator === "undefined" || !navigator.clipboard) return;
@@ -508,75 +531,103 @@ export function BookingDrawerWorkspaceHeader({
       </div>
 
       <nav
-        className="sticky top-0 z-10 -mx-5 overflow-x-auto border-y border-gray-200 bg-white px-5 py-2 sm:mx-0 sm:rounded-card sm:border"
+        className="sticky top-0 z-10 -mx-5 overflow-x-auto border-y border-gray-200/80 bg-gray-100/90 px-3 py-1.5 shadow-sm backdrop-blur-sm sm:mx-0 sm:rounded-card sm:border sm:p-1.5"
         aria-label="Booking drawer sections"
       >
         {/*
           Per ATR-08 follow-up (2026-11-21): the tab row is a
           CONTENT-WIDTH scrolling row, not a fixed-column grid.
 
-          WHY: the drawer has SEVEN sections since the History tab
-          landed, and the previous `grid-cols-5` was already
-          wrapping its sixth tab onto a second row (a latent wart
-          from the day the Other Add-Ons tab was added). With seven
-          sections a fixed grid either wraps or forces the longest
-          label ("Breakfast") to overflow its cell — neither is
-          acceptable.
-
-          The nav was ALREADY horizontally scrollable (the
-          `overflow-x-auto` on the nav element, with a
-          `min-w-[420px]` row that exceeds a 375px viewport), so
-          the scrolling row preserves the established mobile
-          behaviour while making every tab readable at its own
-          natural width. The buttons keep their 44px touch
-          target and never shrink.
+          Grouped segmented bar: core stay tabs (Overview, Check-in,
+          Folio, Breakfast, Other Add-Ons) sit on the left; utility tabs
+          (History, Actions & Emails) sit on the right behind a subtle
+          divider on desktop. `w-max min-w-full` keeps mobile scrolling
+          smooth while letting `sm:ml-auto` anchor the right group on
+          wide screens.
         */}
-        <div className="flex min-w-max gap-1" role="tablist">
-          {sections.map(({ id, desktopLabel, mobileLabel, icon: Icon }) => {
+        <div className="flex min-w-full w-max items-center gap-1" role="tablist">
+          {sections.map(({ id, desktopLabel, mobileLabel, icon: Icon }, index) => {
             const active = activeSection === id;
+            const isUtilitySplit = id === "history";
             return (
-              <button
+              <div
                 key={id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                aria-controls={`booking-drawer-panel-${id}`}
-                id={`booking-drawer-tab-${id}`}
-                onClick={() => onSectionChange(id)}
                 className={cn(
-                  "inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-[11px] font-bold transition sm:text-xs",
-                  active ? "bg-primary text-white shadow-sm" : "text-gray-600 hover:bg-gray-100 hover:text-gray-900"
+                  "flex shrink-0 items-center gap-1",
+                  isUtilitySplit && "sm:ml-auto"
                 )}
               >
-                <Icon size={15} aria-hidden="true" />
-                <span className="sm:hidden">{mobileLabel}</span>
-                <span className="hidden sm:inline">{desktopLabel}</span>
-                {id === "folio" && (balance > 0 || needsPaymentReview) && (
+                {isUtilitySplit && (
                   <span
-                    data-testid="tab-badge-folio"
-                    title={needsPaymentReview ? "Payment proof waiting" : "Balance due"}
-                    className={`h-2 w-2 rounded-full ${active ? "bg-white" : "bg-red-500"}`}
-                  />
-                )}
-                {id === "breakfast" && breakfastMealCount > 0 && (
-                  <span
-                    data-testid="tab-badge-breakfast"
-                    className={`inline-flex min-w-[16px] items-center justify-center rounded-full px-1 text-[10px] font-bold ${
-                      active ? "bg-white/25 text-white" : "bg-gray-200 text-gray-700"
-                    }`}
-                  >
-                    {breakfastMealCount}
-                  </span>
-                )}
-                {id === "check-in" && hasRegistrationCaptured && (
-                  <Check
-                    size={12}
-                    data-testid="tab-badge-checkin"
-                    className={active ? "text-white" : "text-emerald-600"}
+                    className="mx-1 hidden h-5 w-px shrink-0 bg-gray-300/80 sm:block"
                     aria-hidden="true"
                   />
                 )}
-              </button>
+                <button
+                  type="button"
+                  role="tab"
+                  tabIndex={active ? 0 : -1}
+                  aria-selected={active}
+                  aria-controls={`booking-drawer-panel-${id}`}
+                  id={`booking-drawer-tab-${id}`}
+                  onClick={() => onSectionChange(id)}
+                  onKeyDown={(event) => handleTabKeyDown(event, index)}
+                  className={cn(
+                    "group inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-[11px] font-bold transition sm:text-xs",
+                    active
+                      ? "bg-white text-primary-dark shadow-sm ring-1 ring-gray-200/90"
+                      : "text-gray-600 hover:bg-white/60 hover:text-gray-900"
+                  )}
+                >
+                  <Icon
+                    size={15}
+                    aria-hidden="true"
+                    className={cn(
+                      "shrink-0 transition-colors",
+                      active ? "text-primary" : "text-gray-400 group-hover:text-gray-600"
+                    )}
+                  />
+                  <span className="sm:hidden">{mobileLabel}</span>
+                  <span className="hidden sm:inline">{desktopLabel}</span>
+                  {id === "folio" && (balance > 0 || needsPaymentReview) && (
+                    <span
+                      data-testid="tab-badge-folio"
+                      title={needsPaymentReview ? "Payment proof waiting" : "Balance due"}
+                      className="h-2 w-2 rounded-full bg-red-500 ring-2 ring-red-500/20"
+                    />
+                  )}
+                  {id === "breakfast" && breakfastMealCount > 0 && (
+                    <span
+                      data-testid="tab-badge-breakfast"
+                      className={cn(
+                        "inline-flex min-w-[18px] items-center justify-center rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none",
+                        active ? "bg-primary-light text-primary-dark" : "bg-gray-200/90 text-gray-700"
+                      )}
+                    >
+                      {breakfastMealCount}
+                    </span>
+                  )}
+                  {id === "addons" && addOnSelectionCount > 0 && (
+                    <span
+                      data-testid="tab-badge-addons"
+                      className={cn(
+                        "inline-flex min-w-[18px] items-center justify-center rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none",
+                        active ? "bg-primary-light text-primary-dark" : "bg-gray-200/90 text-gray-700"
+                      )}
+                    >
+                      {addOnSelectionCount}
+                    </span>
+                  )}
+                  {id === "check-in" && hasRegistrationCaptured && (
+                    <Check
+                      size={12}
+                      data-testid="tab-badge-checkin"
+                      className="text-emerald-600"
+                      aria-hidden="true"
+                    />
+                  )}
+                </button>
+              </div>
             );
           })}
         </div>
