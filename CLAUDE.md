@@ -125,6 +125,7 @@ Load only the bundle for your task type — do not read all MDs.
 - `plan/features/SETTINGS.md` — Hotel info, payment methods, staff accounts, website content
 - `plan/features/ADMIN-MOBILE.md` — Admin app responsive layout (Phase 11.7, shipped 2026-06-18) — sidebar / header / drawer / data table for < 768px + `useBreakpoint` + Toast + ConfirmForm + BottomTabBar + focus trap
 - `plan/features/NOTIFICATION-CENTER.md` — Persistent header bell, `notifications` collection, retention cron
+- `plan/features/ADDON-PREP.md` — Add-on advance prep homepage widget, 3-state workflow, staff logistics notes, and Notification Center alerts (block `AOP`)
 - `plan/features/ENVIRONMENT-TEST-RESET.md` — Test runs, TEST DATA tagging, staging reset, pre-live production reset (open spec: ETR-R/D/15-21)
 
 ### plan/features/ — Spark Rewards
