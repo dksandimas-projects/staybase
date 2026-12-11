@@ -144094,7 +144094,7 @@ var VERSION2;
 var init_VERSION = __esm({
   "../shared/VERSION.ts"() {
     "use strict";
-    VERSION2 = "2.45.0";
+    VERSION2 = "2.46.0";
   }
 });
 
@@ -245330,7 +245330,7 @@ async function handleCreateStoreOrder(req, res) {
         const stay = staySnap.data() || {};
         const stayRoom = String(stay.roomNumber || "").trim();
         const stayStatus = String(stay.status || "");
-        if (stayRoom !== roomNumber || stayStatus !== "confirmed" && stayStatus !== "checked-in") {
+        if (stayRoom !== roomNumber || stayStatus !== "checked-in") {
           throw new Error("NO_ACTIVE_BOOKING");
         }
         bookingId = staySnap.id;

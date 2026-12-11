@@ -35,12 +35,10 @@ export function CreateStoreOrderModal({
 }: CreateStoreOrderModalProps) {
   const eligibleBookings = useMemo(() => {
     return bookings
-      .filter((b) => b.status === "checked-in" || b.status === "confirmed")
-      .sort((a, b) => {
-        if (a.status === "checked-in" && b.status !== "checked-in") return -1;
-        if (b.status === "checked-in" && a.status !== "checked-in") return 1;
-        return String(a.roomNumber || "").localeCompare(String(b.roomNumber || ""), undefined, { numeric: true });
-      });
+      .filter((b) => b.status === "checked-in")
+      .sort((a, b) =>
+        String(a.roomNumber || "").localeCompare(String(b.roomNumber || ""), undefined, { numeric: true })
+      );
   }, [bookings]);
 
   const activeItems = useMemo(() => {
@@ -266,7 +264,7 @@ export function CreateStoreOrderModal({
 
             {orderMode === "room" ? (
               <label className="flex flex-col gap-1.5 text-xs font-semibold text-gray-700">
-                Room / Active Booking
+                Checked-in Room / Booking
                 <select
                   data-testid="create-store-order-booking-select"
                   value={selectedBookingId}
@@ -274,11 +272,11 @@ export function CreateStoreOrderModal({
                   className="min-h-[44px] w-full rounded-lg border border-gray-250 bg-white px-3 text-xs text-gray-900"
                 >
                   {eligibleBookings.length === 0 ? (
-                    <option value="">No checked-in or confirmed bookings available</option>
+                    <option value="">No checked-in bookings available — use Walk-in / Counter</option>
                   ) : (
                     eligibleBookings.map((b) => (
                       <option key={b.id} value={b.id}>
-                        Room {b.roomNumber} — {b.guestName} ({b.status === "checked-in" ? "Checked In" : "Confirmed"} · {b.bookingRef})
+                        Room {b.roomNumber} — {b.guestName} ({b.bookingRef})
                       </option>
                     ))
                   )}

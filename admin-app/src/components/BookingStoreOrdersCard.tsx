@@ -27,7 +27,7 @@ export function BookingStoreOrdersCard({
   onBillOrder,
   onNewOrder
 }: BookingStoreOrdersCardProps) {
-  const canPlaceOrder = booking.status === "confirmed" || booking.status === "checked-in";
+  const canPlaceOrder = booking.status === "checked-in";
   const inProgressOrders = orders.filter(
     (o) => o.status === "placed" || o.status === "confirmed" || o.status === "out-for-delivery"
   );

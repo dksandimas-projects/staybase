@@ -542,7 +542,7 @@ export async function handleCreateStoreOrder(req: any, res: any) {
         const stay = staySnap.data() || {};
         const stayRoom = String(stay.roomNumber || "").trim();
         const stayStatus = String(stay.status || "");
-        if (stayRoom !== roomNumber || (stayStatus !== "confirmed" && stayStatus !== "checked-in")) {
+        if (stayRoom !== roomNumber || stayStatus !== "checked-in") {
           throw new Error("NO_ACTIVE_BOOKING");
         }
         bookingId = staySnap.id;
