@@ -1,6 +1,6 @@
 import { motion, useReducedMotion } from "framer-motion";
-import { ChevronLeft, ChevronRight } from "lucide-react";
-import { useEffect, useState } from "react";
+import { ChevronLeft, ChevronRight, ImageOff, Loader2, RefreshCw } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { fadeUp, staggerContainer } from "@spark-inn/shared";
 import { Footer } from "../components/Footer";
@@ -28,6 +28,9 @@ export function RoomsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [selectedTypeValue, setSelectedTypeValue] = useState<string | null>(null);
   const [selectedPhotoIndex, setSelectedPhotoIndex] = useState(0);
+  const [photoLoadState, setPhotoLoadState] = useState<"loading" | "loaded" | "error">("loading");
+  const [photoRetryNonce, setPhotoRetryNonce] = useState(0);
+  const carouselImgRef = useRef<HTMLImageElement | null>(null);
 
   const typeParam = searchParams.get("type");
 
@@ -49,6 +52,30 @@ export function RoomsPage() {
   useEffect(() => {
     setSelectedPhotoIndex(0);
   }, [selectedTypeValue]);
+
+  useEffect(() => {
+    if (!selectedPhoto) {
+      setPhotoLoadState("loaded");
+      return;
+    }
+    const img = carouselImgRef.current;
+    if (img && img.complete && img.naturalWidth > 0 && img.currentSrc) {
+      setPhotoLoadState("loaded");
+    } else {
+      setPhotoLoadState("loading");
+    }
+  }, [selectedPhoto, photoRetryNonce]);
+
+  useEffect(() => {
+    if (!selectedTypeEntry || selectedPhotos.length <= 1) return;
+    const prevIdx = (selectedPhotoIndex - 1 + selectedPhotos.length) % selectedPhotos.length;
+    const nextIdx = (selectedPhotoIndex + 1) % selectedPhotos.length;
+    const preloadUrls = Array.from(new Set([selectedPhotos[prevIdx], selectedPhotos[nextIdx]].filter(Boolean)));
+    preloadUrls.forEach((url) => {
+      const preloader = new Image();
+      preloader.src = url;
+    });
+  }, [selectedTypeEntry, selectedPhotoIndex, selectedPhotos]);
 
   const handleCloseModal = () => {
     setSelectedTypeValue(null);
@@ -149,18 +176,62 @@ export function RoomsPage() {
           <div className="space-y-6">
             <div className="overflow-hidden rounded-card bg-section-bg">
               {selectedPhoto ? (
-                <div className="relative">
-                  <img
-                    src={selectedPhoto}
-                    alt={`${selectedTypeEntry.label} photo ${selectedPhotoIndex + 1}`}
-                    className="h-72 w-full object-cover"
-                  />
+                <div className="relative h-72 w-full bg-gray-100">
+                  {photoLoadState === "loading" && (
+                    <div
+                      role="status"
+                      aria-live="polite"
+                      data-testid="carousel-loading-indicator"
+                      className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-gray-100/90 text-gray-500"
+                    >
+                      <Loader2 className="h-7 w-7 animate-spin text-primary" aria-hidden="true" />
+                      <span className="text-xs font-medium">Loading photo...</span>
+                    </div>
+                  )}
+                  {photoLoadState === "error" ? (
+                    <div
+                      data-testid="carousel-error-state"
+                      className="flex h-full w-full flex-col items-center justify-center gap-2 bg-gray-100 px-4 text-center text-gray-500"
+                    >
+                      <ImageOff className="h-7 w-7 text-gray-400" aria-hidden="true" />
+                      <p className="text-xs font-medium">Photo failed to load</p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPhotoLoadState("loading");
+                          setPhotoRetryNonce((n) => n + 1);
+                        }}
+                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 text-xs font-semibold text-gray-700 shadow-sm transition hover:border-primary hover:text-primary"
+                      >
+                        <RefreshCw size={14} aria-hidden="true" />
+                        Retry
+                      </button>
+                    </div>
+                  ) : (
+                    <img
+                      ref={carouselImgRef}
+                      key={`${selectedPhoto}-${photoRetryNonce}`}
+                      src={selectedPhoto}
+                      alt={`${selectedTypeEntry.label} photo ${selectedPhotoIndex + 1}`}
+                      onLoad={() => setPhotoLoadState("loaded")}
+                      onError={() => setPhotoLoadState("error")}
+                      className={`h-72 w-full object-cover transition-opacity duration-200 ${
+                        photoLoadState === "loaded" ? "opacity-100" : "opacity-0"
+                      }`}
+                    />
+                  )}
                   {selectedPhotos.length > 1 && (
                     <>
+                      <span
+                        data-testid="carousel-counter"
+                        className="absolute right-3 top-3 z-20 rounded-full bg-gray-900/70 px-2.5 py-1 text-xs font-semibold text-white"
+                      >
+                        {selectedPhotoIndex + 1} / {selectedPhotos.length}
+                      </span>
                       <button
                         type="button"
                         onClick={() => setSelectedPhotoIndex((index) => (index - 1 + selectedPhotos.length) % selectedPhotos.length)}
-                        className="absolute left-3 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 text-gray-900 shadow-sm transition hover:bg-white"
+                        className="absolute left-3 top-1/2 z-20 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 text-gray-900 shadow-sm transition hover:bg-white"
                         aria-label="Previous room photo"
                       >
                         <ChevronLeft size={20} />
@@ -168,12 +239,12 @@ export function RoomsPage() {
                       <button
                         type="button"
                         onClick={() => setSelectedPhotoIndex((index) => (index + 1) % selectedPhotos.length)}
-                        className="absolute right-3 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 text-gray-900 shadow-sm transition hover:bg-white"
+                        className="absolute right-3 top-1/2 z-20 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 text-gray-900 shadow-sm transition hover:bg-white"
                         aria-label="Next room photo"
                       >
                         <ChevronRight size={20} />
                       </button>
-                      <div className="absolute bottom-3 left-0 right-0 flex justify-center gap-2">
+                      <div className="absolute bottom-3 left-0 right-0 z-20 flex justify-center gap-2">
                         {selectedPhotos.map((photo, index) => (
                           <button
                             key={`${photo}-${index}`}

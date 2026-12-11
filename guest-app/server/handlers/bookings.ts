@@ -12863,6 +12863,20 @@ export async function handleCheckinBooking(req: any, res: any) {
         updatedAt: now
       });
 
+      // Re-open the room's Intercom thread on check-in so a previous stay's
+      // "resolved" flag never hides the newly checked-in guest from the Inbox.
+      const checkinRoomNumber = String(roomData.roomNumber || bookingData.roomNumber || "").trim();
+      if (checkinRoomNumber) {
+        const intercomRef = adminDb.collection("intercoms").doc(checkinRoomNumber);
+        transaction.set(intercomRef, {
+          roomId: checkinRoomNumber,
+          roomNumber: checkinRoomNumber,
+          currentStayId: bookingId,
+          resolved: false,
+          updatedAt: now
+        }, { merge: true });
+      }
+
       // Per MRB-05 (2026-08-02, per decision #159):
       // the reservation header's `paymentStatus`
       // mirror. The booking just transitioned to

@@ -554,46 +554,90 @@ export function IntercomPage() {
         return;
       }
 
+      const normalizedRoomParam = (() => {
+        try {
+          return decodeURIComponent(roomId).trim();
+        } catch {
+          return roomId.trim();
+        }
+      })();
+      if (!normalizedRoomParam) {
+        setIsRoomLoading(false);
+        setIsValidRoom(false);
+        setRoomAccessError("invalid");
+        return;
+      }
+
       setIsRoomLoading(true);
       try {
-        let resolvedRoomNumber = roomId;
+        let resolvedRoomNumber = normalizedRoomParam;
         let resolvedRoomStatus = "";
-        const directRoom = await getDoc(doc(db, "rooms", roomId));
-        if (directRoom.exists()) {
-          const roomData = directRoom.data();
-          resolvedRoomNumber = roomData.roomNumber || roomId;
-          resolvedRoomStatus = roomData.status || "";
-        } else {
-          const roomsQuery = query(collection(db, "rooms"), where("roomNumber", "==", roomId), limit(1));
-          const roomsSnapshot = await getDocs(roomsQuery);
-          if (!roomsSnapshot.empty) {
-            const roomData = roomsSnapshot.docs[0].data();
-            resolvedRoomNumber = roomData.roomNumber || roomId;
-            resolvedRoomStatus = roomData.status || "";
+        let roomFoundInFirestore = false;
+        try {
+          const directRoom = await getDoc(doc(db, "rooms", normalizedRoomParam));
+          if (directRoom.exists()) {
+            const roomData = directRoom.data();
+            resolvedRoomNumber = String(roomData.roomNumber || normalizedRoomParam).trim();
+            resolvedRoomStatus = String(roomData.status || "");
+            roomFoundInFirestore = Boolean(resolvedRoomNumber);
           } else {
-            const tokenQuery = query(collection(db, "rooms"), where("qrToken", "==", roomId), limit(1));
-            const tokenSnapshot = await getDocs(tokenQuery);
-            if (tokenSnapshot.empty) {
-              if (!isMounted) return;
-              setIsValidRoom(false);
-              setRoomAccessError("invalid");
-              setIsRoomLoading(false);
-              return;
+            const roomsQuery = query(collection(db, "rooms"), where("roomNumber", "==", normalizedRoomParam), limit(1));
+            const roomsSnapshot = await getDocs(roomsQuery);
+            if (!roomsSnapshot.empty) {
+              const roomData = roomsSnapshot.docs[0].data();
+              resolvedRoomNumber = String(roomData.roomNumber || normalizedRoomParam).trim();
+              resolvedRoomStatus = String(roomData.status || "");
+              roomFoundInFirestore = Boolean(resolvedRoomNumber);
+            } else {
+              const tokenQuery = query(collection(db, "rooms"), where("qrToken", "==", normalizedRoomParam), limit(1));
+              const tokenSnapshot = await getDocs(tokenQuery);
+              if (!tokenSnapshot.empty) {
+                const roomData = tokenSnapshot.docs[0].data();
+                resolvedRoomNumber = String(roomData.roomNumber || "").trim();
+                resolvedRoomStatus = String(roomData.status || "");
+                roomFoundInFirestore = Boolean(resolvedRoomNumber);
+              }
             }
-            const roomData = tokenSnapshot.docs[0].data();
-            resolvedRoomNumber = roomData.roomNumber || roomId;
-            resolvedRoomStatus = roomData.status || "";
           }
-          if (!resolvedRoomNumber) {
-            if (!isMounted) return;
-            setIsValidRoom(false);
-            setRoomAccessError("invalid");
-            setIsRoomLoading(false);
-            return;
+        } catch (firestoreLookupError) {
+          console.error("Client Firestore room lookup failed, falling back to server check:", firestoreLookupError);
+        }
+
+        // Authoritative server fallback whenever the client lookup fails or
+        // reports a non-occupied status, preventing intermittent "invalid" or
+        // "vacant" lockouts when rooms.status drifts from an active check-in.
+        let isOccupiedRoom = roomFoundInFirestore && resolvedRoomStatus === "occupied";
+        if (!isOccupiedRoom) {
+          try {
+            const statusRes = await fetch(
+              `/api/intercom/room-status?roomId=${encodeURIComponent(normalizedRoomParam)}`
+            );
+            if (statusRes.ok) {
+              const statusPayload = await statusRes.json();
+              if (statusPayload?.success && statusPayload?.data) {
+                if (statusPayload.data.valid && statusPayload.data.roomNumber) {
+                  roomFoundInFirestore = true;
+                  resolvedRoomNumber = String(statusPayload.data.roomNumber).trim();
+                  isOccupiedRoom = Boolean(statusPayload.data.occupied);
+                } else if (!roomFoundInFirestore) {
+                  roomFoundInFirestore = false;
+                }
+              }
+            }
+          } catch (serverStatusError) {
+            console.error("Intercom server room-status fallback failed:", serverStatusError);
           }
         }
 
-        if (resolvedRoomStatus !== "occupied") {
+        if (!roomFoundInFirestore || !resolvedRoomNumber) {
+          if (!isMounted) return;
+          setIsValidRoom(false);
+          setRoomAccessError("invalid");
+          setIsRoomLoading(false);
+          return;
+        }
+
+        if (!isOccupiedRoom) {
           if (!isMounted) return;
           setRoomNumber(resolvedRoomNumber);
           setIsValidRoom(false);
@@ -602,16 +646,15 @@ export function IntercomPage() {
           return;
         }
 
-        // Per F09 / SEC-6 (2026-10-22): the guest app no longer reads
-        // `settings/hotelConfig` / `settings/storeConfig` straight from
-        // Firestore. The rules now keep those documents staff-only, so
-        // the in-room panel reads the PUBLIC PROJECTION instead:
-        // `GET /api/public/hotel-config`.
-        //
-        // The projection carries `intercomQuickRequests`, `paymentMethods`
-        // and the `storeEnabled` master switch, and it carries NO
-        // corporate rate and NO staff-only bank detail.
-        const publicConfig = await fetchPublicHotelConfig();
+        // Per F09 / SEC-6 (2026-10-22): the guest app reads the PUBLIC PROJECTION
+        // `GET /api/public/hotel-config`. Isolate config fetch errors so a
+        // transient network hiccup never marks a valid checked-in room "invalid".
+        let publicConfig: Awaited<ReturnType<typeof fetchPublicHotelConfig>> | null = null;
+        try {
+          publicConfig = await fetchPublicHotelConfig();
+        } catch (configError) {
+          console.error("Failed to fetch public hotel config for intercom, using defaults:", configError);
+        }
         const configuredQuickRequests = publicConfig?.intercomQuickRequests;
         const configuredPaymentMethods = publicConfig?.paymentMethods;
 

@@ -966,7 +966,8 @@ export interface AdminContextType {
   // Rooms
   rooms: Room[];
   toggleHousekeepingStatus: (roomId: string) => void | Promise<void>;
-  updateRoomConfig: (roomId: string, updates: Partial<Room>) => void | Promise<void>;
+  updateRoomConfig: (roomId: string, updates: Partial<Room>) => Promise<{ success: boolean; error?: string }>;
+  unblockRoom: (roomId: string) => Promise<{ success: boolean; cancelledBlocks: number; error?: string }>;
   addRoomBlock: (roomId: string, dates: { from: string; to: string }, reason: string) => void | Promise<void>;
   createRoom: (input: CreateRoomInput) => Promise<{ success: boolean; error?: string; roomId?: string }>;
   deleteRoom: (roomId: string) => Promise<{ success: boolean; error?: string; blockedByActiveBookings?: number }>;
@@ -1890,16 +1891,21 @@ export function AdminProvider({ children, idleTimeoutMs }: { children: ReactNode
     }
   };
 
-  const updateRoomConfig = async (roomId: string, updates: Partial<Room>) => {
+  const updateRoomConfig = async (roomId: string, updates: Partial<Room>): Promise<{ success: boolean; error?: string }> => {
     try {
       const roomRef = doc(db, "rooms", roomId);
       const existingRoom = rooms.find((r) => r.id === roomId);
+      const isClearingBlock =
+        Boolean(updates.status && updates.status !== "blocked")
+        && existingRoom?.status === "blocked";
       const privateUpdates: Record<string, any> = {};
       if ("remarks" in updates) {
         privateUpdates.remarks = updates.remarks || "";
       }
       if ("blockReason" in updates) {
         privateUpdates.blockReason = updates.blockReason || "";
+      } else if (isClearingBlock) {
+        privateUpdates.blockReason = "";
       }
       const dataToUpdate: Record<string, any> = {
         ...updates,
@@ -1915,6 +1921,11 @@ export function AdminProvider({ children, idleTimeoutMs }: { children: ReactNode
       delete dataToUpdate.id; // Exclude ID from updates payload
       delete dataToUpdate.remarks;
       delete dataToUpdate.blockReason;
+
+      if (isClearingBlock) {
+        dataToUpdate.blockedFrom = deleteField();
+        dataToUpdate.blockedTo = deleteField();
+      }
 
       // Per ATR-03: a STATUS change gets its own attribution triple,
       // so the room modal can answer "who blocked this room, and
@@ -1948,9 +1959,11 @@ export function AdminProvider({ children, idleTimeoutMs }: { children: ReactNode
             targetCollection: "rooms",
             targetId: roomId,
             targetLabel: roomTargetLabel(existingRoom),
-            changedFields: statusFields,
+            changedFields: isClearingBlock ? ["status", "blockedFrom", "blockedTo"] : statusFields,
             before: { status: before.status ?? null },
-            after: { status: after.status ?? null }
+            after: isClearingBlock
+              ? { status: after.status ?? null, blockedFrom: null, blockedTo: null }
+              : { status: after.status ?? null }
           });
         }
         if (otherFields.length > 0) {
@@ -1994,8 +2007,59 @@ export function AdminProvider({ children, idleTimeoutMs }: { children: ReactNode
               : null
         });
       }
-    } catch (error) {
+      return { success: true };
+    } catch (error: any) {
       console.error("Error updating room config in Firestore:", error);
+      return {
+        success: false,
+        error: error?.message || "Failed to update room configuration."
+      };
+    }
+  };
+
+  const unblockRoom = async (
+    roomId: string
+  ): Promise<{ success: boolean; cancelledBlocks: number; error?: string }> => {
+    try {
+      const existingRoom = rooms.find((r) => r.id === roomId);
+      if (existingRoom && existingRoom.status === "blocked") {
+        const roomResult = await updateRoomConfig(roomId, {
+          status: "available",
+          blockReason: ""
+        });
+        if (!roomResult.success) {
+          return {
+            success: false,
+            cancelledBlocks: 0,
+            error: roomResult.error || "Failed to unblock room."
+          };
+        }
+      }
+
+      const activeBlocks = roomBlocks.filter(
+        (b) => b.roomId === roomId && b.status !== "cancelled"
+      );
+      let cancelledBlocks = 0;
+      for (const block of activeBlocks) {
+        const res = await cancelRoomBlock(block.id);
+        if (!res.success) {
+          return {
+            success: false,
+            cancelledBlocks,
+            error: res.error || "Failed to cancel one or more calendar blocks."
+          };
+        }
+        cancelledBlocks += 1;
+      }
+
+      return { success: true, cancelledBlocks };
+    } catch (error: any) {
+      console.error("unblockRoom failed:", error);
+      return {
+        success: false,
+        cancelledBlocks: 0,
+        error: error?.message || "Failed to unblock room."
+      };
     }
   };
 
@@ -9395,6 +9459,7 @@ adminPreviousCallRoomIdRef.current = nextCall?.roomId ?? null;
         rooms,
         toggleHousekeepingStatus,
         updateRoomConfig,
+        unblockRoom,
         addRoomBlock,
         createRoom,
         deleteRoom,
