@@ -14,9 +14,9 @@ describe("Complimentary Enhancements (Dec 2026) — Admin App", () => {
       expect(contextSrc).toMatch(/extraBedCount:\s*typeof data\.extraBedCount === "number"/);
     });
 
-    it("BookingDrawerWorkspace renders compact header breakdown AND 3-column Guest Breakdown tile in the drawer header strip", () => {
+    it("BookingDrawerWorkspace renders 3-column Guest Breakdown tile in the drawer header strip without duplicating it in the subtitle", () => {
       expect(workspaceSrc).toMatch(/lg:grid-cols-3/);
-      expect(workspaceSrc).toMatch(/data-testid="drawer-header-guest-breakdown"/);
+      expect(workspaceSrc).not.toMatch(/data-testid="drawer-header-guest-breakdown"/);
       expect(workspaceSrc).toMatch(/data-testid="booking-guest-breakdown-card"/);
       expect(workspaceSrc).toMatch(/data-testid="breakdown-adults"/);
       expect(workspaceSrc).toMatch(/data-testid="breakdown-children"/);

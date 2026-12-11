@@ -309,7 +309,7 @@ export function BookingDrawerWorkspaceHeader({
                   className="inline-flex items-center gap-1 rounded-full border border-gray-200 bg-white px-2.5 py-1 text-[10px] font-semibold text-gray-600 transition hover:border-primary hover:text-primary"
                 >
                   {copiedRef ? <Check size={10} className="text-emerald-600" aria-hidden="true" /> : <Copy size={10} aria-hidden="true" />}
-                  {copiedRef ? "Copied" : booking.bookingRef}
+                  {copiedRef ? "Copied" : "Copy ref"}
                 </button>
               )}
               {hasApprovedEarlyCheckIn && (
@@ -338,52 +338,6 @@ export function BookingDrawerWorkspaceHeader({
                 {formatShortStayDate(booking.checkIn)} → {formatShortStayDate(booking.checkOut)}
               </span>
               <span>{booking.numNights} night{booking.numNights === 1 ? "" : "s"}</span>
-              {/* Per EXB-08 (2026-08-01, per decision #156):
-                  the drawer header's occupancy line now
-                  shows the adult/child split when both
-                  fields are present, with the extra bed
-                  count appended when > 0. Legacy pre-CHD
-                  bookings without the split read as a
-                  single `numGuests` total (the historical
-                  "all guests are adults" shape, byte-
-                  equivalent to pre-EXB-08). Matches the
-                  receipt PDF + the email helper + the
-                  /my-booking card so the staff / guest
-                  surfaces stay in lockstep. */}
-              {(() => {
-                const numAdults = Number((booking as any).numAdults);
-                const numChildren = Number((booking as any).numChildren);
-                const extraBedCount = Number((booking as any).extraBedCount);
-                const hasSplit =
-                  (Number.isFinite(numAdults) && numAdults > 0)
-                  || (Number.isFinite(numChildren) && numChildren > 0)
-                  || (Number.isFinite(extraBedCount) && extraBedCount > 0);
-                if (hasSplit) {
-                  const parts: string[] = [];
-                  if (Number.isFinite(numAdults) && numAdults > 0) {
-                    parts.push(`${numAdults} Adult${numAdults === 1 ? "" : "s"}`);
-                  }
-                  if (Number.isFinite(numChildren) && numChildren > 0) {
-                    parts.push(`${numChildren} Child${numChildren === 1 ? "" : "ren"}`);
-                  }
-                  if (Number.isFinite(extraBedCount) && extraBedCount > 0) {
-                    parts.push(`${extraBedCount} Extra Person${extraBedCount === 1 ? "" : "s"}`);
-                  }
-                  return (
-                    <span
-                      data-testid="drawer-header-guest-breakdown"
-                      title={`${booking.numGuests || 1} guest${(booking.numGuests || 1) === 1 ? "" : "s"} total`}
-                    >
-                      {parts.join(" · ")}
-                    </span>
-                  );
-                }
-                return (
-                  <span data-testid="drawer-header-guest-breakdown">
-                    {booking.numGuests} guest{booking.numGuests === 1 ? "" : "s"}
-                  </span>
-                );
-              })()}
               {/* Per BR-08 (decision #238, 2026-10-14 — close-out): the
                   legacy `booking.hasBreakfast: boolean` flag is
                   gone. The drawer's overview summary reads the
