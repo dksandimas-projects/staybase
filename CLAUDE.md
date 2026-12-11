@@ -58,6 +58,7 @@ Load only the bundle for your task type — do not read all MDs.
 | Booking data model / multi-room refactor (BAR) | `plan/features/BOOKING-UNIFIED.md` + `plan/docs/BACKEND.md` + `plan/docs/TYPES.md` |
 | Corporate booking | `plan/features/CORPORATE-BOOKING.md` + `plan/features/BOOKING-FLOW.md` + `plan/docs/BACKEND.md` |
 | Vouchers | `plan/features/VOUCHERS.md` + `plan/features/BOOKING-FLOW.md` + `plan/docs/BACKEND.md` |
+| Promotions / rate campaigns | `plan/features/PROMOTIONS.md` + `plan/features/RATE-MANAGEMENT.md` + `plan/features/BOOKING-FLOW.md` + `plan/docs/BACKEND.md` |
 | Breakfast (any surface) | `plan/features/BREAKFAST.md` + `plan/features/BOOKING-FLOW.md` + `plan/docs/BACKEND.md` |
 | Special requests / bed setup | `plan/features/SPECIAL-REQUESTS.md` + `plan/features/BOOKING-FLOW.md` + `plan/docs/BACKEND.md` |
 | Email / PDF | `plan/features/EMAIL-PDF-STORAGE.md` + `plan/docs/API-ROUTES.md` |
@@ -116,6 +117,7 @@ Load only the bundle for your task type — do not read all MDs.
 - `plan/features/RATE-CALENDAR.md` — Month grid of effective rates, seasonal overrides, holiday labels
 - `plan/features/CORPORATE-INQUIRIES.md` — Pipeline, notes log, access code generation
 - `plan/features/VOUCHERS.md` — Promo voucher management
+- `plan/features/PROMOTIONS.md` — Promotional campaigns (booking + stay windows, per-room-type rates, complimentary breakfast quota, storefront banners; block `PRM`)
 - `plan/features/REPORTS.md` — Occupancy, revenue, bookings by source, export
 - `plan/features/INTERCOM-INBOX.md` — Chat list, notification sound, quick request badges
 - `plan/features/INTERCOM-AUDIO-ROUTING.md` — Per-staff call + ringtone output device pickers (admin app `/audio` page, persisted on `guests/{uid}.audioRouting`)
