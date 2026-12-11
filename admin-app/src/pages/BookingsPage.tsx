@@ -1015,6 +1015,7 @@ export function BookingsPage() {
   const [bookingPage, setBookingPage] = useState<number>(1);
   const [storePage, setStorePage] = useState<number>(1);
   const [quickAdvancingOrderId, setQuickAdvancingOrderId] = useState<string | null>(null);
+  const [expandedEarlyCheckInId, setExpandedEarlyCheckInId] = useState<string | null>(null);
 
   // Per FSO-13 (2026-11-23): a filter RESET must go through ONE
   // `writeParams` call.
@@ -7978,6 +7979,45 @@ export function BookingsPage() {
                 approved: "bg-emerald-50 border-emerald-200 text-emerald-800",
                 declined: "bg-red-50 border-red-200 text-red-700"
               };
+              const isExpanded = !isResolved
+                || Boolean(earlyCheckInAction)
+                || expandedEarlyCheckInId === selectedBooking.id;
+
+              if (isResolved && !isExpanded) {
+                return (
+                  <div
+                    data-testid="early-checkin-resolved-banner"
+                    className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3.5 py-2.5 text-xs ${statusColors[eci.status as keyof typeof statusColors] || "bg-gray-50 border-gray-200 text-gray-700"}`}
+                  >
+                    <div className="flex min-w-0 flex-wrap items-center gap-2">
+                      {eci.status === "approved" ? (
+                        <CheckCircle2 size={14} className="shrink-0 text-emerald-600" aria-hidden="true" />
+                      ) : (
+                        <XCircle size={14} className="shrink-0 text-red-600" aria-hidden="true" />
+                      )}
+                      <span className="font-bold">
+                        Early check-in {isStaffGranted && eci.status === "approved" ? "granted" : eci.status}
+                        {eci.status === "approved" && (eci.confirmedTime || eci.requestedTime)
+                          ? ` for ${eci.confirmedTime || eci.requestedTime}`
+                          : ""}
+                      </span>
+                      {eci.notes && (
+                        <span className="truncate italic opacity-80">"{eci.notes}"</span>
+                      )}
+                    </div>
+                    {canManage && (
+                      <button
+                        type="button"
+                        data-testid="expand-early-checkin-btn"
+                        onClick={() => setExpandedEarlyCheckInId(selectedBooking.id)}
+                        className="rounded px-2 py-1 text-[11px] font-bold underline hover:opacity-80"
+                      >
+                        Change
+                      </button>
+                    )}
+                  </div>
+                );
+              }
 
               return (
                 <div className="space-y-3">

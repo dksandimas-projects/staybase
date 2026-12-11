@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Circle,
   ClipboardCheck,
+  Copy,
   CreditCard,
   History,
   LayoutDashboard,
@@ -218,6 +219,15 @@ interface BookingDrawerWorkspaceHeaderProps {
   latestPaymentReference?: string | null;
 }
 
+function formatShortStayDate(dateStr: string | undefined | null): string {
+  if (!dateStr) return "—";
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr.trim());
+  if (!match) return dateStr;
+  const parsed = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  if (Number.isNaN(parsed.getTime())) return dateStr;
+  return parsed.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+}
+
 const sections: Array<{
   id: BookingDrawerSection;
   desktopLabel: string;
@@ -241,10 +251,9 @@ const sections: Array<{
   { id: "addons", desktopLabel: "Other Add-Ons", mobileLabel: "Add-Ons", icon: Sparkles },
   // Per ATR-08 follow-up (2026-11-21): the booking drawer's
   // HISTORY tab — the per-booking timeline of who changed
-  // what, and when. It sits next to "Activity & More"
-  // because both are informational rather than operational.
+  // what, and when.
   { id: "history", desktopLabel: "History", mobileLabel: "History", icon: History },
-  { id: "more", desktopLabel: "Activity & More", mobileLabel: "More", icon: MoreHorizontal }
+  { id: "more", desktopLabel: "Actions & Emails", mobileLabel: "Actions", icon: MoreHorizontal }
 ];
 
 export function BookingDrawerWorkspaceHeader({
@@ -267,17 +276,42 @@ export function BookingDrawerWorkspaceHeader({
   // records can put it "behind" another task. The advisory list lives
   // in the Check-in tab's readiness card, where the form is.
   const lifecycleIndex = getLifecycleIndex(booking.status);
+  const [copiedRef, setCopiedRef] = useState(false);
+  const breakfastMealCount = booking.breakfastSelections
+    ? Object.keys(booking.breakfastSelections).length
+    : 0;
+  const hasRegistrationCaptured = Boolean(booking.guestRegistration);
+
+  const handleCopyBookingRef = () => {
+    if (!booking.bookingRef || typeof navigator === "undefined" || !navigator.clipboard) return;
+    void navigator.clipboard.writeText(booking.bookingRef).then(() => {
+      setCopiedRef(true);
+      window.setTimeout(() => setCopiedRef(false), 1800);
+    }).catch(() => undefined);
+  };
 
   return (
-    <div className="space-y-4">
-      <div className="rounded-card border border-gray-200 bg-white p-4 shadow-sm">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+    <div className="space-y-3">
+      <div className="rounded-card border border-gray-200 bg-white p-3.5 shadow-sm">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <StatusBadge label={booking.status.replace(/-/g, " ")} status={booking.status} />
               <span className="rounded-full bg-gray-100 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-gray-600">
                 {booking.source}
               </span>
+              {booking.bookingRef && (
+                <button
+                  type="button"
+                  data-testid="copy-booking-ref-btn"
+                  onClick={handleCopyBookingRef}
+                  title="Copy booking reference"
+                  className="inline-flex items-center gap-1 rounded-full border border-gray-200 bg-white px-2.5 py-1 text-[10px] font-semibold text-gray-600 transition hover:border-primary hover:text-primary"
+                >
+                  {copiedRef ? <Check size={10} className="text-emerald-600" aria-hidden="true" /> : <Copy size={10} aria-hidden="true" />}
+                  {copiedRef ? "Copied" : booking.bookingRef}
+                </button>
+              )}
               {hasApprovedEarlyCheckIn && (
                 <span
                   data-testid="booking-drawer-approved-early-checkin-badge"
@@ -289,7 +323,7 @@ export function BookingDrawerWorkspaceHeader({
                 </span>
               )}
             </div>
-            <p className="mt-3 truncate text-base font-bold text-gray-950">
+            <p className="mt-2 truncate text-base font-bold text-gray-950">
               {booking.guestName}
               {(booking as any).isTestData && (
                 <span className="ml-2 inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-amber-700">TEST</span>
@@ -298,9 +332,11 @@ export function BookingDrawerWorkspaceHeader({
             <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-600">
               <span className="inline-flex items-center gap-1.5">
                 <BedDouble size={14} className="text-primary" aria-hidden="true" />
-                Room {booking.roomNumber} · {booking.roomType.replace(/-/g, " ")}
+                Room {booking.roomNumber} · <span className="capitalize">{booking.roomType.replace(/-/g, " ")}</span>
               </span>
-              <span>{booking.checkIn} → {booking.checkOut}</span>
+              <span title={`${booking.checkIn} to ${booking.checkOut}`}>
+                {formatShortStayDate(booking.checkIn)} → {formatShortStayDate(booking.checkOut)}
+              </span>
               <span>{booking.numNights} night{booking.numNights === 1 ? "" : "s"}</span>
               {/* Per EXB-08 (2026-08-01, per decision #156):
                   the drawer header's occupancy line now
@@ -384,21 +420,27 @@ export function BookingDrawerWorkspaceHeader({
           </div>
         </div>
 
-        <div className="mt-4 grid gap-3 border-t border-gray-100 pt-4 lg:grid-cols-3">
-          <div className="rounded-lg bg-gray-50 px-3 py-3">
+        <div className="mt-3 grid gap-2.5 border-t border-gray-100 pt-3 lg:grid-cols-3">
+          <div className="rounded-lg bg-gray-50 px-3 py-2.5">
             <p className="flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-wide text-gray-400">
               <User size={13} className="text-primary" aria-hidden="true" />
               Guest information
             </p>
-            <div className="mt-2 flex flex-col gap-1.5 text-xs text-gray-650 sm:flex-row sm:flex-wrap sm:gap-x-5">
-              <span className="inline-flex min-w-0 items-center gap-1.5">
+            <div className="mt-1.5 flex flex-col gap-1 text-xs text-gray-650">
+              <a
+                href={`mailto:${booking.guestEmail}`}
+                className="inline-flex min-w-0 items-center gap-1.5 hover:text-primary hover:underline"
+              >
                 <Mail size={13} className="shrink-0 text-gray-400" aria-hidden="true" />
                 <span className="truncate">{booking.guestEmail}</span>
-              </span>
-              <span className="inline-flex items-center gap-1.5">
+              </a>
+              <a
+                href={`tel:${String(booking.guestPhone || "").replace(/[^\d+]/g, "")}`}
+                className="inline-flex items-center gap-1.5 hover:text-primary hover:underline"
+              >
                 <Phone size={13} className="shrink-0 text-gray-400" aria-hidden="true" />
                 {booking.guestPhone}
-              </span>
+              </a>
             </div>
           </div>
 
@@ -412,13 +454,13 @@ export function BookingDrawerWorkspaceHeader({
             return (
               <div
                 data-testid="booking-guest-breakdown-card"
-                className="rounded-lg bg-gray-50 px-3 py-3"
+                className="rounded-lg bg-gray-50 px-3 py-2.5"
               >
                 <p className="flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-wide text-gray-400">
                   <Users size={13} className="text-primary" aria-hidden="true" />
                   Guest breakdown
                 </p>
-                <div className="mt-2 grid grid-cols-3 gap-2 text-xs">
+                <div className="mt-1.5 grid grid-cols-3 gap-2 text-xs">
                   <div>
                     <span className="text-[10px] text-gray-400">Adults</span>
                     <p data-testid="breakdown-adults" className="font-bold text-gray-900">{adults}</p>
@@ -436,7 +478,7 @@ export function BookingDrawerWorkspaceHeader({
             );
           })()}
 
-          <div className="grid gap-3 rounded-lg bg-gray-50 px-3 py-3 sm:grid-cols-[minmax(100px,0.75fr)_minmax(120px,1.25fr)] sm:items-end">
+          <div className="grid gap-3 rounded-lg bg-gray-50 px-3 py-2.5 sm:grid-cols-[minmax(100px,0.75fr)_minmax(120px,1.25fr)] sm:items-start">
             <div>
               <p className="flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-wide text-gray-400">
                 <CreditCard size={13} className="text-primary" aria-hidden="true" />
@@ -478,7 +520,7 @@ export function BookingDrawerWorkspaceHeader({
           </div>
         )}
 
-        <div className="mt-4 border-t border-gray-100 pt-3" aria-label="Booking lifecycle">
+        <div className="mt-3 border-t border-gray-100 pt-2.5" aria-label="Booking lifecycle">
           {booking.status === "cancelled" ? (
             <div className="rounded-lg bg-red-50 px-3 py-2 text-center text-[10px] font-bold uppercase tracking-wide text-red-700">
               Booking cancelled
@@ -562,6 +604,31 @@ export function BookingDrawerWorkspaceHeader({
                 <Icon size={15} aria-hidden="true" />
                 <span className="sm:hidden">{mobileLabel}</span>
                 <span className="hidden sm:inline">{desktopLabel}</span>
+                {id === "folio" && (balance > 0 || needsPaymentReview) && (
+                  <span
+                    data-testid="tab-badge-folio"
+                    title={needsPaymentReview ? "Payment proof waiting" : "Balance due"}
+                    className={`h-2 w-2 rounded-full ${active ? "bg-white" : "bg-red-500"}`}
+                  />
+                )}
+                {id === "breakfast" && breakfastMealCount > 0 && (
+                  <span
+                    data-testid="tab-badge-breakfast"
+                    className={`inline-flex min-w-[16px] items-center justify-center rounded-full px-1 text-[10px] font-bold ${
+                      active ? "bg-white/25 text-white" : "bg-gray-200 text-gray-700"
+                    }`}
+                  >
+                    {breakfastMealCount}
+                  </span>
+                )}
+                {id === "check-in" && hasRegistrationCaptured && (
+                  <Check
+                    size={12}
+                    data-testid="tab-badge-checkin"
+                    className={active ? "text-white" : "text-emerald-600"}
+                    aria-hidden="true"
+                  />
+                )}
               </button>
             );
           })}
