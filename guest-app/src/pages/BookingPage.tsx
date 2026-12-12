@@ -72,6 +72,7 @@ import {
 // to be adjacent in the same import) intact.
 import { deriveRoomTypeCapacityFit, checkRoomTotalOccupancy, normalizeMaxTotalGuests, computeBreakfastCutoffState, recomputeBreakfastTotal, buildBreakfastRateBreakdownLines, type BreakfastSelectionEntry } from "@spark-inn/shared";
 import { BookingMaintenanceCard } from "../components/BookingMaintenanceCard";
+import { CustomizeGuestSplitModal } from "../components/CustomizeGuestSplitModal";
 // Per BR-07-P1 (2026-10-22): the CANONICAL breakfast slot-key
 // contract. The guest app builds every breakfast slot key
 // through these helpers, so the guest write path and the admin
@@ -610,6 +611,8 @@ export function BookingPage() {
   // them from the bill. Seed from the `children` URL param so
   // deep links can pre-fill, then default to 0.
   const [numChildren, setNumChildren] = useState(Number(searchParams.get("children") ?? 0));
+  const [customGuestSplit, setCustomGuestSplit] = useState(() => searchParams.get("customSplit") === "1");
+  const [customSplitModalOpen, setCustomSplitModalOpen] = useState(false);
   const numAdults = adults;
   const guests = numAdults + numChildren;
   // Per BR-08 (decision #238, 2026-10-14 — close-out): the
@@ -998,8 +1001,11 @@ export function BookingPage() {
     ?? availableRoomTypes[0]?.type
     ?? null;
   const cartDistribution = useMemo(
-    () => rebalanceGuestDistribution(roomCart, roomTypes, numAdults, numChildren),
-    [roomCart, roomTypes, numAdults, numChildren]
+    () =>
+      customGuestSplit && roomCart.length > 1
+        ? { rooms: roomCart, unassignedAdults: 0, unassignedChildren: 0 }
+        : rebalanceGuestDistribution(roomCart, roomTypes, numAdults, numChildren),
+    [customGuestSplit, roomCart, roomTypes, numAdults, numChildren]
   );
   const distributedRoomCart = cartDistribution.rooms;
   const cartQuantityByType = useMemo(() => {
@@ -1433,6 +1439,9 @@ export function BookingPage() {
     hold: holdId
   });
   continueParams.set("rooms", serializeBookingRoomCart(distributedRoomCart));
+  if (customGuestSplit && distributedRoomCart.length > 1) {
+    continueParams.set("customSplit", "1");
+  }
   // Per BR-09: the Add-ons "Continue" routes to the
   // guest details step. The Step 2 → Step 3 transition
   // is always allowed (the user can skip breakfast and
@@ -1674,6 +1683,7 @@ export function BookingPage() {
     );
     setAdults(safeAdults);
     setNumChildren(safeChildren);
+    setCustomGuestSplit(false);
     setGuestDetails((current) => ({
       ...current,
       guestCount: String(safeAdults + safeChildren)
@@ -1683,6 +1693,7 @@ export function BookingPage() {
     next.set("checkOut", checkOut);
     next.set("adults", String(safeAdults));
     next.set("children", String(safeChildren));
+    next.delete("customSplit");
     if (selectedRoomType) next.set("roomType", selectedRoomType);
     setSearchParams(next, { replace: true });
   }
@@ -1784,9 +1795,11 @@ export function BookingPage() {
     );
     const next = [...other, ...resized];
     setRoomCart(next);
+    setCustomGuestSplit(false);
     const nextParams = new URLSearchParams(searchParams);
     nextParams.set("rooms", serializeBookingRoomCart(next));
     nextParams.set("roomType", typeValue);
+    nextParams.delete("customSplit");
     setSearchParams(nextParams, { replace: true });
   }
 
@@ -1805,6 +1818,36 @@ export function BookingPage() {
   // `serializeBookingRoomCart`), so the per-room count is
   // already in `rooms=` — no separate `extraBeds=` URL param
   // is needed.
+  function handleSaveCustomGuestSplit(nextRooms: BookingRoomCartItem[]) {
+    const sumAdults = Math.max(1, nextRooms.reduce((sum, r) => sum + Math.max(1, r.numAdults), 0));
+    const sumChildren = Math.max(0, nextRooms.reduce((sum, r) => sum + Math.max(0, r.numChildren), 0));
+    setRoomCart(nextRooms);
+    setAdults(sumAdults);
+    setNumChildren(sumChildren);
+    setCustomGuestSplit(nextRooms.length > 1);
+    setGuestDetails((current) => ({
+      ...current,
+      guestCount: String(sumAdults + sumChildren)
+    }));
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.set("adults", String(sumAdults));
+    nextParams.set("children", String(sumChildren));
+    nextParams.set("rooms", serializeBookingRoomCart(nextRooms));
+    if (nextRooms.length > 1) {
+      nextParams.set("customSplit", "1");
+    } else {
+      nextParams.delete("customSplit");
+    }
+    setSearchParams(nextParams, { replace: true });
+  }
+
+  function handleResetAutoGuestSplit() {
+    setCustomGuestSplit(false);
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete("customSplit");
+    setSearchParams(nextParams, { replace: true });
+  }
+
   function updateExtraBedCount(typeValue: string, nextCount: number, maxCount: number) {
     const safeCount = Math.min(Math.max(Math.floor(nextCount), 0), Math.max(0, Math.floor(maxCount)));
     // Per OCT-L2 (2026-10-20, decision #299): the URL write moved
@@ -4834,7 +4877,24 @@ const addOnsTotal = breakfastTotal + otherAddOnTotal;
                   per-type Fits / Tight / Doesn't fit chip
                   (per CHD-11) is wired below on each card. */}
               <div className="rounded-card border border-gray-200 bg-gray-50 p-4">
-                <p className="text-sm font-semibold text-gray-950">Your cart</p>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-sm font-semibold text-gray-950">Your cart</p>
+                  {distributedRoomCart.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => setCustomSplitModalOpen(true)}
+                      data-testid="customize-guest-split-btn"
+                      className="text-xs font-semibold text-primary hover:underline"
+                    >
+                      {customGuestSplit ? "Edit guest split" : "Customize split"}
+                    </button>
+                  )}
+                </div>
+                {customGuestSplit && distributedRoomCart.length > 1 && (
+                  <p className="mt-1 text-[11px] font-medium text-primary">
+                    Using custom per-room guest split
+                  </p>
+                )}
                 {/* Per MBUX-03: the grouping moved into the shared
                     `<RoomCartLines>` so the desktop sidebar and the new
                     mobile tray cannot drift. The single
@@ -5570,9 +5630,21 @@ const addOnsTotal = breakfastTotal + otherAddOnTotal;
           It stays gated to `lg:hidden` because from `lg:` up the
           sticky sidebar already renders the full cart — showing
           both would put the same lines on screen twice. */}
+      <CustomizeGuestSplitModal
+        open={customSplitModalOpen}
+        onClose={() => setCustomSplitModalOpen(false)}
+        rooms={distributedRoomCart}
+        roomTypes={roomTypes}
+        currentTotalAdults={numAdults}
+        currentTotalChildren={numChildren}
+        isCustomActive={customGuestSplit}
+        onSave={handleSaveCustomGuestSplit}
+        onResetAuto={handleResetAutoGuestSplit}
+      />
+
       <BookingStickyFooter
         aboveAction={
-          <div className="lg:hidden">
+          <div className="lg:hidden space-y-2">
             <RoomCartTray
               rooms={distributedRoomCart}
               roomTypes={roomTypes}
@@ -5580,6 +5652,15 @@ const addOnsTotal = breakfastTotal + otherAddOnTotal;
               aggregateTotal={displayTotal}
               fitComplete={cartDistributionComplete}
             />
+            {distributedRoomCart.length > 1 && (
+              <button
+                type="button"
+                onClick={() => setCustomSplitModalOpen(true)}
+                className="flex min-h-[40px] w-full items-center justify-center rounded-lg border border-primary/30 bg-primary/5 px-3 text-xs font-semibold text-primary"
+              >
+                {customGuestSplit ? "Edit custom guest split" : "Customize guest split per room"}
+              </button>
+            )}
           </div>
         }
         summary={

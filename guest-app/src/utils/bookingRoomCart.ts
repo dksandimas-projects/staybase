@@ -1,3 +1,9 @@
+import {
+  checkRoomTotalOccupancy,
+  normalizeMaxTotalGuests,
+  requiredExtraBedsFor
+} from "@spark-inn/shared";
+
 export type BookingRoomRateChoice = "room-only" | "room-breakfast";
 
 export interface BookingRoomCartItem {
@@ -166,5 +172,106 @@ export function rebalanceGuestDistribution(
     rooms: nextRooms,
     unassignedAdults: adultsRemaining,
     unassignedChildren: childrenRemaining
+  };
+}
+
+export interface RoomSplitValidation {
+  valid: boolean;
+  error: string | null;
+  requiredExtraBeds: number;
+  maxExtraBeds: number;
+  maxTotalGuests: number | null;
+  effectiveMax: number;
+}
+
+/**
+ * Validate a single room's custom occupancy assignment against its room type.
+ * Pure helper shared by `CustomizeGuestSplitModal` and unit tests.
+ */
+export function validateCustomRoomSplit(
+  room: Pick<BookingRoomCartItem, "numAdults" | "numChildren" | "extraBedCount">,
+  type: (BookingRoomCapacity & { label?: string }) | undefined
+): RoomSplitValidation {
+  const maxCapacity = Math.max(0, Number(type?.maxCapacity) || 0);
+  const maxChildren = Math.max(0, Number(type?.maxChildren) || 0);
+  const maxExtraBeds = Math.max(0, Number(type?.maxExtraBeds) || 0);
+  const maxTotalGuests = normalizeMaxTotalGuests(type?.maxTotalGuests);
+  const naturalMax = maxCapacity + maxChildren + maxExtraBeds;
+  const effectiveMax = maxTotalGuests !== null ? Math.min(naturalMax, maxTotalGuests) : naturalMax;
+
+  if (room.numAdults < 1) {
+    return {
+      valid: false,
+      error: "Each room must include at least 1 adult.",
+      requiredExtraBeds: 0,
+      maxExtraBeds,
+      maxTotalGuests,
+      effectiveMax
+    };
+  }
+
+  const totalCheck = checkRoomTotalOccupancy({
+    numAdults: room.numAdults,
+    numChildren: room.numChildren,
+    maxTotalGuests
+  });
+  if (totalCheck.exceedsTotalCap) {
+    return {
+      valid: false,
+      error: `${type?.label || "This room"} allows a maximum of ${totalCheck.maxTotalGuests} total guest${totalCheck.maxTotalGuests === 1 ? "" : "s"} (${totalCheck.totalGuests} assigned).`,
+      requiredExtraBeds: 0,
+      maxExtraBeds,
+      maxTotalGuests,
+      effectiveMax
+    };
+  }
+
+  const overflow = requiredExtraBedsFor({
+    numAdults: room.numAdults,
+    numChildren: room.numChildren,
+    maxCapacity,
+    maxChildren
+  });
+
+  if (overflow.requiredExtraBeds > maxExtraBeds) {
+    return {
+      valid: false,
+      error: `${type?.label || "This room"} needs ${overflow.requiredExtraBeds} extra person${overflow.requiredExtraBeds === 1 ? "" : "s"}, but allows at most ${maxExtraBeds}.`,
+      requiredExtraBeds: overflow.requiredExtraBeds,
+      maxExtraBeds,
+      maxTotalGuests,
+      effectiveMax
+    };
+  }
+
+  if (room.extraBedCount > maxExtraBeds) {
+    return {
+      valid: false,
+      error: `Extra persons cannot exceed ${maxExtraBeds}.`,
+      requiredExtraBeds: overflow.requiredExtraBeds,
+      maxExtraBeds,
+      maxTotalGuests,
+      effectiveMax
+    };
+  }
+
+  if (overflow.requiredExtraBeds > room.extraBedCount) {
+    return {
+      valid: false,
+      error: `Select at least ${overflow.requiredExtraBeds} extra person${overflow.requiredExtraBeds === 1 ? "" : "s"} for this room.`,
+      requiredExtraBeds: overflow.requiredExtraBeds,
+      maxExtraBeds,
+      maxTotalGuests,
+      effectiveMax
+    };
+  }
+
+  return {
+    valid: true,
+    error: null,
+    requiredExtraBeds: overflow.requiredExtraBeds,
+    maxExtraBeds,
+    maxTotalGuests,
+    effectiveMax
   };
 }
