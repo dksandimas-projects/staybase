@@ -681,7 +681,7 @@ export function BookingPage() {
       (memberProfile?.isMember && memberProfile.phone
         ? memberProfile.phone
         : ""),
-    guestCount: String((Number(searchParams.get("adults")) || (Number(searchParams.get("guests")) || 2)) + Number(searchParams.get("children") ?? 0)),
+    guestCount: String(initialAdults + Number(searchParams.get("children") ?? 0)),
     // Per feat/special-requests-redirect (2026-08-21): the
     // `requests` field is gone. The guest now sees the redirect
     // card on the form (and again on the confirmation page).
@@ -2233,7 +2233,10 @@ export function BookingPage() {
           // (total) + optional `numAdults` + `numChildren`
           // (split). We send the total from the Step 2 field
           // (or the derived `guests = adults + numChildren`).
-          guests: Number(guestDetails.guestCount) || guests,
+          guests:
+            distributedRoomCart.reduce((sum, room) => sum + room.numAdults + room.numChildren, 0) ||
+            Number(guestDetails.guestCount) ||
+            guests,
           // Per BR-03 (2026-10-12, decision #232): the
           // legacy top-level `hasBreakfast` +
           // `breakfastIncludesChildren` fields are NOT
