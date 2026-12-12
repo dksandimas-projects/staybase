@@ -1848,15 +1848,14 @@ const currentStepKey = normalizeCorporateStepKey(searchParams.get("step"));
   // Phone CTAs instead of the corporate booking flow.
   if (publicHotelConfig && publicHotelConfig.corporateBookingEnabled === false) {
     return (
-      <main className="min-h-screen bg-gray-50 font-body">
-        <BookingMaintenanceCard
-          channel="corporate"
-          disabledMessage={publicHotelConfig.onlineBookingDisabledMessage}
-          messengerUrl={publicHotelConfig.messengerUrl}
-          facebookUrl={publicHotelConfig.facebookUrl}
-          frontDeskPhone={publicHotelConfig.frontDeskPhone}
-        />
-      </main>
+      <BookingMaintenanceCard
+        channel="corporate"
+        disabledMessage={publicHotelConfig.onlineBookingDisabledMessage}
+        messengerUrl={publicHotelConfig.messengerUrl}
+        facebookUrl={publicHotelConfig.facebookUrl}
+        frontDeskPhone={publicHotelConfig.frontDeskPhone}
+        supportEmail={publicHotelConfig.supportEmail}
+      />
     );
   }
 
