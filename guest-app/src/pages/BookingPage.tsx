@@ -5009,19 +5009,11 @@ const addOnsTotal = breakfastTotal + otherAddOnTotal;
 	                              Up to {type.maxExtraBeds} extra person{Number(type.maxExtraBeds) === 1 ? "" : "s"}
 	                            </span>
 	                          ) : null}
-                          {(() => {
-                            const naturalMax =
-                              typeMaxCapacity
-                              + (Number(type.maxChildren) || 0)
-                              + (Number(type.maxExtraBeds) || 0);
-                            const hardCap = normalizeMaxTotalGuests(type.maxTotalGuests);
-                            const effectiveMax = hardCap !== null ? Math.min(naturalMax, hardCap) : naturalMax;
-                            return effectiveMax > 0 ? (
-                              <span className="inline-flex items-center rounded-full bg-gray-100 px-2.5 py-0.5 text-xs font-semibold text-gray-700">
-                                Max {effectiveMax} {effectiveMax === 1 ? "person" : "persons"} per room
-                              </span>
-                            ) : null;
-                          })()}
+                          {normalizeMaxTotalGuests(type.maxTotalGuests) !== null ? (
+                            <span className="inline-flex items-center rounded-full bg-gray-100 px-2.5 py-0.5 text-xs font-semibold text-gray-700">
+                              Max {normalizeMaxTotalGuests(type.maxTotalGuests)} {normalizeMaxTotalGuests(type.maxTotalGuests) === 1 ? "person" : "persons"} per room
+                            </span>
+                          ) : null}
                           <span className="flex items-center gap-2">
                             <CalendarDays size={16} className="text-primary" />
                             {nights} {nights === 1 ? "night" : "nights"}
@@ -5080,11 +5072,16 @@ const addOnsTotal = breakfastTotal + otherAddOnTotal;
                                 ? <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-700" data-testid={`room-type-fit-${type.value}`}>Tight — at the cap</span>
                                 : <span className="inline-flex items-center gap-1 rounded-full bg-red-100 px-2.5 py-1 text-xs font-semibold text-red-700" data-testid={`room-type-fit-${type.value}`}>Doesn't fit your group</span>;
                           const typeMaxTotalGuests = normalizeMaxTotalGuests(type.maxTotalGuests);
+                          const hasOtherRoomTypesInCart = distributedRoomCart.length > typeQuantity;
                           const exceedsHardTotalCap =
                             typeMaxTotalGuests !== null
                             && typeQuantity > 0
+                            && (!hasOtherRoomTypesInCart || !cartDistributionComplete)
                             && numAdults + numChildren > typeQuantity * typeMaxTotalGuests;
-                          const needMore = fit.state === "doesnt-fit" && fit.roomsNeeded > typeQuantity;
+                          const needMore =
+                            fit.state === "doesnt-fit"
+                            && fit.roomsNeeded > typeQuantity
+                            && (!hasOtherRoomTypesInCart || !cartDistributionComplete);
                           return (
                             <div className="mt-3 flex flex-wrap items-center gap-2" aria-live="polite">
                               {chip}
@@ -5424,6 +5421,16 @@ const addOnsTotal = breakfastTotal + otherAddOnTotal;
                                   >
                                     {type.label} needs {softFloor} extra person{softFloor === 1 ? "" : "s"} to fit your group. You can add up to {typeMaxExtraBeds} here.
                                   </p>
+                                ) : distributedRoomCart.length === 1 && typeQuantity === 1 && !cartDistributionComplete && !overCap && softFloor > userExtraBeds && (() => {
+                                  const hardCap = normalizeMaxTotalGuests(type.maxTotalGuests);
+                                  return hardCap === null || guests <= hardCap;
+                                })() ? (
+                                  <p
+                                    className="rounded-lg bg-amber-50 p-3 text-xs font-medium text-amber-700"
+                                    role="status"
+                                  >
+                                    Tick &ldquo;Add an extra person&rdquo; to fit all {guests} guests in this room.
+                                  </p>
                                 ) : null}
                               </div>
                             );
@@ -5518,7 +5525,7 @@ const addOnsTotal = breakfastTotal + otherAddOnTotal;
                                 >
                                   {type.label} needs {softFloor} extra person{softFloor === 1 ? "" : "s"} to fit your group. You can add up to {typeMaxExtraBeds} here.
                                 </p>
-                              ) : typeQuantity === 1 && !overCap && softFloor > userExtraBeds && (() => {
+                              ) : distributedRoomCart.length === 1 && typeQuantity === 1 && !cartDistributionComplete && !overCap && softFloor > userExtraBeds && (() => {
                                 const hardCap = normalizeMaxTotalGuests(type.maxTotalGuests);
                                 return hardCap === null || guests <= hardCap;
                               })() ? (
