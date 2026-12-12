@@ -61,6 +61,9 @@ export type BookingHistoryEventKind =
   | "payment-confirmed"
   | "payment-rejected"
   | "payment-recorded"
+  | "payment-voided"
+  | "payment-corrected"
+  | "booking-edited"
   | "refund-recorded"
   | "store-order"
   | "early-checkin"
@@ -796,6 +799,29 @@ export function onsitePaymentEvent(
   const subjectParts = [methodLabel, txRef ? `Ref ${txRef}` : null].filter(Boolean);
   const recordedBy = asText(data.recordedBy);
   const approvedBy = asText(data.approvedBy);
+  const isVoided = data.voided === true;
+  const voidReason = asText(data.voidReason);
+  const voidedBy = asText(data.voidedBy);
+
+  if (isVoided) {
+    return {
+      id: `payment:${asText(data.id) || fallbackId}`,
+      kind: "payment-voided",
+      at: toIsoTimestamp(data.recordedAt),
+      actorUid: staffUidFrom(voidedBy) || staffUidFrom(recordedBy) || staffUidFrom(approvedBy) || null,
+      actorRole: null,
+      actorName: null,
+      summary: "Voided payment",
+      subject: subjectParts.length > 0 ? subjectParts.join(" · ") : null,
+      serviceDate: null,
+      guestIndex: null,
+      reason: voidReason || reason || null,
+      note: note || null,
+      amount,
+      quantity: null,
+      lateChange: false
+    };
+  }
 
   return {
     id: `payment:${asText(data.id) || fallbackId}`,
@@ -818,6 +844,50 @@ export function onsitePaymentEvent(
     quantity: null,
     lateChange: false
   };
+}
+
+/**
+ * Approved booking edits & payment corrections stamped in `booking.editHistory[]`.
+ */
+export function editHistoryEvents(booking: unknown): BookingHistoryEvent[] {
+  if (!booking || typeof booking !== "object") return [];
+  const data = booking as Record<string, unknown>;
+  if (!Array.isArray(data.editHistory)) return [];
+
+  const events: BookingHistoryEvent[] = [];
+  data.editHistory.forEach((raw, index) => {
+    if (!raw || typeof raw !== "object") return;
+    const entry = raw as Record<string, unknown>;
+    const kind = asText(entry.kind);
+    const isPayment = kind === "payment-correction";
+    const summary = isPayment ? "Corrected payment" : "Edited booking";
+    const subject = asText(entry.summary) || null;
+    const reason = asText(entry.reason) || null;
+    const actorUid =
+      staffUidFrom(asText(entry.approvedBy)) || staffUidFrom(asText(entry.requestedBy)) || null;
+    const actorName = asText(entry.approvedByName) || asText(entry.requestedByName) || null;
+    const delta = asNumber(entry.priceDelta);
+
+    events.push({
+      id: `edit:${asText(entry.requestId) || index}`,
+      kind: isPayment ? "payment-corrected" : "booking-edited",
+      at: toIsoTimestamp(entry.approvedAt),
+      actorUid,
+      actorRole: actorUid ? "admin" : null,
+      actorName,
+      summary,
+      subject,
+      serviceDate: null,
+      guestIndex: null,
+      reason,
+      note: null,
+      amount: delta !== null && delta !== 0 ? delta : null,
+      quantity: null,
+      lateChange: false
+    });
+  });
+
+  return events;
 }
 
 /**

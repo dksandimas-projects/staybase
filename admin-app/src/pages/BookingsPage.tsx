@@ -77,6 +77,7 @@ import {
   buildStaffNameMap,
   staffNameFor,
   doesStorePaymentMethodRequireReference,
+  BOOKING_EDIT_ALLOWED_STATUSES,
   type DiscountType,
   type HotelContact
 } from "@spark-inn/shared";
@@ -161,6 +162,9 @@ import {
 // Per ATR-08 follow-up (2026-11-21): the booking drawer's HISTORY
 // tab — the per-booking timeline of who changed what, and when.
 import { BookingHistoryTab } from "../components/BookingHistoryTab";
+import { BookingEditModal } from "../components/BookingEditModal";
+import { PaymentCorrectionModal } from "../components/PaymentCorrectionModal";
+import { PendingBookingEditCard } from "../components/PendingBookingEditCard";
 // Per SR-01..05 (2026-10-12): the read-only "Guest
 // special requests" block in the booking drawer. The
 // staff `BookingSpecialRequestsEditor` stays for
@@ -213,7 +217,8 @@ import {
   LogOut,
   MessageSquareText,
   Copy,
-  Check
+  Check,
+  Pencil
 } from "lucide-react";
 
 const RESCHEDULABLE_STATUSES = ["pending", "payment-uploaded", "payment-confirmed", "confirmed", "checked-in"];
@@ -864,6 +869,11 @@ export function BookingsPage() {
     extendStayBooking,
     // Per RAR-01 (decision #323): the pre-assigned room override.
     assignBookingRoom,
+    bookingEditRequests,
+    createBookingEditRequest,
+    withdrawBookingEditRequest,
+    approveBookingEditRequest,
+    rejectBookingEditRequest,
     vouchers,
     corporateCodes,
     paymentMethods,
@@ -1018,7 +1028,7 @@ export function BookingsPage() {
   const setActiveMainTab = (tab: "bookings" | "store") => writeParams({ tab: tab === "store" ? "store" : null });
 
   // FSO-06: Booking quick views + filter state (synced to URL)
-  type BookingQuickView = "all" | "needs-attention" | "arrivals-today" | "departures-today" | "in-house" | "upcoming" | "balance-due" | "cancelled";
+  type BookingQuickView = "all" | "needs-attention" | "pending-edits" | "arrivals-today" | "departures-today" | "in-house" | "upcoming" | "balance-due" | "cancelled";
   const bookingQuickView = readParam("bqv", "all") as BookingQuickView;
   const setBookingQuickView = (v: BookingQuickView) => writeParams({ bqv: v === "all" ? null : v, bs: null });
   const bookingSearch = readParam("bq", "");
@@ -1857,6 +1867,26 @@ export function BookingsPage() {
   const [chargeNote, setChargeNote] = useState("");
   const [isSavingCharge, setIsSavingCharge] = useState(false);
   const [showChargeModal, setShowChargeModal] = useState(false);
+  const [showEditBookingModal, setShowEditBookingModal] = useState(false);
+  const [paymentCorrectionTarget, setPaymentCorrectionTarget] = useState<OnsitePayment | null>(null);
+
+  const pendingEditRequests = useMemo(
+    () => bookingEditRequests.filter((r) => r.status === "pending"),
+    [bookingEditRequests]
+  );
+  const pendingEditBookingIds = useMemo(
+    () => new Set(pendingEditRequests.map((r) => r.bookingId)),
+    [pendingEditRequests]
+  );
+  const pendingEditReservationIds = useMemo(
+    () =>
+      new Set(
+        pendingEditRequests
+          .map((r) => r.reservationId)
+          .filter((id): id is string => Boolean(id))
+      ),
+    [pendingEditRequests]
+  );
 
   const selectedFolioBookingIds = useMemo(() => {
     if (!selectedBooking?.id) return [];
@@ -2026,6 +2056,7 @@ export function BookingsPage() {
           const data = paymentDoc.data();
           return {
             id: `${source.key}:${paymentDoc.id}`,
+            path: paymentDoc.ref.path,
             type: data.type === "refund" || Number(data.amount || 0) < 0 ? "refund" : "payment",
             amount: Number(data.amount || 0),
             method: String(data.method || ""),
@@ -2038,7 +2069,13 @@ export function BookingsPage() {
               ? data.recordedAt.toISOString()
               : data.recordedAt?.toDate
                 ? data.recordedAt.toDate().toISOString()
-                : String(data.recordedAt || "")
+                : String(data.recordedAt || ""),
+            voided: data.voided === true,
+            voidedAt: data.voidedAt?.toDate ? data.voidedAt.toDate().toISOString() : typeof data.voidedAt === "string" ? data.voidedAt : null,
+            voidedBy: data.voidedBy ? String(data.voidedBy) : null,
+            voidReason: data.voidReason ? String(data.voidReason) : null,
+            replacedByPaymentId: data.replacedByPaymentId ? String(data.replacedByPaymentId) : null,
+            replacesPaymentId: data.replacesPaymentId ? String(data.replacesPaymentId) : null,
           };
         }));
         emitPayments();
@@ -2553,6 +2590,22 @@ export function BookingsPage() {
                 </span>
               );
             })()}
+            {(() => {
+              const hasPendingEdit =
+                row.listRowKind === "reservation"
+                  ? (row.reservationId && pendingEditReservationIds.has(row.reservationId)) ||
+                    (row.listChildBookings || []).some((child) => pendingEditBookingIds.has(child.id))
+                  : pendingEditBookingIds.has(row.id);
+              if (!hasPendingEdit) return null;
+              return (
+                <span
+                  data-testid="row-pending-edit-badge"
+                  className="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800 ring-1 ring-inset ring-amber-300"
+                >
+                  Pending edit
+                </span>
+              );
+            })()}
             {eckRequestedRooms.length > 0 && (
               <span
                 title={
@@ -2644,8 +2697,11 @@ export function BookingsPage() {
           (booking.status === "pending" && booking.checkIn <= today) ||
           (booking.earlyCheckIn?.status === "requested") ||
           (booking.status === "checked-in" && booking.checkOut < today) ||
-          (booking.status === "checked-out" && folio.balance > 0)
+          (booking.status === "checked-out" && folio.balance > 0) ||
+          pendingEditBookingIds.has(booking.id)
         );
+      case "pending-edits":
+        return pendingEditBookingIds.has(booking.id);
       case "arrivals-today":
         return booking.checkIn === today && ["confirmed", "checked-in"].includes(booking.status);
       case "departures-today":
@@ -6337,6 +6393,7 @@ export function BookingsPage() {
   const bookingQuickViews: { id: BookingQuickView; label: string; desc: string }[] = [
     { id: "all", label: "All bookings", desc: "All reservations" },
     { id: "needs-attention", label: "Needs attention", desc: "Actionable records" },
+    { id: "pending-edits", label: "Pending edits", desc: "Awaiting admin approval" },
     { id: "arrivals-today", label: "Arrivals today", desc: "Checking in today" },
     { id: "departures-today", label: "Departures today", desc: "Checking out today" },
     { id: "in-house", label: "In house", desc: "Currently checked in" },
@@ -7290,6 +7347,35 @@ export function BookingsPage() {
                 >
                   {mrbReservationTab === "folio" && (
                     <div className="space-y-4">
+                      {pendingEditRequests
+                        .filter(
+                          (req) =>
+                            req.kind === "payment-correction" &&
+                            req.reservationId === selectedReservationContext.reservationId
+                        )
+                        .map((req) => (
+                          <PendingBookingEditCard
+                            key={req.id}
+                            request={req}
+                            isAdmin={currentUser?.role === "admin"}
+                            currentUid={currentUser?.uid || ""}
+                            onApprove={async (input) => {
+                              const res = await approveBookingEditRequest(input);
+                              if (res.success) toast.success("Payment correction approved", "Void & replace applied.");
+                              return res;
+                            }}
+                            onReject={async (input) => {
+                              const res = await rejectBookingEditRequest(input);
+                              if (res.success) toast.info("Payment correction rejected", "Request marked rejected.");
+                              return res;
+                            }}
+                            onWithdraw={async (id) => {
+                              const res = await withdrawBookingEditRequest(id);
+                              if (res.success) toast.info("Edit request withdrawn", "Request cancelled.");
+                              return res;
+                            }}
+                          />
+                        ))}
                       {/* Reservation Folio Summary + Uploaded proof */}
                       <div className="grid gap-4 lg:grid-cols-[1fr_1.4fr]">
                         <div className="space-y-4 rounded-card border border-gray-200 bg-white p-4 shadow-sm">
@@ -7610,20 +7696,37 @@ export function BookingsPage() {
                             {selectedBookingPayments.length > 0 ? (
                               <div className="divide-y divide-gray-100 rounded-lg border border-gray-200 bg-gray-50/50 p-3 space-y-2">
                                 {selectedBookingPayments.map((pay) => (
-                                  <div key={pay.id} className="pt-2 first:pt-0 flex justify-between items-center text-xs">
-                                    <div>
-                                      <p className="font-semibold text-gray-800">
+                                  <div key={pay.id} className="pt-2 first:pt-0 flex justify-between items-center gap-2 text-xs">
+                                    <div className="min-w-0 flex-1">
+                                      <p className={`font-semibold ${pay.voided ? "line-through text-gray-400" : "text-gray-800"}`}>
                                         {pay.type === "refund" ? `Refund — ${pay.reason || pay.note}` : pay.note || "Onsite Payment"}
+                                        {pay.voided && (
+                                          <span className="ml-1.5 inline-block rounded bg-gray-200 px-1.5 py-0.5 text-[9px] font-bold uppercase text-gray-600 no-underline">
+                                            Voided
+                                          </span>
+                                        )}
                                       </p>
                                       <p className="text-[9px] text-gray-400">
                                         {pay.recordedAt.split("T")[0]} via {getOnsitePaymentMethodLabel(pay.method)}
                                         {pay.transactionReference ? ` · Ref: ${pay.transactionReference}` : ""}
                                         {pay.approvedBy ? ` · approved by ${pay.approvedBy}` : ""}
+                                        {pay.voided && pay.voidReason ? ` · Void reason: ${pay.voidReason}` : ""}
                                       </p>
                                     </div>
-                                    <span className={`font-bold ${pay.type === "refund" ? "text-red-600" : "text-green-700"}`}>
-                                      {pay.amount >= 0 ? "+" : ""}{formatPrice(pay.amount)}
-                                    </span>
+                                    <div className="flex items-center gap-2 shrink-0">
+                                      <span className={`font-bold ${pay.voided ? "line-through text-gray-400" : pay.type === "refund" ? "text-red-600" : "text-green-700"}`}>
+                                        {pay.amount >= 0 ? "+" : ""}{formatPrice(pay.amount)}
+                                      </span>
+                                      {pay.type !== "refund" && pay.amount > 0 && !pay.voided && pay.path && (BOOKING_EDIT_ALLOWED_STATUSES as readonly string[]).includes(selectedBooking.status) && (
+                                        <button
+                                          type="button"
+                                          onClick={() => setPaymentCorrectionTarget(pay)}
+                                          className="min-h-[32px] rounded border border-gray-250 bg-white px-2 text-[10px] font-semibold text-gray-700 hover:bg-gray-50"
+                                        >
+                                          {currentUser?.role === "admin" ? "Correct" : "Request correction"}
+                                        </button>
+                                      )}
+                                    </div>
                                   </div>
                                 ))}
                               </div>
@@ -8975,6 +9078,32 @@ export function BookingsPage() {
 
             {/* Onsite payments ledger */}
             <div className="space-y-3.5 rounded-card border border-gray-200 bg-white p-4">
+              {!selectedReservationContext &&
+                pendingEditRequests
+                  .filter((req) => req.bookingId === selectedBooking.id && req.kind === "payment-correction")
+                  .map((req) => (
+                    <PendingBookingEditCard
+                      key={req.id}
+                      request={req}
+                      isAdmin={currentUser?.role === "admin"}
+                      currentUid={currentUser?.uid || ""}
+                      onApprove={async (input) => {
+                        const res = await approveBookingEditRequest(input);
+                        if (res.success) toast.success("Payment correction approved", "Void & replace applied.");
+                        return res;
+                      }}
+                      onReject={async (input) => {
+                        const res = await rejectBookingEditRequest(input);
+                        if (res.success) toast.info("Payment correction rejected", "Request marked rejected.");
+                        return res;
+                      }}
+                      onWithdraw={async (id) => {
+                        const res = await withdrawBookingEditRequest(id);
+                        if (res.success) toast.info("Edit request withdrawn", "Request cancelled.");
+                        return res;
+                      }}
+                    />
+                  ))}
               <div>
                 <h3 className="text-xs font-bold text-gray-900">Payment history</h3>
                 <p className="mt-1 text-[11px] text-gray-500">Immutable onsite collections and refunds.</p>
@@ -8985,16 +9114,37 @@ export function BookingsPage() {
                   const paymentList = (
                     <div className="divide-y divide-gray-100 border border-gray-200 rounded-lg p-3 space-y-2 bg-gray-50/50">
                       {selectedBookingPayments.map((pay) => (
-                        <div key={pay.id} className="pt-2 first:pt-0 flex justify-between items-center text-xs">
-                          <div>
-                            <p className="font-semibold text-gray-800">{pay.type === "refund" ? `Refund — ${pay.reason || pay.note}` : pay.note || "Onsite Payment"}</p>
+                        <div key={pay.id} className="pt-2 first:pt-0 flex justify-between items-center gap-2 text-xs">
+                          <div className="min-w-0 flex-1">
+                            <p className={`font-semibold ${pay.voided ? "line-through text-gray-400" : "text-gray-800"}`}>
+                              {pay.type === "refund" ? `Refund — ${pay.reason || pay.note}` : pay.note || "Onsite Payment"}
+                              {pay.voided && (
+                                <span className="ml-1.5 inline-block rounded bg-gray-200 px-1.5 py-0.5 text-[9px] font-bold uppercase text-gray-600 no-underline">
+                                  Voided
+                                </span>
+                              )}
+                            </p>
                             <p className="text-[9px] text-gray-400">
                               {pay.recordedAt.split("T")[0]} via {getOnsitePaymentMethodLabel(pay.method)}
                               {pay.transactionReference ? ` · Ref: ${pay.transactionReference}` : ""}
                               {pay.approvedBy ? ` · approved by ${pay.approvedBy}` : ""}
+                              {pay.voided && pay.voidReason ? ` · Void reason: ${pay.voidReason}` : ""}
                             </p>
                           </div>
-                          <span className={`font-bold ${pay.type === "refund" ? "text-red-600" : "text-green-700"}`}>{pay.amount >= 0 ? "+" : ""}{formatPrice(pay.amount)}</span>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span className={`font-bold ${pay.voided ? "line-through text-gray-400" : pay.type === "refund" ? "text-red-600" : "text-green-700"}`}>
+                              {pay.amount >= 0 ? "+" : ""}{formatPrice(pay.amount)}
+                            </span>
+                            {pay.type !== "refund" && pay.amount > 0 && !pay.voided && pay.path && (BOOKING_EDIT_ALLOWED_STATUSES as readonly string[]).includes(selectedBooking.status) && (
+                              <button
+                                type="button"
+                                onClick={() => setPaymentCorrectionTarget(pay)}
+                                className="min-h-[32px] rounded border border-gray-250 bg-white px-2 text-[10px] font-semibold text-gray-700 hover:bg-gray-50"
+                              >
+                                {currentUser?.role === "admin" ? "Correct" : "Request correction"}
+                              </button>
+                            )}
+                          </div>
                         </div>
                       ))}
                     </div>
@@ -9574,6 +9724,44 @@ export function BookingsPage() {
 
             {/* Secondary and destructive booking actions */}
             <BookingDrawerSectionPanel section="more" activeSection={effectiveRoomSection} primary className="border-t border-gray-150 pt-4">
+              {pendingEditRequests
+                .filter((req) => req.bookingId === selectedBooking.id && req.kind === "booking-edit")
+                .map((req) => (
+                  <PendingBookingEditCard
+                    key={req.id}
+                    request={req}
+                    isAdmin={currentUser?.role === "admin"}
+                    currentUid={currentUser?.uid || ""}
+                    showRoomBadge={Boolean(selectedReservationContext)}
+                    onApprove={async (input) => {
+                      const res = await approveBookingEditRequest(input);
+                      if (res.success) toast.success("Booking edit approved", "Changes applied to booking.");
+                      return res;
+                    }}
+                    onReject={async (input) => {
+                      const res = await rejectBookingEditRequest(input);
+                      if (res.success) toast.info("Booking edit rejected", "Request marked rejected.");
+                      return res;
+                    }}
+                    onWithdraw={async (id) => {
+                      const res = await withdrawBookingEditRequest(id);
+                      if (res.success) toast.info("Edit request withdrawn", "Request cancelled.");
+                      return res;
+                    }}
+                  />
+                ))}
+              {(BOOKING_EDIT_ALLOWED_STATUSES as readonly string[]).includes(selectedBooking.status) && (
+                <button
+                  type="button"
+                  data-testid="edit-booking-button"
+                  onClick={() => setShowEditBookingModal(true)}
+                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-gray-250 bg-white px-4 text-xs font-bold text-gray-700 transition hover:bg-gray-50"
+                >
+                  <Pencil size={15} className="text-primary" aria-hidden="true" />
+                  Edit Booking / Override Rate
+                  {renderActionScope("room")}
+                </button>
+              )}
               {/* Per CWB-04 / decision #122 (2026-07-23):
                   secondary entry point for the confirm-with-
                   balance flow. In MRB mode this lives in Section 2
@@ -12194,6 +12382,51 @@ export function BookingsPage() {
           />
         ) : null}
       </Modal>
+
+      {showEditBookingModal && selectedBooking && (
+        <BookingEditModal
+          booking={selectedBooking}
+          rooms={rooms}
+          roomTypeLabels={roomTypeLabels}
+          isAdmin={currentUser?.role === "admin"}
+          hasPendingEdit={pendingEditBookingIds.has(selectedBooking.id)}
+          onClose={() => setShowEditBookingModal(false)}
+          onSubmit={async (payload) => {
+            const res = await createBookingEditRequest(payload);
+            if (res.success) {
+              if (res.data?.appliedImmediately) {
+                toast.success("Booking updated", "Edit applied immediately.");
+              } else {
+                toast.success("Edit request submitted", "Awaiting admin approval.");
+              }
+            }
+            return res;
+          }}
+        />
+      )}
+
+      {paymentCorrectionTarget && selectedBooking && (
+        <PaymentCorrectionModal
+          bookingId={selectedBooking.id}
+          bookingRef={selectedBooking.bookingRef}
+          payment={paymentCorrectionTarget}
+          paymentMethods={onsitePaymentMethodOptions}
+          isAdmin={currentUser?.role === "admin"}
+          hasPendingEdit={pendingEditBookingIds.has(selectedBooking.id)}
+          onClose={() => setPaymentCorrectionTarget(null)}
+          onSubmit={async (payload) => {
+            const res = await createBookingEditRequest(payload);
+            if (res.success) {
+              if (res.data?.appliedImmediately) {
+                toast.success("Payment corrected", "Original entry voided and replacement recorded.");
+              } else {
+                toast.success("Correction requested", "Awaiting admin approval.");
+              }
+            }
+            return res;
+          }}
+        />
+      )}
     </>
   );
 }

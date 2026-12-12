@@ -109,6 +109,12 @@ export interface PaymentLedgerDoc {
   category?: "cancellation" | "breakfast" | null;
   /** BR-01 breakfast refund context, when the refund was meal-driven. */
   breakfastRefundContext?: import("@spark-inn/shared").BreakfastRefundContext | null;
+  voided?: boolean;
+  voidedAt?: string | null;
+  voidedBy?: string | null;
+  voidReason?: string | null;
+  replacedByPaymentId?: string | null;
+  replacesPaymentId?: string | null;
 }
 
 /**
@@ -118,6 +124,7 @@ export interface PaymentLedgerDoc {
  */
 export interface LedgerPayment {
   id: string;
+  path?: string;
   type: "payment" | "refund";
   amount: number;
   method: string;
@@ -143,6 +150,12 @@ export interface LedgerPayment {
   recordedAt: string;
   category?: "cancellation" | "breakfast" | null;
   breakfastRefundContext?: import("@spark-inn/shared").BreakfastRefundContext | null;
+  voided?: boolean;
+  voidedAt?: string | null;
+  voidedBy?: string | null;
+  voidReason?: string | null;
+  replacedByPaymentId?: string | null;
+  replacesPaymentId?: string | null;
 }
 
 /**
@@ -224,7 +237,24 @@ export function normalizeLedgerDoc(
     category:
       data.category === "breakfast" || data.category === "cancellation" ? data.category : null,
     breakfastRefundContext:
-      (data.breakfastRefundContext as PaymentLedgerDoc["breakfastRefundContext"]) ?? null
+      (data.breakfastRefundContext as PaymentLedgerDoc["breakfastRefundContext"]) ?? null,
+    voided: data.voided === true,
+    voidedAt:
+      data.voidedAt && typeof (data.voidedAt as { toDate?: unknown }).toDate === "function"
+        ? (data.voidedAt as { toDate: () => Date }).toDate().toISOString()
+        : typeof data.voidedAt === "string"
+        ? data.voidedAt
+        : null,
+    voidedBy: typeof data.voidedBy === "string" && data.voidedBy ? data.voidedBy : null,
+    voidReason: typeof data.voidReason === "string" && data.voidReason ? data.voidReason : null,
+    replacedByPaymentId:
+      typeof data.replacedByPaymentId === "string" && data.replacedByPaymentId
+        ? data.replacedByPaymentId
+        : null,
+    replacesPaymentId:
+      typeof data.replacesPaymentId === "string" && data.replacesPaymentId
+        ? data.replacesPaymentId
+        : null,
   };
 }
 
@@ -252,6 +282,7 @@ export function buildBookingPaymentIndex(
     if (!doc.bookingId) continue;
     const entry: LedgerPayment = {
       id: doc.path,
+      path: doc.path,
       type: doc.type,
       amount: doc.amount,
       method: doc.method,
@@ -265,7 +296,13 @@ export function buildBookingPaymentIndex(
       recordedBy: doc.recordedBy,
       recordedAt: doc.recordedAt,
       category: doc.category ?? null,
-      breakfastRefundContext: doc.breakfastRefundContext ?? null
+      breakfastRefundContext: doc.breakfastRefundContext ?? null,
+      voided: doc.voided === true,
+      voidedAt: doc.voidedAt ?? null,
+      voidedBy: doc.voidedBy ?? null,
+      voidReason: doc.voidReason ?? null,
+      replacedByPaymentId: doc.replacedByPaymentId ?? null,
+      replacesPaymentId: doc.replacesPaymentId ?? null,
     };
     (byBooking[doc.bookingId] = byBooking[doc.bookingId] || []).push(entry);
   }

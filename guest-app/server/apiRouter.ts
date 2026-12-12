@@ -4,6 +4,12 @@ import { loadBotProtectionMode } from "./lib/botProtection-settings";
 import { sendBookingTrigger } from "./handlers/email";
 import { writeNotification } from "./lib/notifications";
 import { getConfiguredBookingRefPrefix, handleAddPayment, handleAddRefund, handleAddRoomToReservation, handleApplyBookingDiscount, handleApplyReservationDiscount, handleAssignBookingRoom, handleCancelBooking, handleCancelPreview, handleCheckinBooking, handleCheckoutBooking, handleConfirmBooking, handleConfirmBookingWithBalance, handleCreateBooking, handleCreateWalkin, handleGetCancellationLiability, handleLookupBooking, handleMarkPaymentConfirmed, handleRecordCancellationException, handleRejectDiscount, handleRejectPayment, handleRemoveVoucher, handleRescheduleBooking, handleResolveEarlyCheckin, handleSetLouReceived, handleSetSpecialRequests, handleVerifyAndRecordPayment, handleExtendStay } from "./handlers/bookings";
+import {
+  handleApproveBookingEditRequest,
+  handleCreateBookingEditRequest,
+  handleRejectBookingEditRequest,
+  handleWithdrawBookingEditRequest,
+} from "./handlers/booking-edits";
 import { handleRoomAvailability } from "./handlers/rooms";
 import { handleCancelRoomBlock, handleCreateBulkRoomBlocks, handleCreateRoomBlock, handleUpdateRoomBlock } from "./handlers/room-blocks";
 import { handleAcquireStaffInventoryHold, handleExtendStaffInventoryHold, handleReleaseStaffInventoryHold } from "./handlers/staff-inventory-holds";
@@ -957,6 +963,33 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     (req as any).staff = authResult;
 
     return await handleAddRoomToReservation(req, res);
+  }
+
+  // Per Milestone D (#11 Booking Edit, Rate Override & Payment Correction):
+  if (domain === "bookings" && action === "edit-request" && req.method === "POST") {
+    if (process.env.NODE_ENV !== "test" && isRateLimited(`bookings-edit-request:${ip}`, 30, 60000)) {
+      return res.status(429).json({ success: false, error: "Too many booking edit requests. Please try again in a minute." });
+    }
+
+    const authResult = await authenticateStaff(req);
+    if (!authResult.success) {
+      return res.status(authResult.error?.includes("Forbidden") ? 403 : 401).json({ success: false, error: authResult.error });
+    }
+    (req as any).staff = authResult;
+
+    const subAction = pathSegments[2];
+    if (!subAction) {
+      return await handleCreateBookingEditRequest(req, res);
+    }
+    if (subAction === "withdraw") {
+      return await handleWithdrawBookingEditRequest(req, res);
+    }
+    if (subAction === "approve") {
+      return await handleApproveBookingEditRequest(req, res);
+    }
+    if (subAction === "reject") {
+      return await handleRejectBookingEditRequest(req, res);
+    }
   }
 
   if (domain === "room-blocks" && ["create", "create-bulk", "update", "cancel"].includes(action) && req.method === "POST") {

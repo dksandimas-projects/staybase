@@ -56,6 +56,8 @@ service cloud.firestore {
         "bookings.discount-verify",
         "bookings.discount-reject",
         "bookings.update",
+        "bookings.edit-approved",
+        "bookings.payment-corrected",
         "rooms.create",
         "rooms.update",
         "rooms.delete",
@@ -1236,6 +1238,14 @@ service cloud.firestore {
       // server + read by Admin (for the
       // audit-log view in Settings).
       allow read: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    // Per Milestone D (#11 Booking Edit, Rate Override & Payment Correction):
+    // Staff can read pending/resolved edit requests; all writes go through
+    // server Admin SDK endpoints (`/api/bookings/edit-request*`).
+    match /bookingEditRequests/{requestId} {
+      allow read: if isStaff();
       allow create, update, delete: if false;
     }
   }

@@ -75,6 +75,8 @@ export interface PaidAmountLedgerEntry {
    * `bookingId` field — they are attributed by their PATH.
    */
   bookingId?: string | null;
+  /** Voided payment entries (via Payment Correction) are excluded from totals. */
+  voided?: boolean | null;
 }
 
 /**
@@ -89,7 +91,7 @@ export function sumLedgerEntryAmounts(
 ): number {
   let sum = 0;
   for (const entry of entries || []) {
-    if (!entry) continue;
+    if (!entry || entry.voided === true) continue;
     const amount = Number(entry.amount || 0);
     if (!Number.isFinite(amount)) continue;
     sum += amount;

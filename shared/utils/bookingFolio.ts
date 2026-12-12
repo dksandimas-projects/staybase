@@ -62,10 +62,18 @@ export function isUnpaidRefund(entry: {
  * Pending refunds are excluded (see `isUnpaidRefund`).
  */
 export function sumCollectedPayments(
-  entries: ReadonlyArray<{ amount?: number | null; type?: string | null; status?: string | null }>
+  entries: ReadonlyArray<{
+    amount?: number | null;
+    type?: string | null;
+    status?: string | null;
+    voided?: boolean | null;
+  }>
 ): number {
   return entries.reduce(
-    (sum, entry) => (isUnpaidRefund(entry) ? sum : sum + (Number(entry.amount) || 0)),
+    (sum, entry) =>
+      entry.voided === true || isUnpaidRefund(entry)
+        ? sum
+        : sum + (Number(entry.amount) || 0),
     0
   );
 }
@@ -141,6 +149,8 @@ export interface FolioLivePayment {
   status?: string | null;
   /** `refund` for a refund entry; omitted (or `payment`) for a payment. */
   type?: string | null;
+  /** Voided payment entries (via Payment Correction) are excluded from folio totals. */
+  voided?: boolean | null;
 }
 export type FolioLivePayments = FolioLivePayment[];
 

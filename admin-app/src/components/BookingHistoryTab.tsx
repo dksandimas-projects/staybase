@@ -60,6 +60,7 @@ import {
   bookingHistoryActorLabel,
   bookingMilestoneEvents,
   buildStaffNameMap,
+  editHistoryEvents,
   incidentalChargeEvent,
   mergeBookingHistoryEvents,
   onsitePaymentEvent,
@@ -107,8 +108,11 @@ function EventIcon({ event }: { event: BookingHistoryEvent }) {
     case "payment-confirmed":
     case "payment-rejected":
     case "payment-recorded":
+    case "payment-voided":
+    case "payment-corrected":
     case "refund-recorded":
       return <CreditCard size={14} className={className} aria-hidden="true" />;
+    case "booking-edited":
     case "room-change":
       return <BedDouble size={14} className={className} aria-hidden="true" />;
     case "confirmed":
@@ -228,6 +232,24 @@ export function BookingHistoryTab({
     [scopedRooms, isMultiRoom]
   );
 
+  const editEvents = useMemo(
+    () =>
+      scopedRooms.flatMap((room) =>
+        editHistoryEvents(room).map((event) =>
+          isMultiRoom
+            ? {
+                ...event,
+                id: `${room.id}:${event.id}`,
+                subject: event.subject
+                  ? `Room ${room.roomNumber || "?"} · ${event.subject}`
+                  : `Room ${room.roomNumber || "?"}`,
+              }
+            : event
+        )
+      ),
+    [scopedRooms, isMultiRoom]
+  );
+
   const timeline = useMemo(
     () =>
       mergeBookingHistoryEvents(
@@ -236,7 +258,8 @@ export function BookingHistoryTab({
         isMultiRoom && roomFilter !== "all" ? [] : paymentEvents,
         storeOrderEvents,
         milestoneEvents,
-        rescheduleEvents
+        rescheduleEvents,
+        editEvents
       ),
     [
       trailEvents,
@@ -246,7 +269,8 @@ export function BookingHistoryTab({
       paymentEvents,
       storeOrderEvents,
       milestoneEvents,
-      rescheduleEvents
+      rescheduleEvents,
+      editEvents
     ]
   );
 
@@ -425,7 +449,13 @@ export function BookingHistoryTab({
                       </span>
                     )}
                   </p>
-                  <p className="mt-0.5 text-xs font-medium text-gray-800">
+                  <p
+                    className={`mt-0.5 text-xs font-medium ${
+                      event.kind === "payment-voided"
+                        ? "line-through text-gray-400"
+                        : "text-gray-800"
+                    }`}
+                  >
                     {event.summary}
                     {event.amount !== null && (
                       <span

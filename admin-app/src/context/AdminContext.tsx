@@ -14,7 +14,9 @@ import {
   // + additional-preferences catalogs that live alongside the
   // existing intercom quick-requests + payment methods lists.
   type BedSetupOption,
+  type BookingEditRequest,
   type BookingPreferenceOption,
+  type CreateBookingEditRequestInput,
   BROAD_DISCOUNT_SCOPE,
   CreateRoomInput,
   DEFAULT_BOOKING_SOURCES,
@@ -340,6 +342,7 @@ export interface Room {
 
 export interface OnsitePayment {
   id: string;
+  path?: string;
   type: "payment" | "refund";
   amount: number;
   method: string;
@@ -358,6 +361,12 @@ export interface OnsitePayment {
   transactionReference?: string | null;
   reason: string | null;
   approvedBy: string | null;
+  voided?: boolean;
+  voidedAt?: string | null;
+  voidedBy?: string | null;
+  voidReason?: string | null;
+  replacedByPaymentId?: string | null;
+  replacesPaymentId?: string | null;
   recordedBy: string;
   recordedAt: string;
   /**
@@ -1038,6 +1047,11 @@ export interface AdminContextType {
   // booking's `totalPrice` so the caller can show what stayed the
   // same, plus the new room identity.
   assignBookingRoom: (input: { bookingId: string; roomId: string; reason?: string }) => Promise<{ success: boolean; error?: string; data?: { roomId: string; roomNumber: string; roomType: string; totalPrice: number; unchanged: boolean } }>;
+  bookingEditRequests: BookingEditRequest[];
+  createBookingEditRequest: (input: CreateBookingEditRequestInput) => Promise<{ success: boolean; error?: string; data?: { requestId: string; status: string; appliedImmediately: boolean; emailQueued?: boolean } }>;
+  withdrawBookingEditRequest: (requestId: string) => Promise<{ success: boolean; error?: string }>;
+  approveBookingEditRequest: (input: { requestId: string; notifyGuest?: boolean }) => Promise<{ success: boolean; error?: string; data?: { status: string; emailQueued?: boolean } }>;
+  rejectBookingEditRequest: (input: { requestId: string; rejectionReason: string }) => Promise<{ success: boolean; error?: string }>;
   addOnsitePayment: (bookingId: string, paymentId: string, amount: number, method: string, note: string, transactionReference?: string) => Promise<{ success: boolean; error?: string }>;
   // Per BR-05 (2026-10-13, decision #234): the staff
   // breakfast admin-context wrappers. Each wraps the
@@ -3820,6 +3834,107 @@ export function AdminProvider({ children, idleTimeoutMs }: { children: ReactNode
       return { success: false, error: err.message || "An unexpected error occurred." };
     }
   };
+
+  // Per Milestone D (#11 Booking Edit, Rate Override & Payment Correction):
+  const [bookingEditRequests, setBookingEditRequests] = useState<BookingEditRequest[]>([]);
+  const editStaffUid = currentUser?.uid ?? null;
+  useEffect(() => {
+    if (!editStaffUid) {
+      setBookingEditRequests([]);
+      return;
+    }
+    let cancelled = false;
+    let unsubscribe: (() => void) | null = null;
+    void auth.currentUser
+      ?.getIdToken(true)
+      .then(() => {
+        if (cancelled) return;
+        const ref = collection(db, "bookingEditRequests");
+        unsubscribe = onSnapshot(
+          ref,
+          (snapshot) => {
+            const items: BookingEditRequest[] = [];
+            snapshot.forEach((docSnap) => {
+              const d = docSnap.data();
+              items.push({
+                id: docSnap.id,
+                kind: d.kind === "payment-correction" ? "payment-correction" : "booking-edit",
+                bookingId: String(d.bookingId || ""),
+                bookingRef: String(d.bookingRef || ""),
+                reservationId: d.reservationId ? String(d.reservationId) : null,
+                reservationRef: d.reservationRef ? String(d.reservationRef) : null,
+                roomNumber: d.roomNumber ? String(d.roomNumber) : null,
+                status: d.status || "pending",
+                reason: String(d.reason || ""),
+                before: d.before || {},
+                after: d.after || {},
+                changes: d.changes || {},
+                priceDelta: Number(d.priceDelta || 0),
+                requestedBy: String(d.requestedBy || ""),
+                requestedByName: String(d.requestedByName || "Staff"),
+                requestedAt:
+                  typeof d.requestedAt === "string"
+                    ? d.requestedAt
+                    : d.requestedAt && typeof d.requestedAt.toDate === "function"
+                    ? d.requestedAt.toDate().toISOString()
+                    : "",
+                resolvedBy: d.resolvedBy ? String(d.resolvedBy) : null,
+                resolvedByName: d.resolvedByName ? String(d.resolvedByName) : null,
+                resolvedAt: d.resolvedAt ? String(d.resolvedAt) : null,
+                rejectionReason: d.rejectionReason ? String(d.rejectionReason) : null,
+                notifyGuest: Boolean(d.notifyGuest),
+              });
+            });
+            items.sort((a, b) => b.requestedAt.localeCompare(a.requestedAt));
+            setBookingEditRequests(items);
+          },
+          (err) => {
+            console.error("Error listening to bookingEditRequests:", err);
+          }
+        );
+      })
+      .catch((err) => {
+        console.error("Failed to refresh token for bookingEditRequests:", err);
+      });
+    return () => {
+      cancelled = true;
+      if (unsubscribe) unsubscribe();
+    };
+  }, [editStaffUid]);
+
+  const callBookingEditApi = async (path: string, payload: unknown) => {
+    try {
+      const token = await auth.currentUser?.getIdToken(true);
+      const res = await fetch(`${getApiBaseUrl().replace(/\/$/, "")}${path}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": token ? `Bearer ${token}` : "",
+        },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        return { success: false, error: data.error || "Booking edit request failed." };
+      }
+      return { success: true, data: data.data };
+    } catch (err: any) {
+      console.error(`${path} failed:`, err);
+      return { success: false, error: err.message || "An unexpected error occurred." };
+    }
+  };
+
+  const createBookingEditRequest = (input: CreateBookingEditRequestInput) =>
+    callBookingEditApi("/api/bookings/edit-request", input);
+
+  const withdrawBookingEditRequest = (requestId: string) =>
+    callBookingEditApi("/api/bookings/edit-request/withdraw", { requestId });
+
+  const approveBookingEditRequest = (input: { requestId: string; notifyGuest?: boolean }) =>
+    callBookingEditApi("/api/bookings/edit-request/approve", input);
+
+  const rejectBookingEditRequest = (input: { requestId: string; rejectionReason: string }) =>
+    callBookingEditApi("/api/bookings/edit-request/reject", input);
 
   const createRoomBlock = async (input: { roomId: string; startDate: string; endDate: string; reason: string; notes?: string }) => {
     try {
@@ -9622,6 +9737,11 @@ adminPreviousCallRoomIdRef.current = nextCall?.roomId ?? null;
         rescheduleBooking,
         extendStayBooking,
         assignBookingRoom,
+        bookingEditRequests,
+        createBookingEditRequest,
+        withdrawBookingEditRequest,
+        approveBookingEditRequest,
+        rejectBookingEditRequest,
         addOnsitePayment,
         staffUpdateBreakfast,
         markBreakfastServed,
