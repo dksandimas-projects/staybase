@@ -2063,8 +2063,16 @@ const currentStepKey = normalizeCorporateStepKey(searchParams.get("step"));
                     <span>Occupancy</span>
                     <span className="text-gray-400 normal-case font-normal">
                       {guests} guest{guests === 1 ? "" : "s"} total
+                      {corpMaxTotalGuests !== null && distributedRoomCart.length <= 1
+                        ? ` (max ${corpMaxTotalGuests} per room)`
+                        : ""}
                     </span>
                   </div>
+                  {corpSingleRoomAtTotalCap && corpMaxTotalGuests !== null && (
+                    <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-medium text-amber-800" role="status">
+                      Maximum of {corpMaxTotalGuests} total guest{corpMaxTotalGuests === 1 ? "" : "s"} per room reached.
+                    </p>
+                  )}
                   <label className="flex items-center justify-between gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs font-semibold text-gray-700">
                     <span>Adults</span>
                     <div className="flex items-center gap-2">
