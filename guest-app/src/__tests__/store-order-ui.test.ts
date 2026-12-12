@@ -83,4 +83,25 @@ describe("IntercomPage — Spark Essentials order modal & widget wiring", () => 
   it("uses inline error feedback instead of native alert() on missing payment proof", () => {
     expect(intercomPageSource).not.toMatch(/alert\("Please upload your payment confirmation screenshot\."\)/);
   });
+
+  it("renders ChatOrderTrackerBar, supports multiple active orders, and syncs live orderStatus from chat messages", () => {
+    expect(intercomPageSource).toMatch(/<ChatOrderTrackerBar/);
+    expect(intercomPageSource).toMatch(/activeOrders\.length > 1/);
+    expect(intercomPageSource).toMatch(/latestStatusByRef/);
+    expect(intercomPageSource).toMatch(/isOrderStatusUpdate/);
+  });
+});
+
+describe("Server store handlers — real-time intercom status push", () => {
+  const storeHandlerSource = readFileSync(
+    resolve(__dirname, "../../server/handlers/store.ts"),
+    "utf8"
+  );
+
+  it("pushes live status updates into intercomSessions on confirm, dispatch, deliver, and cancel", () => {
+    expect(storeHandlerSource).toMatch(/async function pushStoreOrderStatusToIntercom/);
+    expect(storeHandlerSource).toMatch(/isOrderStatusUpdate:\s*true/);
+    const callCount = (storeHandlerSource.match(/await pushStoreOrderStatusToIntercom\(/g) || []).length;
+    expect(callCount).toBeGreaterThanOrEqual(3);
+  });
 });

@@ -101,6 +101,59 @@ const MAX_SESSION_TOKEN_LENGTH = 64;
 // collected. Both sides must name it the same way, so it lives here.
 const STORE_TENDER_DOC_ID = "delivery-tender";
 
+async function pushStoreOrderStatusToIntercom(params: {
+  roomNumber?: string;
+  bookingId?: string | null;
+  orderRef?: string;
+  status: "confirmed" | "out-for-delivery" | "delivered" | "cancelled";
+  cancellationReason?: string;
+}) {
+  try {
+    const roomNumber = String(params.roomNumber || "").trim();
+    const orderRef = String(params.orderRef || "").trim();
+    if (!roomNumber || roomNumber === "WALK-IN" || !orderRef) return;
+
+    const intercomRef = adminDb.collection("intercoms").doc(roomNumber);
+    if (typeof intercomRef?.get !== "function") return;
+    const intercomSnap = await intercomRef.get();
+    if (!intercomSnap?.exists) return;
+
+    const intercomData = intercomSnap.data() || {};
+    const sessionToken = String(intercomData.currentStayToken || "").trim();
+    const stayId = String(intercomData.currentStayId || "").trim();
+    if (!sessionToken || !stayId) return;
+    if (params.bookingId && stayId !== String(params.bookingId)) return;
+
+    const statusTextMap: Record<typeof params.status, string> = {
+      confirmed: `Order ${orderRef} has been confirmed. The front desk is preparing your items.`,
+      "out-for-delivery": `Order ${orderRef} is on the way to Room ${roomNumber}!`,
+      delivered: `Order ${orderRef} has been delivered to Room ${roomNumber}. Enjoy!`,
+      cancelled: params.cancellationReason
+        ? `Order ${orderRef} was cancelled: ${params.cancellationReason}`
+        : `Order ${orderRef} was cancelled by the front desk.`
+    };
+
+    const messagesCol = adminDb.collection("intercomSessions").doc(sessionToken).collection("messages");
+    if (typeof messagesCol?.add !== "function") return;
+
+    await messagesCol.add({
+      sender: "front-desk",
+      text: statusTextMap[params.status],
+      roomNumber,
+      currentStayId: stayId,
+      isRead: false,
+      isStoreOrder: true,
+      isOrderStatusUpdate: true,
+      isCancelledOrder: params.status === "cancelled",
+      orderRef,
+      orderStatus: params.status,
+      timestamp: new Date()
+    });
+  } catch (err) {
+    console.error("Failed to push store order status to intercom:", err);
+  }
+}
+
 export async function handleDeliverStoreOrder(req: any, res: any) {
   if (req.method !== "POST") {
     return res.status(405).json({ success: false, error: "Method not allowed." });
@@ -122,6 +175,7 @@ export async function handleDeliverStoreOrder(req: any, res: any) {
     // that was already delivered). The delivered email must fire
     // ONCE, not on every retry.
     let justDelivered = false;
+    let deliveredOrderSnapshot: Record<string, any> | null = null;
     await adminDb.runTransaction(async (transaction) => {
       const orderRef = adminDb.collection("storeOrders").doc(orderId);
       const hotelConfigRef = adminDb.collection("settings").doc("hotelConfig");
@@ -216,6 +270,7 @@ export async function handleDeliverStoreOrder(req: any, res: any) {
 
       transaction.update(orderRef, orderUpdate);
       justDelivered = true;
+      deliveredOrderSnapshot = order;
 
       if (isDirectPaid) {
         // A deterministic document id makes retries idempotent. Store tenders
@@ -300,6 +355,15 @@ export async function handleDeliverStoreOrder(req: any, res: any) {
       }
     } catch (emailErr) {
       console.error("Failed to send store-order-delivered email:", emailErr);
+    }
+
+    if (justDelivered && deliveredOrderSnapshot) {
+      await pushStoreOrderStatusToIntercom({
+        roomNumber: String((deliveredOrderSnapshot as any).roomNumber || ""),
+        bookingId: (deliveredOrderSnapshot as any).bookingId || null,
+        orderRef: String((deliveredOrderSnapshot as any).orderRef || orderId),
+        status: "delivered"
+      });
     }
 
     return res.status(200).json({ success: true, data: responseData });
@@ -723,6 +787,15 @@ export async function handleCreateStoreOrder(req: any, res: any) {
       });
     }
 
+    if (justDelivered && deliveredOrderSnapshot) {
+      await pushStoreOrderStatusToIntercom({
+        roomNumber: String((deliveredOrderSnapshot as any).roomNumber || ""),
+        bookingId: (deliveredOrderSnapshot as any).bookingId || null,
+        orderRef: String((deliveredOrderSnapshot as any).orderRef || orderId),
+        status: "delivered"
+      });
+    }
+
     return res.status(200).json({ success: true, data: responseData });
   } catch (error: any) {
     console.error("Store order creation failed:", error);
@@ -819,6 +892,7 @@ export async function handleConfirmStoreOrder(req: any, res: any) {
 
   try {
     let confirmedOrder: any = null;
+    let justConfirmed = false;
     await adminDb.runTransaction(async (transaction) => {
       const orderRefDoc = adminDb.collection("storeOrders").doc(orderId);
       const hotelConfigRef = adminDb.collection("settings").doc("hotelConfig");
@@ -910,7 +984,17 @@ export async function handleConfirmStoreOrder(req: any, res: any) {
       });
 
       confirmedOrder = { ...orderData, status: "confirmed", stockDecrementedAt: new Date() };
+      justConfirmed = true;
     });
+
+    if (justConfirmed && confirmedOrder) {
+      await pushStoreOrderStatusToIntercom({
+        roomNumber: String(confirmedOrder.roomNumber || roomNumber),
+        bookingId: confirmedOrder.bookingId || null,
+        orderRef: String(confirmedOrder.orderRef || orderRef),
+        status: "confirmed"
+      });
+    }
 
     // Per CNE-01 (2026-11-19): NO `store-order-confirmed` email.
     // The guest's Intercom panel shows the same confirmation as a
@@ -1320,6 +1404,18 @@ export async function handleStaffStoreOrderStatus(req: any, res: any) {
       } catch (emailErr) {
         console.error("Failed to send store order status email:", emailErr);
       }
+    }
+
+    if (transitioned) {
+      await pushStoreOrderStatusToIntercom({
+        roomNumber: String(transitioned.roomNumber || ""),
+        bookingId: transitioned.bookingId || null,
+        orderRef: String(transitioned.orderRef || orderId),
+        status: targetStatus as "out-for-delivery" | "cancelled",
+        cancellationReason: targetStatus === "cancelled"
+          ? (cancellationReason || "Cancelled by the front desk")
+          : undefined
+      });
     }
 
     return res.status(200).json({ success: true, data: { orderId, status: targetStatus } });

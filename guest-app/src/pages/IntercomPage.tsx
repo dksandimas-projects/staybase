@@ -35,6 +35,8 @@ import { GhostButton } from "../components/GhostButton";
 import { StoreItemImage } from "../components/StoreItemImage";
 import { ActiveOrderWidget, type GuestActiveOrder } from "../components/ActiveOrderWidget";
 import { OrderSuccessModal } from "../components/OrderSuccessModal";
+import { ChatOrderTrackerBar } from "../components/ChatOrderTrackerBar";
+import { getOrderStatusMeta, type GuestOrderStatus } from "../utils/storeOrderStatus";
 import { getEffectiveStorePaymentMethods, resolveHotelContact, resolveInRoomChatTabSurface, everyInRoomFeatureIsOff as everyInRoomFeatureIsOffResolver, type EffectiveStorePaymentMethod, type HotelContact } from "@spark-inn/shared";
 import { fetchPublicHotelConfig } from "../hooks/usePublicHotelConfig";
 import { resolveIntercomTab, withIntercomTab, resolveIntercomLandingTab, type IntercomTab } from "../utils/intercomTab";
@@ -55,7 +57,9 @@ interface Message {
   isRead?: boolean;
   isQuickRequest?: boolean;
   isStoreOrder?: boolean;
+  isOrderStatusUpdate?: boolean;
   orderRef?: string;
+  orderStatus?: GuestOrderStatus;
   isEarlyCheckInRequest?: boolean;
   isCancelledOrder?: boolean;
 }
@@ -432,39 +436,83 @@ export function IntercomPage() {
   const [gcashPreview, setGcashPreview] = useState<string | null>(null);
   const [isUploadingProof, setIsUploadingProof] = useState<boolean>(false);
 
-  // Active Order Tracker & Success Modal States
-  const [activeOrder, setActiveOrder] = useState<ActiveOrder | null>(null);
+  // Active Order Tracker (Multi-order) & Success Modal States
+  const [activeOrders, setActiveOrders] = useState<ActiveOrder[]>([]);
+  const [selectedOrderId, setSelectedOrderId] = useState<string>("");
+  const [lastSubmittedOrder, setLastSubmittedOrder] = useState<ActiveOrder | null>(null);
   const [showOrderSuccessModal, setShowOrderSuccessModal] = useState<boolean>(false);
   const [isCancellingOrder, setIsCancellingOrder] = useState<boolean>(false);
 
-  const activeOrderStorageKey = roomNumber && currentStayId
+  const selectedActiveOrder = useMemo(() => {
+    if (activeOrders.length === 0) return null;
+    return activeOrders.find((o) => o.orderId === selectedOrderId) || activeOrders[0];
+  }, [activeOrders, selectedOrderId]);
+
+  const activeOrdersStorageKey = roomNumber && currentStayId
+    ? `intercomActiveOrders:${roomNumber}:${currentStayId}`
+    : "";
+  const legacySingleOrderStorageKey = roomNumber && currentStayId
     ? `intercomActiveOrder:${roomNumber}:${currentStayId}`
     : "";
 
-  // Restore active order for this stay across page reloads
+  // Restore active orders for this stay across page reloads (with legacy single-order migration)
   useEffect(() => {
-    if (!activeOrderStorageKey) return;
+    if (!activeOrdersStorageKey) return;
     try {
-      const saved = localStorage.getItem(activeOrderStorageKey);
-      if (!saved) return;
-      const parsed = JSON.parse(saved) as Partial<ActiveOrder>;
-      if (parsed && typeof parsed.orderId === "string" && typeof parsed.orderRef === "string") {
-        setActiveOrder((current) => current ?? (parsed as ActiveOrder));
+      const savedList = localStorage.getItem(activeOrdersStorageKey);
+      if (savedList) {
+        const parsed = JSON.parse(savedList);
+        if (Array.isArray(parsed)) {
+          const valid = parsed.filter(
+            (entry): entry is ActiveOrder =>
+              Boolean(entry && typeof entry.orderId === "string" && typeof entry.orderRef === "string")
+          );
+          if (valid.length > 0) {
+            setActiveOrders((current) => (current.length > 0 ? current : valid));
+            return;
+          }
+        }
+      }
+      if (legacySingleOrderStorageKey) {
+        const legacySaved = localStorage.getItem(legacySingleOrderStorageKey);
+        if (legacySaved) {
+          const parsed = JSON.parse(legacySaved) as Partial<ActiveOrder>;
+          if (parsed && typeof parsed.orderId === "string" && typeof parsed.orderRef === "string") {
+            setActiveOrders((current) => (current.length > 0 ? current : [parsed as ActiveOrder]));
+            localStorage.removeItem(legacySingleOrderStorageKey);
+          }
+        }
       }
     } catch {
-      localStorage.removeItem(activeOrderStorageKey);
+      localStorage.removeItem(activeOrdersStorageKey);
     }
-  }, [activeOrderStorageKey]);
+  }, [activeOrdersStorageKey, legacySingleOrderStorageKey]);
 
-  // Persist active order updates so a refresh doesn't drop the tracker
+  // Persist active orders whenever non-empty so a refresh doesn't drop them
   useEffect(() => {
-    if (!activeOrderStorageKey || !activeOrder) return;
+    if (!activeOrdersStorageKey || activeOrders.length === 0) return;
     try {
-      localStorage.setItem(activeOrderStorageKey, JSON.stringify(activeOrder));
+      localStorage.setItem(activeOrdersStorageKey, JSON.stringify(activeOrders));
     } catch {
       // Ignore storage quota / privacy mode errors
     }
-  }, [activeOrder, activeOrderStorageKey]);
+  }, [activeOrders, activeOrdersStorageKey]);
+
+  // Map orderRef -> live status from both activeOrders and real-time chat status updates
+  const orderStatusByRef = useMemo(() => {
+    const map = new Map<string, GuestOrderStatus>();
+    for (const msg of messages) {
+      if (msg.orderRef && msg.orderStatus) {
+        map.set(msg.orderRef, msg.orderStatus);
+      }
+    }
+    for (const order of activeOrders) {
+      if (order.orderRef) {
+        map.set(order.orderRef, order.status);
+      }
+    }
+    return map;
+  }, [messages, activeOrders]);
 
   // Voice Call States
   const [callState, setCallState] = useState<"idle" | "requesting" | "ringing" | "connected" | "ended">("idle");
@@ -777,6 +825,16 @@ export function IntercomPage() {
           const data = docSnap.data();
           if (data.currentStayId !== currentStayId) return [];
           const messageDate = data.timestamp?.toDate ? data.timestamp.toDate() : null;
+          const validStatuses: GuestOrderStatus[] = [
+            "placed",
+            "confirmed",
+            "out-for-delivery",
+            "delivered",
+            "cancelled"
+          ];
+          const parsedOrderStatus = validStatuses.includes(data.orderStatus)
+            ? (data.orderStatus as GuestOrderStatus)
+            : undefined;
           return [{
             id: docSnap.id,
             sender: data.sender || "guest",
@@ -787,13 +845,39 @@ export function IntercomPage() {
             isRead: !!data.isRead,
             isQuickRequest: !!data.isQuickRequest,
             isStoreOrder: !!data.isStoreOrder,
+            isOrderStatusUpdate: !!data.isOrderStatusUpdate,
             orderRef: data.orderRef || undefined,
-            isEarlyCheckInRequest: !!data.isEarlyCheckInRequest
+            orderStatus: parsedOrderStatus,
+            isEarlyCheckInRequest: !!data.isEarlyCheckInRequest,
+            isCancelledOrder: !!data.isCancelledOrder
           } satisfies Message];
         });
 
         setAllMessagesLoaded(snapshot.docs.length < messageLimit);
         setMessages(liveMessages);
+
+        // Real-time sync: update matching orders in activeOrders immediately when
+        // the server pushes an order status update into the chat stream.
+        const latestStatusByRef = new Map<string, GuestOrderStatus>();
+        for (const msg of liveMessages) {
+          if (msg.orderRef && msg.orderStatus) {
+            latestStatusByRef.set(msg.orderRef, msg.orderStatus);
+          }
+        }
+        if (latestStatusByRef.size > 0) {
+          setActiveOrders((prev) => {
+            let changed = false;
+            const next = prev.map((order) => {
+              const pushedStatus = latestStatusByRef.get(order.orderRef);
+              if (pushedStatus && pushedStatus !== order.status) {
+                changed = true;
+                return { ...order, status: pushedStatus };
+              }
+              return order;
+            });
+            return changed ? next : prev;
+          });
+        }
 
         // Only mark as read when guest is on the Chat tab
         if (activeTab === "chat") {
@@ -925,47 +1009,58 @@ export function IntercomPage() {
     handleTabChange(landingTab);
   }, [activeTab, intercomChatEnabled, isStoreEnabled, isRoomLoading, handleTabChange]);
 
-  useEffect(() => {
-    if (!activeOrder || !roomNumber || activeOrder.status === "delivered" || activeOrder.status === "cancelled") return;
+  const inProgressOrdersKey = useMemo(
+    () =>
+      activeOrders
+        .filter((o) => o.status !== "delivered" && o.status !== "cancelled")
+        .map((o) => `${o.orderId}:${o.orderRef}:${o.status}`)
+        .join("|"),
+    [activeOrders]
+  );
 
-    const { orderId, orderRef } = activeOrder;
+  useEffect(() => {
+    if (!roomNumber || !inProgressOrdersKey) return;
+
+    const ordersToPoll = activeOrders.filter(
+      (o) => o.status !== "delivered" && o.status !== "cancelled"
+    );
+    if (ordersToPoll.length === 0) return;
+
     let isCancelled = false;
 
-    const refreshOrderStatus = async () => {
-      try {
-        const response = await fetch("/api/store/order-status", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ orderId, orderRef, roomNumber })
-        });
-        const result = await response.json();
-        if (!response.ok || !result.success) {
-          throw new Error(result.error || "Unable to refresh order status.");
-        }
-
-        if (isCancelled) return;
-        const nextStatus = result.data?.status as ActiveOrder["status"] | undefined;
-        if (!nextStatus || !["placed", "confirmed", "out-for-delivery", "delivered", "cancelled"].includes(nextStatus)) return;
-        setActiveOrder((currentOrder) => (
-          currentOrder?.orderId === orderId
-            ? { ...currentOrder, status: nextStatus }
-            : currentOrder
-        ));
-      } catch (error) {
-        console.error("Failed to refresh store order status:", error);
-      }
+    const refreshOrderStatuses = async () => {
+      await Promise.all(
+        ordersToPoll.map(async ({ orderId, orderRef }) => {
+          try {
+            const response = await fetch("/api/store/order-status", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ orderId, orderRef, roomNumber })
+            });
+            const result = await response.json();
+            if (!response.ok || !result.success || isCancelled) return;
+            const nextStatus = result.data?.status as ActiveOrder["status"] | undefined;
+            if (!nextStatus || !["placed", "confirmed", "out-for-delivery", "delivered", "cancelled"].includes(nextStatus)) return;
+            setActiveOrders((prev) =>
+              prev.map((o) => (o.orderId === orderId && o.status !== nextStatus ? { ...o, status: nextStatus } : o))
+            );
+          } catch (error) {
+            console.error("Failed to refresh store order status:", error);
+          }
+        })
+      );
     };
 
-    void refreshOrderStatus();
+    void refreshOrderStatuses();
     const refreshInterval = window.setInterval(() => {
-      void refreshOrderStatus();
+      void refreshOrderStatuses();
     }, 10000);
 
     return () => {
       isCancelled = true;
       window.clearInterval(refreshInterval);
     };
-  }, [activeOrder?.orderId, activeOrder?.orderRef, activeOrder?.status, roomNumber]);
+  }, [inProgressOrdersKey, roomNumber]);
 
   // Call timer effect
   useEffect(() => {
@@ -1495,7 +1590,9 @@ export function IntercomPage() {
         estimatedDelivery: "15-20 mins"
       };
 
-      setActiveOrder(newOrder);
+      setActiveOrders((prev) => [newOrder, ...prev.filter((o) => o.orderId !== newOrder.orderId)]);
+      setSelectedOrderId(newOrder.orderId);
+      setLastSubmittedOrder(newOrder);
 
       void sendGuestMessage(
         `Ordered items: ${itemsText}. Total: ${formatPrice(total)} via ${paymentLabel}. Ref: ${orderRef}`,
@@ -1517,8 +1614,8 @@ export function IntercomPage() {
   };
 
   // Cancel order
-  const handleCancelOrder = async () => {
-    if (!activeOrder || isCancellingOrder) return;
+  const handleCancelOrder = async (orderToCancel: ActiveOrder | null = selectedActiveOrder) => {
+    if (!orderToCancel || isCancellingOrder) return;
 
     setIsCancellingOrder(true);
     setStoreError("");
@@ -1528,8 +1625,8 @@ export function IntercomPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          orderId: activeOrder.orderId,
-          orderRef: activeOrder.orderRef,
+          orderId: orderToCancel.orderId,
+          orderRef: orderToCancel.orderRef,
           roomNumber,
           cancellationReason: "Guest cancelled from intercom"
         })
@@ -1539,17 +1636,14 @@ export function IntercomPage() {
         throw new Error(result.error || "Unable to cancel store order.");
       }
 
-      const updatedOrder: ActiveOrder = {
-        ...activeOrder,
-        status: "cancelled"
-      };
+      setActiveOrders((prev) =>
+        prev.map((o) => (o.orderId === orderToCancel.orderId ? { ...o, status: "cancelled" } : o))
+      );
 
-      setActiveOrder(updatedOrder);
-
-      void sendGuestMessage(`Cancelled Order Ref: ${activeOrder.orderRef}`, {
+      void sendGuestMessage(`Cancelled Order Ref: ${orderToCancel.orderRef}`, {
         isStoreOrder: true,
         isCancelledOrder: true,
-        orderRef: activeOrder.orderRef
+        orderRef: orderToCancel.orderRef
       });
     } catch (error: any) {
       console.error("Failed to cancel store order:", error);
@@ -1557,6 +1651,32 @@ export function IntercomPage() {
     } finally {
       setIsCancellingOrder(false);
     }
+  };
+
+  const handleDismissOrder = (orderId: string) => {
+    setActiveOrders((prev) => {
+      const next = prev.filter((o) => o.orderId !== orderId);
+      if (activeOrdersStorageKey) {
+        try {
+          if (next.length === 0) {
+            localStorage.removeItem(activeOrdersStorageKey);
+          } else {
+            localStorage.setItem(activeOrdersStorageKey, JSON.stringify(next));
+          }
+        } catch {
+          // Ignore storage errors
+        }
+      }
+      return next;
+    });
+  };
+
+  const handleOpenOrderInShop = (orderId: string) => {
+    setSelectedOrderId(orderId);
+    handleTabChange("shop", "guest");
+    window.setTimeout(() => {
+      shopScrollRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+    }, 50);
   };
 
   const handleTrackOrderFromModal = () => {
@@ -1868,7 +1988,15 @@ export function IntercomPage() {
             //               there is no in-room channel left at all.
             inRoomChatTabSurface === "chat" ? (
             <div className="flex-1 flex flex-col justify-between min-h-0">
-              
+              {/* Real-time pinned order tracker bar */}
+              {activeOrders.length > 0 && (
+                <ChatOrderTrackerBar
+                  orders={activeOrders}
+                  roomNumber={roomNumber || roomId || ""}
+                  onSelectOrder={handleOpenOrderInShop}
+                />
+              )}
+
               {/* Message scroll thread */}
               <div className="flex-1 overflow-y-auto p-4 space-y-4 min-h-0 select-text">
                 {isOffline && (
@@ -1893,39 +2021,62 @@ export function IntercomPage() {
                   </button>
                 )}
 
-                {displayMessages.map((msg) => (
-                  <div
-                    key={msg.id}
-                    className={`flex flex-col max-w-[85%] ${
-                      msg.sender === "guest" ? "ml-auto items-end" : "mr-auto items-start"
-                    }`}
-                  >
-                    {/* Message Bubble */}
+                {displayMessages.map((msg) => {
+                  const liveStatusForMsg = msg.orderStatus || (msg.orderRef ? orderStatusByRef.get(msg.orderRef) : undefined);
+                  const statusBadgeMeta = liveStatusForMsg
+                    ? getOrderStatusMeta(liveStatusForMsg, roomNumber || roomId || "", "15-20 mins")
+                    : null;
+
+                  return (
                     <div
-                      className={`rounded-2xl px-4 py-2.5 text-sm shadow-sm leading-relaxed ${
-                        msg.sender === "guest"
-                          ? msg.isStoreOrder
-                            ? "bg-primary-light text-primary-dark border border-primary/20 rounded-tr-none font-medium"
-                            : msg.isQuickRequest
-                              ? "bg-primary-light text-primary-dark border border-primary/20 rounded-tr-none font-bold"
-                              : msg.isCancelledOrder
-                                ? "bg-red-50 text-red-700 border border-red-200 rounded-tr-none font-medium"
-                                : "bg-primary text-white rounded-tr-none"
-                          : "bg-white text-gray-900 border border-gray-200 rounded-tl-none"
+                      key={msg.id}
+                      className={`flex flex-col max-w-[85%] ${
+                        msg.sender === "guest" ? "ml-auto items-end" : "mr-auto items-start"
                       }`}
                     >
-                      {msg.isQuickRequest && (
-                        <span className="mb-1 block text-[10px] uppercase tracking-wider opacity-70">Quick request</span>
-                      )}
-                      {msg.text}
-                    </div>
+                      {/* Message Bubble */}
+                      <div
+                        className={`rounded-2xl px-4 py-2.5 text-sm shadow-sm leading-relaxed ${
+                          msg.sender === "guest"
+                            ? msg.isStoreOrder
+                              ? "bg-primary-light text-primary-dark border border-primary/20 rounded-tr-none font-medium"
+                              : msg.isQuickRequest
+                                ? "bg-primary-light text-primary-dark border border-primary/20 rounded-tr-none font-bold"
+                                : msg.isCancelledOrder
+                                  ? "bg-red-50 text-red-700 border border-red-200 rounded-tr-none font-medium"
+                                  : "bg-primary text-white rounded-tr-none"
+                            : msg.isOrderStatusUpdate
+                              ? "bg-white text-gray-900 border border-primary/25 rounded-tl-none"
+                              : "bg-white text-gray-900 border border-gray-200 rounded-tl-none"
+                        }`}
+                      >
+                        {msg.isQuickRequest && (
+                          <span className="mb-1 block text-[10px] uppercase tracking-wider opacity-70">Quick request</span>
+                        )}
+                        {(msg.isOrderStatusUpdate || (msg.isStoreOrder && statusBadgeMeta)) && (
+                          <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500">
+                              {msg.isOrderStatusUpdate ? "Order Update" : "Spark Essentials Order"}
+                            </span>
+                            {statusBadgeMeta && (
+                              <span
+                                className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold ring-1 ring-inset ${statusBadgeMeta.badgeClass}`}
+                              >
+                                {statusBadgeMeta.badgeLabel}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                        {msg.text}
+                      </div>
 
-                    {/* Timestamp */}
-                    <span className="text-[10px] text-gray-400 font-medium mt-1 px-1">
-                      {msg.timestamp}
-                    </span>
-                  </div>
-                ))}
+                      {/* Timestamp */}
+                      <span className="text-[10px] text-gray-400 font-medium mt-1 px-1">
+                        {msg.timestamp}
+                      </span>
+                    </div>
+                  );
+                })}
 
                 <div ref={messagesEndRef} />
               </div>
@@ -2001,24 +2152,48 @@ export function IntercomPage() {
           {activeTab === "shop" && (
             <div ref={shopScrollRef} className="flex-1 flex flex-col justify-between overflow-y-auto p-4 space-y-5">
               
-              {/* Active Delivery Status Tracker (If Order Exists) */}
-              {activeOrder && (
-                <ActiveOrderWidget
-                  order={activeOrder}
-                  roomNumber={roomNumber || roomId || ""}
-                  isCancelling={isCancellingOrder}
-                  onCancelOrder={handleCancelOrder}
-                  onDismiss={() => {
-                    setActiveOrder(null);
-                    if (activeOrderStorageKey) {
-                      try {
-                        localStorage.removeItem(activeOrderStorageKey);
-                      } catch {
-                        // Ignore storage errors
-                      }
-                    }
-                  }}
-                />
+              {/* Active Delivery Status Tracker (Single or Multi-order) */}
+              {selectedActiveOrder && (
+                <div className="shrink-0 space-y-2.5">
+                  {activeOrders.length > 1 && (
+                    <div
+                      role="tablist"
+                      aria-label="Your active orders"
+                      className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-0.5 scrollbar-none"
+                    >
+                      {activeOrders.map((order) => {
+                        const isSelected = order.orderId === selectedActiveOrder.orderId;
+                        const meta = getOrderStatusMeta(order.status, roomNumber || roomId || "", order.estimatedDelivery);
+                        return (
+                          <button
+                            key={order.orderId}
+                            type="button"
+                            role="tab"
+                            aria-selected={isSelected}
+                            onClick={() => setSelectedOrderId(order.orderId)}
+                            className={`inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-full px-3 text-[11px] font-semibold transition ${
+                              isSelected
+                                ? "bg-gray-950 text-white shadow-sm"
+                                : "bg-white text-gray-700 ring-1 ring-inset ring-gray-200 hover:bg-gray-50"
+                            }`}
+                          >
+                            <span className="font-mono">{order.orderRef.split("-").slice(-1)[0] || order.orderRef}</span>
+                            <span className="opacity-60">·</span>
+                            <span>{meta.badgeLabel}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  <ActiveOrderWidget
+                    order={selectedActiveOrder}
+                    roomNumber={roomNumber || roomId || ""}
+                    isCancelling={isCancellingOrder}
+                    onCancelOrder={() => void handleCancelOrder(selectedActiveOrder)}
+                    onDismiss={() => handleDismissOrder(selectedActiveOrder.orderId)}
+                  />
+                </div>
               )}
 
               {/* Shop Header Intro */}
@@ -2656,7 +2831,7 @@ export function IntercomPage() {
 
         {/* Order Submitted Success Modal */}
         <OrderSuccessModal
-          order={activeOrder}
+          order={lastSubmittedOrder || selectedActiveOrder}
           roomNumber={roomNumber || roomId || ""}
           open={showOrderSuccessModal}
           showChatAction={intercomChatEnabled}
