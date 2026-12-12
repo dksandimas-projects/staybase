@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Banknote, CheckCircle2, ExternalLink, Hash, Loader2 } from "lucide-react";
+import { Banknote, CheckCircle2, ExternalLink, Eye, Hash, Loader2, Maximize2, X } from "lucide-react";
 import {
   calculateCashChange,
   MAX_STORE_PAYMENT_REFERENCE_LENGTH
@@ -42,6 +42,7 @@ export function StoreOrderPaymentConfirmModal({
   const [cashConfirmed, setCashConfirmed] = useState(false);
   const [referenceInput, setReferenceInput] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
+  const [showProofLightbox, setShowProofLightbox] = useState(false);
 
   useEffect(() => {
     if (!open || !order) return;
@@ -49,7 +50,20 @@ export function StoreOrderPaymentConfirmModal({
     setCashConfirmed(false);
     setReferenceInput(order.paymentReferenceNumber || "");
     setErrorMessage("");
+    setShowProofLightbox(false);
   }, [open, order?.id, mode, targetStatus]);
+
+  useEffect(() => {
+    if (!showProofLightbox) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        setShowProofLightbox(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown, true);
+    return () => window.removeEventListener("keydown", handleKeyDown, true);
+  }, [showProofLightbox]);
 
   const totalAmount = Number(order?.totalAmount || 0);
   const parsedAmount = amountInput.trim() === "" ? Number.NaN : Number(amountInput);
@@ -127,10 +141,11 @@ export function StoreOrderPaymentConfirmModal({
       : `Room ${order.roomNumber}`;
 
   return (
+    <>
     <Modal
       title={title}
       open={open}
-      onClose={isSubmitting ? () => undefined : onClose}
+      onClose={isSubmitting || showProofLightbox ? () => undefined : onClose}
       footer={
         <div className="flex items-center justify-end gap-3">
           <button
@@ -280,35 +295,49 @@ export function StoreOrderPaymentConfirmModal({
           </div>
         ) : (
           <div className="space-y-4">
-            {/* Show payment proof thumbnail inline so staff can copy the reference number */}
+            {/* Show payment proof thumbnail inline so staff can preview full size or copy the reference number */}
             {order.paymentProofUrl && (
               <div className="rounded-lg border border-gray-200 bg-gray-50 p-3 flex items-center gap-3">
-                <a
-                  href={order.paymentProofUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="shrink-0 overflow-hidden rounded-lg border border-gray-200 bg-white"
+                <button
+                  type="button"
+                  onClick={() => setShowProofLightbox(true)}
+                  aria-label={`View full-size payment proof for ${order.orderRef}`}
+                  className="group relative shrink-0 overflow-hidden rounded-lg border border-gray-200 bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 >
                   <img
                     src={order.paymentProofUrl}
                     alt={`Payment proof for ${order.orderRef}`}
-                    className="h-20 w-20 object-cover"
+                    className="h-20 w-20 object-cover transition group-hover:scale-105"
                   />
-                </a>
+                  <span className="absolute bottom-1 right-1 inline-flex h-6 w-6 items-center justify-center rounded-md bg-gray-950/75 text-white shadow-sm">
+                    <Maximize2 size={12} aria-hidden="true" />
+                  </span>
+                </button>
                 <div className="min-w-0 space-y-1 text-xs">
                   <p className="font-semibold text-gray-900">Uploaded Payment Proof</p>
                   <p className="text-[11px] text-gray-500">
                     Verify the screenshot and enter the reference number below.
                   </p>
-                  <a
-                    href={order.paymentProofUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 text-[11px] font-bold text-primary hover:underline"
-                  >
-                    Open full size
-                    <ExternalLink size={11} aria-hidden="true" />
-                  </a>
+                  <div className="flex flex-wrap items-center gap-3 pt-0.5">
+                    <button
+                      type="button"
+                      data-testid="store-payment-proof-preview-btn"
+                      onClick={() => setShowProofLightbox(true)}
+                      className="inline-flex items-center gap-1 text-[11px] font-bold text-primary hover:underline"
+                    >
+                      <Eye size={12} aria-hidden="true" />
+                      View full size
+                    </button>
+                    <a
+                      href={order.paymentProofUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-gray-500 hover:text-gray-800 hover:underline"
+                    >
+                      Open in new tab
+                      <ExternalLink size={11} aria-hidden="true" />
+                    </a>
+                  </div>
                 </div>
               </div>
             )}
@@ -346,5 +375,69 @@ export function StoreOrderPaymentConfirmModal({
         )}
       </form>
     </Modal>
+
+    {/* Full-size Payment Proof Lightbox Modal */}
+    {showProofLightbox && order.paymentProofUrl && (
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Payment proof for ${order.orderRef}`}
+        data-testid="store-payment-proof-lightbox"
+        onClick={() => setShowProofLightbox(false)}
+        className="fixed inset-0 z-[70] flex items-center justify-center bg-gray-950/80 p-4 backdrop-blur-sm"
+      >
+        <div
+          onClick={(event) => event.stopPropagation()}
+          className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-card-lg bg-white shadow-2xl"
+        >
+          <div className="flex items-center justify-between border-b border-gray-200 px-5 py-3.5">
+            <div className="min-w-0">
+              <h3 className="truncate text-sm font-bold text-gray-950">
+                Payment Proof — {order.orderRef}
+              </h3>
+              <p className="text-[11px] text-gray-500">
+                {paymentMethodLabel} · {formatPrice(totalAmount)}
+              </p>
+            </div>
+            <button
+              type="button"
+              aria-label="Close full-size proof"
+              onClick={() => setShowProofLightbox(false)}
+              className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 hover:text-gray-900 transition"
+            >
+              <X size={20} aria-hidden="true" />
+            </button>
+          </div>
+
+          <div className="flex-1 overflow-auto bg-gray-950/5 p-4 flex items-center justify-center">
+            <img
+              src={order.paymentProofUrl}
+              alt={`Full-size payment proof for ${order.orderRef}`}
+              className="max-h-[70vh] w-auto max-w-full rounded-lg object-contain shadow-sm"
+            />
+          </div>
+
+          <div className="flex items-center justify-between gap-3 border-t border-gray-200 bg-white px-5 py-3">
+            <a
+              href={order.paymentProofUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-gray-200 px-3.5 text-xs font-semibold text-gray-700 hover:bg-gray-50 transition"
+            >
+              <ExternalLink size={13} aria-hidden="true" />
+              Open in new tab
+            </a>
+            <button
+              type="button"
+              onClick={() => setShowProofLightbox(false)}
+              className="inline-flex min-h-[40px] items-center justify-center rounded-lg bg-primary px-4 text-xs font-bold text-white hover:bg-primary-dark transition"
+            >
+              Done
+            </button>
+          </div>
+        </div>
+      </div>
+    )}
+    </>
   );
 }
