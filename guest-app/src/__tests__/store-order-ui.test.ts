@@ -53,6 +53,10 @@ describe("ActiveOrderWidget — status metadata & stepper", () => {
     expect(activeOrderWidgetSource).toMatch(/aria-label="Dismiss order card"/);
     expect(activeOrderWidgetSource).toMatch(/order\.status === "placed"/);
   });
+
+  it("includes shrink-0 so overflow-hidden never collapses inside the flex-col shop container", () => {
+    expect(activeOrderWidgetSource).toMatch(/shrink-0 overflow-hidden rounded-card/);
+  });
 });
 
 describe("OrderSuccessModal — confirmation modal contract", () => {

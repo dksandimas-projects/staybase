@@ -437,6 +437,35 @@ export function IntercomPage() {
   const [showOrderSuccessModal, setShowOrderSuccessModal] = useState<boolean>(false);
   const [isCancellingOrder, setIsCancellingOrder] = useState<boolean>(false);
 
+  const activeOrderStorageKey = roomNumber && currentStayId
+    ? `intercomActiveOrder:${roomNumber}:${currentStayId}`
+    : "";
+
+  // Restore active order for this stay across page reloads
+  useEffect(() => {
+    if (!activeOrderStorageKey) return;
+    try {
+      const saved = localStorage.getItem(activeOrderStorageKey);
+      if (!saved) return;
+      const parsed = JSON.parse(saved) as Partial<ActiveOrder>;
+      if (parsed && typeof parsed.orderId === "string" && typeof parsed.orderRef === "string") {
+        setActiveOrder((current) => current ?? (parsed as ActiveOrder));
+      }
+    } catch {
+      localStorage.removeItem(activeOrderStorageKey);
+    }
+  }, [activeOrderStorageKey]);
+
+  // Persist active order updates so a refresh doesn't drop the tracker
+  useEffect(() => {
+    if (!activeOrderStorageKey || !activeOrder) return;
+    try {
+      localStorage.setItem(activeOrderStorageKey, JSON.stringify(activeOrder));
+    } catch {
+      // Ignore storage quota / privacy mode errors
+    }
+  }, [activeOrder, activeOrderStorageKey]);
+
   // Voice Call States
   const [callState, setCallState] = useState<"idle" | "requesting" | "ringing" | "connected" | "ended">("idle");
   const [callTimer, setCallTimer] = useState<number>(0);
@@ -1979,7 +2008,16 @@ export function IntercomPage() {
                   roomNumber={roomNumber || roomId || ""}
                   isCancelling={isCancellingOrder}
                   onCancelOrder={handleCancelOrder}
-                  onDismiss={() => setActiveOrder(null)}
+                  onDismiss={() => {
+                    setActiveOrder(null);
+                    if (activeOrderStorageKey) {
+                      try {
+                        localStorage.removeItem(activeOrderStorageKey);
+                      } catch {
+                        // Ignore storage errors
+                      }
+                    }
+                  }}
                 />
               )}
 

@@ -68,7 +68,7 @@ export function ActiveOrderWidget({
     <section
       aria-label="In-room order status"
       data-testid="active-order-widget"
-      className={`overflow-hidden rounded-card border transition-colors ${meta.cardClass}`}
+      className={`shrink-0 overflow-hidden rounded-card border transition-colors ${meta.cardClass}`}
     >
       {/* Top status accent strip */}
       <div className={`h-1 w-full ${meta.accentBarClass}`} />
