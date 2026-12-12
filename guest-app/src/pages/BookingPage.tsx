@@ -4969,8 +4969,27 @@ const addOnsTotal = breakfastTotal + otherAddOnTotal;
                 // single line, and that single line is the one the headline
                 // "From {base rate}" silently misleads the guest about.
                 const isSingleSource = roomLines.length === 1;
-                const hasNonRegularRate = roomLines.some((line) => line.source !== "regular");
                 const isMultiSource = roomLines.length > 1;
+                const groupedRoomLines = Array.from(
+                  roomLines.reduce((acc, line) => {
+                    const key = `${line.label}::${line.nightlyRate}`;
+                    const existing = acc.get(key);
+                    if (existing) {
+                      existing.nights += line.nights;
+                      existing.subtotal += line.subtotal;
+                    } else {
+                      acc.set(key, { ...line });
+                    }
+                    return acc;
+                  }, new Map<string, (typeof roomLines)[number]>()).values()
+                );
+                const hasDistinctNightlyRates =
+                  new Set(roomLines.map((line) => line.nightlyRate)).size > 1;
+                const hasDifferentRateFromBase =
+                  roomLines.some((line) => line.nightlyRate !== typePricePerNight);
+                const hasNonRegularRate =
+                  roomLines.some((line) => line.source !== "regular")
+                  && (hasDistinctNightlyRates || hasDifferentRateFromBase);
                 // Per WRV-02: option labels show the actual nightly amount
                 // for a one-source stay, and prefix "From" for a multi-source
                 // stay so the option price matches the breakdown + exact
@@ -5252,21 +5271,21 @@ const addOnsTotal = breakfastTotal + otherAddOnTotal;
                               before they get to Step 2. */}
                         {hasNonRegularRate ? (
                           <div className="mt-4 rounded-lg bg-gray-50 p-3 text-xs text-gray-600">
-                            {isSingleSource ? (
+                            {isSingleSource || groupedRoomLines.length === 1 ? (
                               // Per WRV-01: a single-source stay (e.g.
                               // Saturday→Sunday weekend-only) renders a
                               // single line — no "mixed nightly rates"
                               // claim would be true here. The line item
                               // is the panel.
-                              <div key={`${type.value}-${roomLines[0].source}-0`} className="flex justify-between gap-3">
-                                <span className="font-semibold text-gray-800">{roomLines[0].label}: {roomLines[0].nights} x {formatPrice(roomLines[0].nightlyRate)}</span>
-                                <span className="font-semibold text-gray-900">{formatPrice(roomLines[0].subtotal)}</span>
+                              <div key={`${type.value}-${groupedRoomLines[0].source}-0`} className="flex justify-between gap-3">
+                                <span className="font-semibold text-gray-800">{groupedRoomLines[0].label}: {groupedRoomLines[0].nights} x {formatPrice(groupedRoomLines[0].nightlyRate)}</span>
+                                <span className="font-semibold text-gray-900">{formatPrice(groupedRoomLines[0].subtotal)}</span>
                               </div>
                             ) : (
                               <>
                                 <p className="font-semibold text-gray-800">This stay uses mixed nightly rates.</p>
                                 <div className="mt-2 space-y-1">
-                                  {roomLines.map((line, lineIndex) => (
+                                  {groupedRoomLines.map((line, lineIndex) => (
                                     <div key={`${type.value}-${line.source}-${lineIndex}`} className="flex justify-between gap-3">
                                       <span>{line.label}: {line.nights} x {formatPrice(line.nightlyRate)}</span>
                                       <span className="font-semibold text-gray-900">{formatPrice(line.subtotal)}</span>
