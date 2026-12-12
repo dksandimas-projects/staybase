@@ -9750,115 +9750,154 @@ export function BookingsPage() {
                     }}
                   />
                 ))}
-              {(BOOKING_EDIT_ALLOWED_STATUSES as readonly string[]).includes(selectedBooking.status) && (
-                <button
-                  type="button"
-                  data-testid="edit-booking-button"
-                  onClick={() => setShowEditBookingModal(true)}
-                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-gray-250 bg-white px-4 text-xs font-bold text-gray-700 transition hover:bg-gray-50"
-                >
-                  <Pencil size={15} className="text-primary" aria-hidden="true" />
-                  Edit Booking / Override Rate
-                  {renderActionScope("room")}
-                </button>
-              )}
-              {/* Per CWB-04 / decision #122 (2026-07-23):
-                  secondary entry point for the confirm-with-
-                  balance flow. In MRB mode this lives in Section 2
-                  Group Actions & Emails. */}
-              {!selectedReservationContext && selectedBooking.status === "payment-uploaded" && (selectedBookingFolio?.balance ?? 0) > 0 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setConfirmWithBalanceContext({
-                      booking: selectedBooking,
-                      currentBalance: Math.max(0, selectedBookingFolio?.balance ?? 0)
-                    });
-                  }}
-                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-primary/30 bg-primary/5 px-4 text-xs font-bold text-primary transition hover:bg-primary/10"
-                >
-                  <ShieldCheck size={15} className="text-primary" aria-hidden="true" />
-                  Confirm with Balance
-                  {renderActionScope("reservation")}
-                </button>
-              )}
+              {/* Booking & Stay Adjustments card */}
+              {(
+                (BOOKING_EDIT_ALLOWED_STATUSES as readonly string[]).includes(selectedBooking.status) ||
+                (!selectedReservationContext && selectedBooking.status === "payment-uploaded" && (selectedBookingFolio?.balance ?? 0) > 0) ||
+                (RESCHEDULABLE_STATUSES.includes(selectedBooking.status) && (!showMoveForm || !showExtendForm || (!selectedReservationContext && selectedBooking.reservationId && !showAddRoomForm)))
+              ) && (
+                <div className="space-y-3 rounded-card border border-gray-200 bg-white p-4 shadow-sm">
+                  <div>
+                    <h3 className="text-xs font-bold text-gray-900">Booking &amp; stay adjustments</h3>
+                    <p className="mt-0.5 text-[11px] text-gray-500">
+                      Modify guest details, override rates, change rooms, or adjust stay dates.
+                    </p>
+                  </div>
 
-              {RESCHEDULABLE_STATUSES.includes(selectedBooking.status) && !showMoveForm && (
-                <button
-                  type="button"
-                  onClick={() => setShowMoveForm(true)}
-                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-gray-250 bg-white px-4 text-xs font-bold text-gray-700 transition hover:bg-gray-50"
-                >
-                  <Move size={15} className="text-primary" aria-hidden="true" />
-                  Move / upgrade room
-                  {renderActionScope("room")}
-                </button>
-              )}
+                  {/* Per CWB-04 / decision #122 (2026-07-23):
+                      secondary entry point for the confirm-with-
+                      balance flow. In MRB mode this lives in Section 2
+                      Group Actions & Emails. */}
+                  {!selectedReservationContext && selectedBooking.status === "payment-uploaded" && (selectedBookingFolio?.balance ?? 0) > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setConfirmWithBalanceContext({
+                          booking: selectedBooking,
+                          currentBalance: Math.max(0, selectedBookingFolio?.balance ?? 0)
+                        });
+                      }}
+                      className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-primary/30 bg-primary/5 px-4 text-xs font-bold text-primary transition hover:bg-primary/10"
+                    >
+                      <ShieldCheck size={15} className="text-primary" aria-hidden="true" />
+                      Confirm with Balance
+                      {renderActionScope("reservation")}
+                    </button>
+                  )}
 
-              {/* Per EXT-01 (2026-01-27): the "Extend stay" action.
-                  Only shown for eligible statuses (not pending/payment-uploaded).
-                  The form locks the room + check-in to the booking's current
-                  values and only accepts a new, later check-out date. */}
-              {RESCHEDULABLE_STATUSES.includes(selectedBooking.status) && !showExtendForm && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    // Default extend check-out to the day after current check-out
-                    const currentCO = selectedBooking.checkOut;
-                    if (currentCO) {
-                      const d = new Date(`${currentCO}T00:00:00Z`);
-                      d.setDate(d.getDate() + 1);
-                      setExtendCheckOut(d.toISOString().slice(0, 10));
-                    }
-                    setExtendReason("");
-                    setShowExtendForm(true);
-                  }}
-                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-gray-250 bg-white px-4 text-xs font-bold text-gray-700 transition hover:bg-gray-50"
-                >
-                  <BedDouble size={15} className="text-primary" aria-hidden="true" />
-                  Extend stay
-                  {renderActionScope("room")}
-                </button>
-              )}
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    {(BOOKING_EDIT_ALLOWED_STATUSES as readonly string[]).includes(selectedBooking.status) && (
+                      <button
+                        type="button"
+                        data-testid="edit-booking-button"
+                        onClick={() => setShowEditBookingModal(true)}
+                        className="flex min-h-[56px] items-start gap-3 rounded-lg border border-gray-200 bg-white p-3 text-left transition hover:border-primary/40 hover:bg-gray-50/70"
+                      >
+                        <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-primary-light text-primary">
+                          <Pencil size={14} aria-hidden="true" />
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-xs font-bold text-gray-900">Edit Booking / Override Rate</span>
+                            {currentUser?.role !== "admin" && (
+                              <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold text-amber-800">
+                                Approval
+                              </span>
+                            )}
+                            {renderActionScope("room")}
+                          </div>
+                          <p className="mt-0.5 text-[11px] text-gray-500">
+                            Guest info, occupancy, or manual rate
+                          </p>
+                        </div>
+                      </button>
+                    )}
 
-              {/*
-                Per MRB-14 (2026-08-03, per decision #180 —
-                proposed): the "Add room to this
-                reservation" action. Staff picks a
-                vacant room; the server reads the
-                header's current dates (the new child
-                inherits them — the dates are NEVER in
-                the modal). Pre-arrival only. Hidden
-                for legacy null-`reservationId`
-                bookings (the add-room flow is a
-                multi-room concept). Hidden for single-
-                room reservations where the existing
-                children disagree on status (a stale
-                or `cancelled` child triggers a
-                server-side 400 — the desk should
-                clear the stale child first).
-              */}
-              {!selectedReservationContext && selectedBooking.reservationId && RESCHEDULABLE_STATUSES.includes(selectedBooking.status) && !showAddRoomForm && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAddRoomRoomId("");
-                    setAddRoomNumAdults(1);
-                    setAddRoomNumChildren(0);
-                    setAddRoomExtraBedCount(0);
-                    setShowAddRoomForm(true);
-                  }}
-                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-gray-250 bg-white px-4 text-xs font-bold text-gray-700 transition hover:bg-gray-50"
-                  data-testid="add-room-button"
-                >
-                  <Plus size={15} className="text-primary" aria-hidden="true" />
-                  Add room to this reservation
-                  {renderActionScope("reservation")}
-                </button>
+                    {RESCHEDULABLE_STATUSES.includes(selectedBooking.status) && !showMoveForm && (
+                      <button
+                        type="button"
+                        onClick={() => setShowMoveForm(true)}
+                        className="flex min-h-[56px] items-start gap-3 rounded-lg border border-gray-200 bg-white p-3 text-left transition hover:border-primary/40 hover:bg-gray-50/70"
+                      >
+                        <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-primary-light text-primary">
+                          <Move size={14} aria-hidden="true" />
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-xs font-bold text-gray-900">Move / upgrade room</span>
+                            {renderActionScope("room")}
+                          </div>
+                          <p className="mt-0.5 text-[11px] text-gray-500">
+                            Change room or dates &amp; recalculate
+                          </p>
+                        </div>
+                      </button>
+                    )}
+
+                    {RESCHEDULABLE_STATUSES.includes(selectedBooking.status) && !showExtendForm && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const currentCO = selectedBooking.checkOut;
+                          if (currentCO) {
+                            const d = new Date(`${currentCO}T00:00:00Z`);
+                            d.setDate(d.getDate() + 1);
+                            setExtendCheckOut(d.toISOString().slice(0, 10));
+                          }
+                          setExtendReason("");
+                          setShowExtendForm(true);
+                        }}
+                        className="flex min-h-[56px] items-start gap-3 rounded-lg border border-gray-200 bg-white p-3 text-left transition hover:border-primary/40 hover:bg-gray-50/70"
+                      >
+                        <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-primary-light text-primary">
+                          <BedDouble size={14} aria-hidden="true" />
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-xs font-bold text-gray-900">Extend stay</span>
+                            {renderActionScope("room")}
+                          </div>
+                          <p className="mt-0.5 text-[11px] text-gray-500">
+                            Add nights to current check-out
+                          </p>
+                        </div>
+                      </button>
+                    )}
+
+                    {!selectedReservationContext && selectedBooking.reservationId && RESCHEDULABLE_STATUSES.includes(selectedBooking.status) && !showAddRoomForm && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAddRoomRoomId("");
+                          setAddRoomNumAdults(1);
+                          setAddRoomNumChildren(0);
+                          setAddRoomExtraBedCount(0);
+                          setShowAddRoomForm(true);
+                        }}
+                        className="flex min-h-[56px] items-start gap-3 rounded-lg border border-gray-200 bg-white p-3 text-left transition hover:border-primary/40 hover:bg-gray-50/70"
+                        data-testid="add-room-button"
+                      >
+                        <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-primary-light text-primary">
+                          <Plus size={14} aria-hidden="true" />
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-xs font-bold text-gray-900">Add room</span>
+                            {renderActionScope("reservation")}
+                          </div>
+                          <p className="mt-0.5 text-[11px] text-gray-500">
+                            Add another room to reservation
+                          </p>
+                        </div>
+                      </button>
+                    )}
+                  </div>
+                </div>
               )}
 
               {selectedBooking.status !== "checked-out" && selectedBooking.status !== "cancelled" && (
-                showBookingCancelForm && (!selectedReservationContext || bookingCancelScope === "room") ? (
+                <div className="rounded-card border border-red-200 bg-red-50/40 p-4">
+                {showBookingCancelForm && (!selectedReservationContext || bookingCancelScope === "room") ? (
                   <ConfirmForm
                     // Per MRB-13 (2026-08-02, per decision
                     // #166): the cancel form's title +
@@ -9994,30 +10033,46 @@ export function BookingsPage() {
                     }}
                   />
                 ) : (
-                  <button
-                    onClick={() => {
-                      setBookingCancelScope("room");
-                      setShowBookingCancelForm(true);
-                    }}
-                    className="min-h-[44px] w-full inline-flex items-center justify-center rounded-lg bg-red-50 hover:bg-red-100 text-xs font-bold text-red-600 transition"
-                  >
-                    {selectedReservationContext
-                      ? `Cancel Room ${selectedBooking.roomNumber}`
-                      : "Cancel Booking"}
-                  </button>
-                )
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                      <h3 className="text-xs font-bold text-red-900">
+                        {selectedReservationContext
+                          ? `Cancel Room ${selectedBooking.roomNumber}`
+                          : "Cancel booking"}
+                      </h3>
+                      <p className="mt-0.5 text-[11px] text-red-700/90">
+                        Permanent cancellation with refund liability calculation.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBookingCancelScope("room");
+                        setShowBookingCancelForm(true);
+                      }}
+                      className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-lg bg-red-600 px-4 text-xs font-bold text-white transition hover:bg-red-700"
+                    >
+                      {selectedReservationContext
+                        ? `Cancel Room ${selectedBooking.roomNumber}`
+                        : "Cancel Booking"}
+                    </button>
+                  </div>
+                )}
+                </div>
               )}
             </BookingDrawerSectionPanel>
 
             {/* Communication history and resend controls (single-room / legacy only — MRB renders this in Section 2 Group Actions & Emails). */}
             {!selectedReservationContext && (
             <BookingDrawerSectionPanel section="more" activeSection={activeBookingSection}>
-              <BookingEmailActions
-                booking={selectedBooking}
-                resendingAction={resendingEmailAction}
-                onResend={handleResendEmail}
-                emailTriggers={emailTriggers}
-              />
+              <div className="rounded-card border border-gray-200 bg-white p-4 shadow-sm">
+                <BookingEmailActions
+                  booking={selectedBooking}
+                  resendingAction={resendingEmailAction}
+                  onResend={handleResendEmail}
+                  emailTriggers={emailTriggers}
+                />
+              </div>
             </BookingDrawerSectionPanel>
             )}
             </>
