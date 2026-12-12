@@ -6,7 +6,7 @@ import { GUEST_CANCELLABLE_STATUSES, RESERVATION_REF_REGEX, resolvePaymentMethod
 // Per HC-01 (decision #328): `resolveHotelContact` lives in its own
 // import statement because the one above is pinned verbatim by the
 // RFO-01 source-text guard.
-import { resolveHotelContact, type BookingRateBreakdown, type CancellationPreview, type HotelContact } from "@spark-inn/shared";
+import { normalizeGuestCancellationEnabled, resolveHotelContact, type BookingRateBreakdown, type CancellationPreview, type HotelContact } from "@spark-inn/shared";
 import config from "@config";
 import { Footer } from "../components/Footer";
 import { GhostButton } from "../components/GhostButton";
@@ -286,6 +286,8 @@ export function BookingLookupPage() {
   const [hotelContact, setHotelContact] = useState<HotelContact>(() =>
     resolveHotelContact(null, config)
   );
+  const [guestCancellationEnabled, setGuestCancellationEnabled] = useState(true);
+  const [messengerUrl, setMessengerUrl] = useState("");
   const [paymentMethodConfigs, setPaymentMethodConfigs] = useState<
     ReadonlyArray<{ method: string; label: string }> | null
   >(null);
@@ -459,6 +461,8 @@ export function BookingLookupPage() {
         const publicConfig = await fetchPublicHotelConfig();
         if (cancelled) return;
         setHotelContact(resolveHotelContact(publicConfig, config));
+        setGuestCancellationEnabled(normalizeGuestCancellationEnabled(publicConfig?.guestCancellationEnabled));
+        setMessengerUrl(String(publicConfig?.facebookUrl || "").trim());
         const raw = publicConfig && Array.isArray(publicConfig.paymentMethods)
           ? (publicConfig.paymentMethods as Array<{ method?: unknown; label?: unknown }>)
           : null;
@@ -1455,7 +1459,7 @@ export function BookingLookupPage() {
                     )}
                   </div>
                 )}
-                {canCancel && (
+                {canCancel && guestCancellationEnabled && (
                   <GhostButton
                     onClick={() => setShowCancelModal(true)}
                     className="border-red-200 text-red-600 hover:bg-red-50"
@@ -1466,6 +1470,37 @@ export function BookingLookupPage() {
                 )}
               </div>
             </div>
+
+            {canCancel && !guestCancellationEnabled && (
+              <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50/80 px-4 py-3 text-sm text-amber-950">
+                <div className="flex items-start gap-2.5">
+                  <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />
+                  <p className="text-xs leading-relaxed">
+                    <span className="font-semibold">Need to cancel or modify this booking?</span> Online self-cancellation is currently unavailable. Please reach out to our front desk and we&apos;ll assist you right away.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {messengerUrl && (
+                    <a
+                      href={messengerUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex min-h-[36px] items-center rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white transition hover:opacity-90"
+                    >
+                      Message on Messenger
+                    </a>
+                  )}
+                  {hotelContact.frontDeskPhone && (
+                    <a
+                      href={`tel:${hotelContact.frontDeskPhone.replace(/[^\d+]/g, "")}`}
+                      className="inline-flex min-h-[36px] items-center rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-amber-950 transition hover:bg-amber-100/60"
+                    >
+                      Call {hotelContact.frontDeskPhone}
+                    </a>
+                  )}
+                </div>
+              </div>
+            )}
 
             <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
               <div className="space-y-6">
@@ -1805,7 +1840,7 @@ export function BookingLookupPage() {
                       ? `Wait ${cooldownSeconds}s`
                       : "Resend Email"}
                 </GhostButton>
-                {canCancelReservation && (
+                {canCancelReservation && guestCancellationEnabled && (
                   <PrimaryButton
                     onClick={() => setShowCancelModal(true)}
                     className="bg-red-600 hover:bg-red-700"
@@ -1815,6 +1850,37 @@ export function BookingLookupPage() {
                 )}
               </div>
             </div>
+
+            {canCancelReservation && !guestCancellationEnabled && (
+              <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50/80 px-4 py-3 text-sm text-amber-950">
+                <div className="flex items-start gap-2.5">
+                  <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />
+                  <p className="text-xs leading-relaxed">
+                    <span className="font-semibold">Need to cancel or modify this reservation?</span> Online self-cancellation is currently unavailable. Please reach out to our front desk and we&apos;ll assist you right away.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {messengerUrl && (
+                    <a
+                      href={messengerUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex min-h-[36px] items-center rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white transition hover:opacity-90"
+                    >
+                      Message on Messenger
+                    </a>
+                  )}
+                  {hotelContact.frontDeskPhone && (
+                    <a
+                      href={`tel:${hotelContact.frontDeskPhone.replace(/[^\d+]/g, "")}`}
+                      className="inline-flex min-h-[36px] items-center rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-amber-950 transition hover:bg-amber-100/60"
+                    >
+                      Call {hotelContact.frontDeskPhone}
+                    </a>
+                  )}
+                </div>
+              </div>
+            )}
 
             {/* Reservation header card — the per-reservation
                 dates + aggregate total + masked email. Mirrors

@@ -192,6 +192,12 @@ export interface PublicHotelConfig {
   onlineBookingEnabled: boolean;
   corporateBookingEnabled: boolean;
   onlineBookingDisabledMessage: string;
+  /**
+   * Per Addendum No. 1 (#4, 2026-12): whether guests may self-cancel
+   * from `/my-booking`. Defaults to `true` (fail OPEN); Staff/Admin
+   * cancellation always remains active.
+   */
+  guestCancellationEnabled: boolean;
 }
 
 /**

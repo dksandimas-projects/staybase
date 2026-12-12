@@ -310,7 +310,7 @@ describe("CRL-06 — `handleCancelPreview` is exported from the bookings handler
     // must use the `||` chain with the in-scope
     // `reservationCancellationPolicySnapshot` constant.
     expect(handlerBody![0]).toMatch(
-      /cancellationPolicySnapshot:\s*\n?\s*data\.cancellationPolicySnapshot \|\| reservationCancellationPolicySnapshot/
+      /cancellationPolicySnapshot:\s*(?:resolveRetroactiveCancellationSnapshot\(\s*)?\n?\s*data\.cancellationPolicySnapshot \|\| reservationCancellationPolicySnapshot/
     );
     // The `reservationCancellationPolicySnapshot`
     // constant is read from the reservation header.
@@ -358,7 +358,7 @@ describe("CRL-07 fix (2026-08-11, decision #184) — destructive cancel uses the
       /reservationCancellationPolicySnapshotForLiability\s*=\s*\n?\s*\(reservationData && reservationData\.cancellationPolicySnapshot\) \|\| null/
     );
     expect(handlerBody![0]).toMatch(
-      /cancellationPolicySnapshot:\s*\n?\s*c\.data\.cancellationPolicySnapshot \|\| reservationCancellationPolicySnapshotForLiability/
+      /cancellationPolicySnapshot:\s*(?:resolveRetroactiveCancellationSnapshot\(\s*)?\n?\s*c\.data\.cancellationPolicySnapshot \|\| reservationCancellationPolicySnapshotForLiability/
     );
   });
 

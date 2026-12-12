@@ -33,6 +33,7 @@ import type {
 import {
   normalizeBotProtectionMode,
   normalizeCorporateBookingEnabled,
+  normalizeGuestCancellationEnabled,
   normalizeIntercomCallsEnabled,
   normalizeIntercomChatEnabled,
   normalizeMaxTotalGuests,
@@ -286,7 +287,9 @@ export function buildPublicHotelConfig(
     // online booking switches + optional maintenance notice.
     onlineBookingEnabled: normalizeOnlineBookingEnabled(config.onlineBookingEnabled),
     corporateBookingEnabled: normalizeCorporateBookingEnabled(config.corporateBookingEnabled),
-    onlineBookingDisabledMessage: normalizeOnlineBookingDisabledMessage(config.onlineBookingDisabledMessage)
+    onlineBookingDisabledMessage: normalizeOnlineBookingDisabledMessage(config.onlineBookingDisabledMessage),
+    // Per Addendum No. 1 (#4, 2026-12): guest self-cancellation switch.
+    guestCancellationEnabled: normalizeGuestCancellationEnabled(config.guestCancellationEnabled)
   };
 }
 
