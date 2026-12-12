@@ -5090,7 +5090,7 @@ const addOnsTotal = breakfastTotal + otherAddOnTotal;
                               {chip}
                               {exceedsHardTotalCap ? (
                                 <span className="text-xs font-medium text-red-700" data-testid={`room-type-rooms-needed-${type.value}`}>
-                                  Maximum of {typeMaxTotalGuests} total guest{typeMaxTotalGuests === 1 ? "" : "s"} per {type.label}. You&apos;d need {fit.roomsNeeded} of {type.label} for your group.
+                                  Maximum of {typeMaxTotalGuests} total guest{typeMaxTotalGuests === 1 ? "" : "s"} per {type.label}. You&apos;d need another room to accommodate all guests.
                                 </span>
                               ) : needMore ? (
                                 <span className="text-xs font-medium text-amber-700" data-testid={`room-type-rooms-needed-${type.value}`}>
