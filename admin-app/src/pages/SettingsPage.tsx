@@ -6040,7 +6040,7 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                   value={websiteContent.homepage?.heroPhotoUrl ?? ""}
                   fallbackLabel="Default: hotel pool photo"
                   onUpload={async (file) => {
-                    const compressed = await compressImageFile(file, { maxWidth: 1920, maxHeight: 1080, quality: 0.85 });
+                    const compressed = await compressImageFile(file, { maxWidth: 1600, maxHeight: 900, quality: 0.80, mimeType: "image/webp" });
                     return uploadBrandingAsset("homepage.heroPhotoUrl", compressed.file);
                   }}
                   onReset={() => resetBrandingAsset("homepage.heroPhotoUrl")}
@@ -6053,7 +6053,7 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                   value={websiteContent.about?.heroPhotoUrl ?? ""}
                   fallbackLabel="Default: boutique hotel photo"
                   onUpload={async (file) => {
-                    const compressed = await compressImageFile(file, { maxWidth: 1920, maxHeight: 600, quality: 0.85 });
+                    const compressed = await compressImageFile(file, { maxWidth: 1600, maxHeight: 600, quality: 0.80, mimeType: "image/webp" });
                     return uploadBrandingAsset("about.heroPhotoUrl", compressed.file);
                   }}
                   onReset={() => resetBrandingAsset("about.heroPhotoUrl")}
@@ -6066,7 +6066,7 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                   value={websiteContent.corporate?.heroPhotoUrl ?? ""}
                   fallbackLabel="Default: corporate boardroom photo"
                   onUpload={async (file) => {
-                    const compressed = await compressImageFile(file, { maxWidth: 1920, maxHeight: 1080, quality: 0.85 });
+                    const compressed = await compressImageFile(file, { maxWidth: 1600, maxHeight: 900, quality: 0.80, mimeType: "image/webp" });
                     return uploadBrandingAsset("corporate.heroPhotoUrl", compressed.file);
                   }}
                   onReset={() => resetBrandingAsset("corporate.heroPhotoUrl")}
@@ -6079,7 +6079,7 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                   value={websiteContent.rewards?.heroPhotoUrl ?? ""}
                   fallbackLabel="Default: warm lobby interior"
                   onUpload={async (file) => {
-                    const compressed = await compressImageFile(file, { maxWidth: 1920, maxHeight: 1080, quality: 0.85 });
+                    const compressed = await compressImageFile(file, { maxWidth: 1600, maxHeight: 900, quality: 0.80, mimeType: "image/webp" });
                     return uploadBrandingAsset("rewards.heroPhotoUrl", compressed.file);
                   }}
                   onReset={() => resetBrandingAsset("rewards.heroPhotoUrl")}

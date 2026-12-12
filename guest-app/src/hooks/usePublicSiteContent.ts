@@ -574,7 +574,26 @@ export function usePublicSiteContent(): PublicSiteContent {
         vatConfig: cached.vatConfig ?? { ...DEFAULT_VAT_CONFIG }
       };
     }
-    return buildEmptyState();
+    const empty = buildEmptyState();
+    // Seed heroPhotoUrl from build-time preloaded JSON (injected by vite.config.ts)
+    // so cold first-time visitors paint the hero immediately on frame 1 instead of
+    // waiting behind a skeleton for the Firestore round-trip.
+    if (typeof document !== "undefined") {
+      try {
+        const el = document.getElementById("preloaded-hero-urls");
+        if (el?.textContent) {
+          const preloaded = JSON.parse(el.textContent) as Record<string, string>;
+          if (preloaded["/"]) empty.homepage.heroPhotoUrl = preloaded["/"];
+          if (preloaded["/about"]) empty.about.heroPhotoUrl = preloaded["/about"];
+          if (preloaded["/corporate"]) empty.corporate.heroPhotoUrl = preloaded["/corporate"];
+          if (preloaded["/rewards"]) empty.rewards.heroPhotoUrl = preloaded["/rewards"];
+          if (preloaded["/contact"]) empty.contact.heroPhotoUrl = preloaded["/contact"];
+        }
+      } catch {
+        // Ignore malformed preload script
+      }
+    }
+    return empty;
   });
 
   useEffect(() => {

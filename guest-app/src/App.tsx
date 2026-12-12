@@ -1,30 +1,33 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { Suspense, lazy, useEffect, useRef, type ReactNode } from "react";
 import { Route, Routes, useLocation } from "react-router-dom";
 import config from "@config";
 import { Analytics } from "./components/Analytics";
 import { PageMeta } from "./components/PageMeta";
-import { AboutPage } from "./pages/AboutPage";
-import { BookingConfirmPage } from "./pages/BookingConfirmPage";
-import { BookingLookupPage } from "./pages/BookingLookupPage";
 import ManageBreakfastPage from "./pages/ManageBreakfastPage";
-import ManageOtherAddOnsPage from "./pages/ManageOtherAddOnsPage";
-import { BookingPage } from "./pages/BookingPage";
-import { ContactPage } from "./pages/ContactPage";
-import { CorporateBookingPage } from "./pages/CorporateBookingPage";
-import { CorporateStaysPage } from "./pages/CorporateStaysPage";
 import { HomePage } from "./pages/HomePage";
-import { IntercomPage } from "./pages/IntercomPage";
-import { NotFoundPage } from "./pages/NotFoundPage";
-import { PrivacyPage } from "./pages/PrivacyPage";
-import { ProfilePage } from "./pages/ProfilePage";
-import { RewardsPage } from "./pages/RewardsPage";
-import { RewardsLandingPage } from "./pages/RewardsLandingPage";
-import { RoomsPage } from "./pages/RoomsPage";
-import { SignInPage } from "./pages/SignInPage";
-import { SignUpPage } from "./pages/SignUpPage";
-import { StaysPage } from "./pages/StaysPage";
-import { TermsPage } from "./pages/TermsPage";
-import { VerifyEmailPage } from "./pages/VerifyEmailPage";
+
+// Lazy-load secondary routes so the Homepage initial JS bundle stays lean
+// and LCP hero rendering doesn't wait on BookingPage / Intercom / Profile code.
+const AboutPage = lazy(() => import("./pages/AboutPage").then((m) => ({ default: m.AboutPage })));
+const BookingConfirmPage = lazy(() => import("./pages/BookingConfirmPage").then((m) => ({ default: m.BookingConfirmPage })));
+const BookingLookupPage = lazy(() => import("./pages/BookingLookupPage").then((m) => ({ default: m.BookingLookupPage })));
+const ManageOtherAddOnsPage = lazy(() => import("./pages/ManageOtherAddOnsPage"));
+const BookingPage = lazy(() => import("./pages/BookingPage").then((m) => ({ default: m.BookingPage })));
+const ContactPage = lazy(() => import("./pages/ContactPage").then((m) => ({ default: m.ContactPage })));
+const CorporateBookingPage = lazy(() => import("./pages/CorporateBookingPage").then((m) => ({ default: m.CorporateBookingPage })));
+const CorporateStaysPage = lazy(() => import("./pages/CorporateStaysPage").then((m) => ({ default: m.CorporateStaysPage })));
+const IntercomPage = lazy(() => import("./pages/IntercomPage").then((m) => ({ default: m.IntercomPage })));
+const NotFoundPage = lazy(() => import("./pages/NotFoundPage").then((m) => ({ default: m.NotFoundPage })));
+const PrivacyPage = lazy(() => import("./pages/PrivacyPage").then((m) => ({ default: m.PrivacyPage })));
+const ProfilePage = lazy(() => import("./pages/ProfilePage").then((m) => ({ default: m.ProfilePage })));
+const RewardsPage = lazy(() => import("./pages/RewardsPage").then((m) => ({ default: m.RewardsPage })));
+const RewardsLandingPage = lazy(() => import("./pages/RewardsLandingPage").then((m) => ({ default: m.RewardsLandingPage })));
+const RoomsPage = lazy(() => import("./pages/RoomsPage").then((m) => ({ default: m.RoomsPage })));
+const SignInPage = lazy(() => import("./pages/SignInPage").then((m) => ({ default: m.SignInPage })));
+const SignUpPage = lazy(() => import("./pages/SignUpPage").then((m) => ({ default: m.SignUpPage })));
+const StaysPage = lazy(() => import("./pages/StaysPage").then((m) => ({ default: m.StaysPage })));
+const TermsPage = lazy(() => import("./pages/TermsPage").then((m) => ({ default: m.TermsPage })));
+const VerifyEmailPage = lazy(() => import("./pages/VerifyEmailPage").then((m) => ({ default: m.VerifyEmailPage })));
 
 export function ScrollToTop() {
   const { pathname, search } = useLocation();
@@ -67,7 +70,8 @@ export function App() {
     <>
       <ScrollToTop />
       <Analytics />
-      <Routes>
+      <Suspense fallback={<div className="min-h-screen bg-white" />}>
+        <Routes>
         <Route
           path="/"
           element={
@@ -254,7 +258,8 @@ export function App() {
             </WithMeta>
           }
         />
-      </Routes>
+        </Routes>
+      </Suspense>
     </>
   );
 }

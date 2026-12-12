@@ -34,6 +34,44 @@ function decodeFirestoreValue(value: any): unknown {
   return undefined;
 }
 
+let effectiveHeroUrls: Partial<Record<(typeof indexableRoutes)[number], string>> = {};
+
+async function loadPublishedHeroes(mode: string) {
+  const env = loadEnv(mode, __dirname, "");
+  const projectId = process.env.VITE_FIREBASE_PROJECT_ID || process.env.FIREBASE_PROJECT_ID || env.VITE_FIREBASE_PROJECT_ID || env.FIREBASE_PROJECT_ID;
+  const apiKey = process.env.VITE_FIREBASE_API_KEY || env.VITE_FIREBASE_API_KEY;
+  if (!projectId || !apiKey) return;
+
+  const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/(default)/documents/settings/websiteContent?key=${encodeURIComponent(apiKey)}`;
+  try {
+    const response = await fetch(endpoint, { signal: AbortSignal.timeout(5000) });
+    if (response.status === 404 || !response.ok) return;
+    const document = await response.json() as { fields?: Record<string, unknown> };
+    const fields = document.fields || {};
+    const readHero = (sectionKey: string): string => {
+      const section = decodeFirestoreValue(fields[sectionKey]) as Record<string, unknown> | undefined;
+      const url = typeof section?.heroPhotoUrl === "string" ? section.heroPhotoUrl.trim() : "";
+      return /^https?:\/\//i.test(url) ? url : "";
+    };
+    const next: Partial<Record<(typeof indexableRoutes)[number], string>> = {};
+    const home = readHero("homepage");
+    const about = readHero("about");
+    const corporate = readHero("corporate");
+    const rewards = readHero("rewards");
+    const rooms = readHero("rooms");
+    const contact = readHero("contact");
+    if (home) next["/"] = home;
+    if (about) next["/about"] = about;
+    if (corporate) next["/corporate"] = corporate;
+    if (rewards) next["/rewards"] = rewards;
+    if (rooms) next["/rooms"] = rooms;
+    if (contact) next["/contact"] = contact;
+    effectiveHeroUrls = next;
+  } catch (error) {
+    console.warn("Published hero URLs were unavailable at build time; falling back to runtime load.", error);
+  }
+}
+
 async function loadPublishedSeo(mode: string) {
   const env = loadEnv(mode, __dirname, "");
   const projectId = process.env.VITE_FIREBASE_PROJECT_ID || process.env.FIREBASE_PROJECT_ID || env.VITE_FIREBASE_PROJECT_ID || env.FIREBASE_PROJECT_ID;
@@ -217,6 +255,26 @@ function transformHtmlForRoute(html: string, route: keyof typeof routeMeta) {
     `<link rel="canonical" href="${canonicalUrl}" />`,
     /<link rel="canonical" href="[^"]*"\s*\/>/i
   );
+
+  // Inject build-time <link rel="preload" as="image" fetchpriority="high">
+  // for this route's hero image so cold first-time visitors start downloading
+  // the LCP hero at T=0ms (before JS/Firestore boots).
+  const routeHeroUrl = effectiveHeroUrls[route];
+  if (routeHeroUrl) {
+    nextHtml = ensureMetaTag(
+      nextHtml,
+      `<link rel="preload" as="image" fetchpriority="high" href="${escapeHtml(routeHeroUrl)}" data-hero-image-preload="true" />`,
+      /<link rel="preload" as="image"[^>]*data-hero-image-preload="true"[^>]*\/>/i
+    );
+  }
+  if (Object.keys(effectiveHeroUrls).length > 0) {
+    const seedTag = `<script type="application/json" id="preloaded-hero-urls">${JSON.stringify(effectiveHeroUrls).replace(/</g, "\\u003c")}</script>`;
+    nextHtml = ensureMetaTag(
+      nextHtml,
+      seedTag,
+      /<script type="application\/json" id="preloaded-hero-urls">[\s\S]*?<\/script>/i
+    );
+  }
   return nextHtml;
 }
 
@@ -265,7 +323,9 @@ function indexHtmlTransformPlugin(): Plugin {
 }
 
 export default defineConfig(async ({ mode }) => {
-  if (mode !== "test") await loadPublishedSeo(mode);
+  if (mode !== "test") {
+    await Promise.all([loadPublishedSeo(mode), loadPublishedHeroes(mode)]);
+  }
   return {
   // Vitest's default `testTimeout` is 5000ms. That is a reasonable
   // budget for a unit test and far too small for this suite on a
@@ -327,6 +387,27 @@ export default defineConfig(async ({ mode }) => {
     alias: {
       "@config": path.resolve(__dirname, "../hotel.config.ts"),
       "@shared": path.resolve(__dirname, "../shared")
+    }
+  },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes("node_modules")) return undefined;
+          if (id.includes("/firebase/") || id.includes("/@firebase/")) return "vendor-firebase";
+          if (id.includes("/framer-motion/") || id.includes("/motion-")) return "vendor-motion";
+          if (id.includes("/lucide-react/")) return "vendor-icons";
+          if (
+            id.includes("/react/") ||
+            id.includes("/react-dom/") ||
+            id.includes("/react-router") ||
+            id.includes("/scheduler/")
+          ) {
+            return "vendor-react";
+          }
+          return undefined;
+        }
+      }
     }
   }
   };
