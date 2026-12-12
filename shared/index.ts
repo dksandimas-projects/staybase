@@ -88,6 +88,7 @@ export * from "./utils/bookingHistory";
 export * from "./utils/seasonalRates";
 export * from "./utils/storageJanitor";
 export * from "./utils/storePaymentMethods";
+export * from "./utils/storeOrderPayment";
 export * from "./utils/vouchers";
 // Per VPM-01 (decision #322): the shared money-verdict resolver
 // for the admin verify flow. Exported from the package root so

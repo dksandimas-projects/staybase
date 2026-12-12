@@ -19,7 +19,9 @@ interface StoreOrderMessageCardProps {
 export function StoreOrderMessageCard({ message, order }: StoreOrderMessageCardProps) {
   const itemRows = order?.items ?? [];
   const orderRef = order?.orderRef || message.orderRef || "Pending ref";
-  const paymentLabel = order ? paymentLabels[order.paymentMethod] : "See order";
+  const paymentLabel = order
+    ? (paymentLabels[order.paymentMethod as StorePaymentMethod] || order.paymentMethod)
+    : "See order";
   const bookingPath = `/bookings?tab=store${orderRef ? `&orderRef=${encodeURIComponent(orderRef)}` : ""}`;
 
   return (

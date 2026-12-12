@@ -1,4 +1,11 @@
-import { generateStoreOrderRef, getEffectiveStorePaymentMethods, getManilaDateInfo } from "@spark-inn/shared";
+import {
+  calculateCashChange,
+  doesStorePaymentMethodRequireReference,
+  generateStoreOrderRef,
+  getEffectiveStorePaymentMethods,
+  getManilaDateInfo,
+  MAX_STORE_PAYMENT_REFERENCE_LENGTH
+} from "@spark-inn/shared";
 import { adminDb } from "../lib/firebase-admin";
 import { writeNotification } from "../lib/notifications";
 import { sendStaffRefundReviewTrigger, sendStoreOrderTrigger } from "./email";
@@ -62,8 +69,15 @@ interface StoreOrderStatusBody {
   orderRef: string;
 }
 
+interface ConfirmStoreOrderBody extends CancelStoreOrderBody {
+  paymentReferenceNumber?: string;
+}
+
 interface DeliverStoreOrderBody {
   orderId: string;
+  paymentConfirmed?: boolean;
+  amountReceived?: number;
+  paymentReferenceNumber?: string;
 }
 
 // Per H4 (hardening batch 2026-06-26): bounded lengths on
@@ -97,6 +111,9 @@ export async function handleDeliverStoreOrder(req: any, res: any) {
   if (!orderId || orderId.length > 64) {
     return res.status(400).json({ success: false, error: "A valid store order ID is required." });
   }
+  const providedRef = typeof body.paymentReferenceNumber === "string"
+    ? body.paymentReferenceNumber.trim().slice(0, MAX_STORE_PAYMENT_REFERENCE_LENGTH)
+    : "";
 
   try {
     let responseData: Record<string, unknown> = {};
@@ -107,7 +124,11 @@ export async function handleDeliverStoreOrder(req: any, res: any) {
     let justDelivered = false;
     await adminDb.runTransaction(async (transaction) => {
       const orderRef = adminDb.collection("storeOrders").doc(orderId);
-      const orderDoc = await transaction.get(orderRef);
+      const hotelConfigRef = adminDb.collection("settings").doc("hotelConfig");
+      const [orderDoc, hotelConfigDoc] = await Promise.all([
+        transaction.get(orderRef),
+        transaction.get(hotelConfigRef)
+      ]);
       if (!orderDoc.exists) {
         throw new Error("ORDER_NOT_FOUND");
       }
@@ -117,7 +138,8 @@ export async function handleDeliverStoreOrder(req: any, res: any) {
         responseData = {
           orderId,
           status: "delivered",
-          tenderRecorded: order.paymentMethod !== "add-to-bill"
+          tenderRecorded: order.paymentMethod !== "add-to-bill",
+          isBilled: order.isBilled === true
         };
         return;
       }
@@ -126,41 +148,73 @@ export async function handleDeliverStoreOrder(req: any, res: any) {
       }
 
       const totalAmount = Number(order.totalAmount);
-      // Per RPT-18 (2026-10-27): the guard rejected `totalAmount <= 0`,
-      // so a COMPLEMENTARY order (a ₱0 store item — e.g. the hotel's
-      // "Luggage Storage") could be PLACED but never DELIVERED: the
-      // desk got 409 "The store order total is invalid and cannot be
-      // recorded." and the order sat in `placed` forever.
-      //
-      // A ₱0 total is not a corrupt total — it is a legitimate
-      // complimentary order that collects no money. The guard's job
-      // is to catch a CORRUPT total (not-a-number, negative, absurdly
-      // large), so the bound is now `< 0`.
-      //
-      // The money is unaffected either way:
-      //   * an `add-to-bill` order writes NO tender at all, so a ₱0
-      //     add-to-bill order records nothing and settles nothing;
-      //   * a direct-paid ₱0 order writes a tender of `amount: 0`,
-      //     which adds 0 to BOTH sides of the store-revenue
-      //     reconciliation (I17) — the books do not move.
       if (!Number.isFinite(totalAmount) || totalAmount < 0 || totalAmount > 1_000_000) {
         throw new Error("INVALID_ORDER_TOTAL");
       }
 
       const deliveredAt = new Date();
       const staffUid = req.staff?.uid || "staff";
-      const isDirectPaid = order.paymentMethod !== "add-to-bill";
+      const isAddToBill = order.paymentMethod === "add-to-bill";
+      const isCod = order.paymentMethod === "cod";
+      const isDirectPaid = !isAddToBill;
+      const configuredPaymentMethods = Array.isArray(hotelConfigDoc?.data?.()?.paymentMethods)
+        ? hotelConfigDoc.data()!.paymentMethods
+        : [];
 
-      transaction.update(orderRef, {
+      // Validate payment confirmation rules before writing
+      let cashAmountReceived: number | null = null;
+      let cashChangeAmount: number | null = null;
+      let effectivePaymentReference = providedRef || String(order.paymentReferenceNumber || "").trim();
+
+      if (isCod && totalAmount > 0) {
+        const rawReceived = typeof body.amountReceived === "number"
+          ? body.amountReceived
+          : Number(body.amountReceived);
+        const calc = calculateCashChange(totalAmount, rawReceived);
+        if (body.paymentConfirmed !== true || !calc.valid) {
+          throw new Error("COD_PAYMENT_REQUIRED");
+        }
+        cashAmountReceived = calc.amountReceived;
+        cashChangeAmount = calc.changeAmount;
+      } else if (!isAddToBill && !isCod && totalAmount > 0) {
+        const requiresRef = doesStorePaymentMethodRequireReference(
+          order.paymentMethod,
+          configuredPaymentMethods
+        );
+        if (requiresRef && !effectivePaymentReference) {
+          throw new Error("PAYMENT_REFERENCE_REQUIRED");
+        }
+      }
+
+      // Auto-bill `add-to-bill` orders to the guest's room folio upon delivery
+      const autoBillToFolio = isAddToBill && Boolean(order.bookingId);
+
+      const orderUpdate: Record<string, unknown> = {
         status: "delivered",
         deliveredAt,
         updatedAt: deliveredAt,
         handledBy: staffUid
-      });
-      // Per CNE-01 (2026-11-19): this request performed the
-      // delivery, so the `store-order-delivered` email fires
-      // (exactly once — the already-delivered branch below
-      // returns without setting this flag).
+      };
+
+      if (autoBillToFolio) {
+        orderUpdate.isBilled = true;
+        orderUpdate.billedAt = deliveredAt;
+      }
+      if (isCod && cashAmountReceived !== null && cashChangeAmount !== null) {
+        orderUpdate.cashAmountReceived = cashAmountReceived;
+        orderUpdate.cashChangeAmount = cashChangeAmount;
+        orderUpdate.paymentConfirmedAt = deliveredAt;
+        orderUpdate.paymentConfirmedBy = staffUid;
+      }
+      if (!isAddToBill && !isCod && effectivePaymentReference) {
+        orderUpdate.paymentReferenceNumber = effectivePaymentReference;
+        if (!order.paymentConfirmedAt) {
+          orderUpdate.paymentConfirmedAt = deliveredAt;
+          orderUpdate.paymentConfirmedBy = staffUid;
+        }
+      }
+
+      transaction.update(orderRef, orderUpdate);
       justDelivered = true;
 
       if (isDirectPaid) {
@@ -168,11 +222,22 @@ export async function handleDeliverStoreOrder(req: any, res: any) {
         // live under the order (not the linked booking), so they participate in
         // the collection-group reconciliation without reducing the room folio.
         const tenderRef = orderRef.collection("payments").doc(STORE_TENDER_DOC_ID);
+        const tenderNote = isCod && cashAmountReceived !== null && cashChangeAmount !== null
+          ? `Direct store payment for ${String(order.orderRef || orderId)} (Received: ${cashAmountReceived}, Change: ${cashChangeAmount})`.slice(0, 500)
+          : `Direct store payment for ${String(order.orderRef || orderId)}`.slice(0, 500);
+
         transaction.set(tenderRef, {
           type: "payment",
           amount: totalAmount,
-          method: order.paymentMethod === "cod" ? "cash" : String(order.paymentMethod || "unknown"),
-          note: `Direct store payment for ${String(order.orderRef || orderId)}`.slice(0, 500),
+          method: isCod ? "cash" : String(order.paymentMethod || "unknown"),
+          transactionReference: effectivePaymentReference || null,
+          ...(isCod && cashAmountReceived !== null && cashChangeAmount !== null
+            ? {
+                amountReceived: cashAmountReceived,
+                changeAmount: cashChangeAmount
+              }
+            : {}),
+          note: tenderNote,
           reason: null,
           approvedBy: null,
           recordedBy: staffUid,
@@ -189,7 +254,12 @@ export async function handleDeliverStoreOrder(req: any, res: any) {
       responseData = {
         orderId,
         status: "delivered",
-        tenderRecorded: isDirectPaid
+        tenderRecorded: isDirectPaid,
+        isBilled: autoBillToFolio || order.isBilled === true,
+        ...(isCod && cashAmountReceived !== null && cashChangeAmount !== null
+          ? { cashAmountReceived, cashChangeAmount }
+          : {}),
+        ...(effectivePaymentReference ? { paymentReferenceNumber: effectivePaymentReference } : {})
       };
     });
 
@@ -237,7 +307,9 @@ export async function handleDeliverStoreOrder(req: any, res: any) {
     const knownErrors: Record<string, { status: number; message: string }> = {
       ORDER_NOT_FOUND: { status: 404, message: "Store order was not found." },
       ORDER_NOT_DELIVERABLE: { status: 409, message: "Only an order out for delivery can be marked delivered." },
-      INVALID_ORDER_TOTAL: { status: 409, message: "The store order total is invalid and cannot be recorded." }
+      INVALID_ORDER_TOTAL: { status: 409, message: "The store order total is invalid and cannot be recorded." },
+      COD_PAYMENT_REQUIRED: { status: 400, message: "Please confirm cash payment was received and enter an amount at least equal to the order total." },
+      PAYMENT_REFERENCE_REQUIRED: { status: 400, message: "A payment reference number is required to confirm this payment method." }
     };
     const mapped = knownErrors[error.message];
     if (!mapped) console.error("Store order delivery failed:", error);
@@ -716,10 +788,13 @@ export async function handleConfirmStoreOrder(req: any, res: any) {
     return res.status(405).json({ success: false, error: "Method not allowed." });
   }
 
-  const body = (req.body || {}) as CancelStoreOrderBody;
+  const body = (req.body || {}) as ConfirmStoreOrderBody;
   if (!body || !body.orderId || !body.roomNumber || !body.orderRef) {
     return res.status(400).json({ success: false, error: "Missing required confirmation fields." });
   }
+  const providedRef = typeof body.paymentReferenceNumber === "string"
+    ? body.paymentReferenceNumber.trim().slice(0, MAX_STORE_PAYMENT_REFERENCE_LENGTH)
+    : "";
 
   // Per H4 (hardening batch 2026-06-26): trim + cap
   // every free-form string before the transaction. Same
@@ -746,7 +821,9 @@ export async function handleConfirmStoreOrder(req: any, res: any) {
     let confirmedOrder: any = null;
     await adminDb.runTransaction(async (transaction) => {
       const orderRefDoc = adminDb.collection("storeOrders").doc(orderId);
+      const hotelConfigRef = adminDb.collection("settings").doc("hotelConfig");
       const orderDoc = await transaction.get(orderRefDoc);
+      const hotelConfigDoc = await transaction.get(hotelConfigRef);
       if (!orderDoc.exists) {
         throw new Error("ORDER_NOT_FOUND");
       }
@@ -771,6 +848,19 @@ export async function handleConfirmStoreOrder(req: any, res: any) {
       if (orderData.stockDecrementedAt) {
         confirmedOrder = orderData;
         return;
+      }
+
+      const configuredPaymentMethods = Array.isArray(hotelConfigDoc?.data?.()?.paymentMethods)
+        ? hotelConfigDoc.data()!.paymentMethods
+        : [];
+      const effectiveRef = providedRef || String(orderData.paymentReferenceNumber || "").trim();
+      const totalAmount = Number(orderData.totalAmount || 0);
+      if (
+        totalAmount > 0 &&
+        doesStorePaymentMethodRequireReference(orderData.paymentMethod, configuredPaymentMethods) &&
+        !effectiveRef
+      ) {
+        throw new Error("PAYMENT_REFERENCE_REQUIRED");
       }
 
       // Per FOL-03 reads-before-writes: read the order
@@ -809,7 +899,14 @@ export async function handleConfirmStoreOrder(req: any, res: any) {
         status: "confirmed",
         stockDecrementedAt: new Date(),
         handledBy: staffUid,
-        updatedAt: new Date()
+        updatedAt: new Date(),
+        ...(effectiveRef
+          ? {
+              paymentReferenceNumber: effectiveRef,
+              paymentConfirmedAt: new Date(),
+              paymentConfirmedBy: staffUid
+            }
+          : {})
       });
 
       confirmedOrder = { ...orderData, status: "confirmed", stockDecrementedAt: new Date() };
@@ -836,7 +933,8 @@ export async function handleConfirmStoreOrder(req: any, res: any) {
       ORDER_ROOM_MISMATCH: 403,
       ORDER_REF_MISMATCH: 403,
       ORDER_NOT_CONFIRMABLE: 400,
-      OUT_OF_STOCK: 409
+      OUT_OF_STOCK: 409,
+      PAYMENT_REFERENCE_REQUIRED: 400
     };
     // Per QA §3.7 (2026-10-26): the desk used to be shown the raw code
     // ("OUT_OF_STOCK") because this endpoint was never reached — the
@@ -848,7 +946,8 @@ export async function handleConfirmStoreOrder(req: any, res: any) {
       ORDER_ROOM_MISMATCH: "This order does not belong to this room.",
       ORDER_REF_MISMATCH: "This order reference does not match.",
       ORDER_NOT_CONFIRMABLE: "This order cannot be confirmed from where it is now.",
-      OUT_OF_STOCK: "One of the selected items no longer has enough stock."
+      OUT_OF_STOCK: "One of the selected items no longer has enough stock.",
+      PAYMENT_REFERENCE_REQUIRED: "A payment reference number is required to confirm this order."
     };
     const status = statusMap[code] || 500;
     return res.status(status).json({

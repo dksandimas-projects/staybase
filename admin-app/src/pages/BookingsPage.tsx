@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import { useSearchParams } from "react-router-dom";
-import { useAdmin, Booking, OnsitePayment, IncidentalCharge, IncidentalChargeCategory } from "../context/AdminContext";
+import { useAdmin, Booking, OnsitePayment, IncidentalCharge, IncidentalChargeCategory, type StoreOrder } from "../context/AdminContext";
 // Per NBS-2026-08-08 (F1, booking-flow audit 2026-08-08): the New
 // Booking modal preallocates the `reservationId` so a
 // retry-after-uncertain-response inside the same modal
@@ -76,6 +76,7 @@ import {
   // block used to print the raw UID (or the literal "Staff").
   buildStaffNameMap,
   staffNameFor,
+  doesStorePaymentMethodRequireReference,
   type DiscountType,
   type HotelContact
 } from "@spark-inn/shared";
@@ -148,6 +149,11 @@ import { BookingEmailActions } from "../components/BookingEmailActions";
 import { IncidentalChargeList } from "../components/IncidentalChargeList";
 import { BookingStoreOrdersCard } from "../components/BookingStoreOrdersCard";
 import { CreateStoreOrderModal } from "../components/CreateStoreOrderModal";
+import {
+  StoreOrderPaymentConfirmModal,
+  type StoreOrderPaymentConfirmationPayload,
+  type StoreOrderPaymentModalMode
+} from "../components/StoreOrderPaymentConfirmModal";
 // Per ATR-08 follow-up (2026-11-21): the booking drawer's HISTORY
 // tab — the per-booking timeline of who changed what, and when.
 import { BookingHistoryTab } from "../components/BookingHistoryTab";
@@ -1075,6 +1081,93 @@ export function BookingsPage() {
   const [discountToggle, setDiscountToggle] = useState<{ bookingId: string; open: boolean } | null>(null);
   const [showCreateStoreOrderModal, setShowCreateStoreOrderModal] = useState(false);
   const [createStoreOrderBooking, setCreateStoreOrderBooking] = useState<Booking | null>(null);
+  const [storePaymentModal, setStorePaymentModal] = useState<{
+    order: StoreOrder;
+    mode: StoreOrderPaymentModalMode;
+    targetStatus: "confirmed" | "delivered";
+  } | null>(null);
+  const [isConfirmingStorePayment, setIsConfirmingStorePayment] = useState(false);
+
+  const getStorePaymentLabel = (methodKey: string) => {
+    const matched = paymentMethods.find((entry) => entry.method.trim() === methodKey);
+    if (matched?.label) return matched.label;
+    if (methodKey === "add-to-bill") return "Room Bill";
+    if (methodKey === "cod") return "Cash on Delivery";
+    return methodKey;
+  };
+
+  const getStoreOrderRequiredModal = (
+    order: StoreOrder,
+    nextStatus: StoreOrder["status"]
+  ): { mode: StoreOrderPaymentModalMode; targetStatus: "confirmed" | "delivered" } | null => {
+    const total = Number(order.totalAmount || 0);
+    if (total <= 0) return null;
+
+    if (nextStatus === "delivered" && order.paymentMethod === "cod") {
+      return { mode: "cod-deliver", targetStatus: "delivered" };
+    }
+
+    if (
+      (nextStatus === "confirmed" || nextStatus === "delivered") &&
+      !order.paymentReferenceNumber &&
+      doesStorePaymentMethodRequireReference(order.paymentMethod, paymentMethods)
+    ) {
+      return { mode: "reference-confirm", targetStatus: nextStatus };
+    }
+
+    return null;
+  };
+
+  const handleConfirmStorePaymentModal = async (payload: StoreOrderPaymentConfirmationPayload) => {
+    if (!storePaymentModal) return;
+    const { order, mode, targetStatus } = storePaymentModal;
+    setIsConfirmingStorePayment(true);
+    try {
+      await updateStoreOrderStatus(order.id, targetStatus, "", payload);
+
+      const nowIso = new Date().toISOString();
+      const cashChange = mode === "cod-deliver" && typeof payload.amountReceived === "number"
+        ? Math.max(0, Math.round((payload.amountReceived - Number(order.totalAmount || 0)) * 100) / 100)
+        : null;
+
+      setSelectedOrder((prev: any) => {
+        if (!prev || prev.id !== order.id) return prev;
+        return {
+          ...prev,
+          status: targetStatus,
+          ...(targetStatus === "delivered" ? { deliveredAt: nowIso } : {}),
+          ...(mode === "cod-deliver"
+            ? {
+                cashAmountReceived: payload.amountReceived ?? null,
+                cashChangeAmount: cashChange,
+                paymentConfirmedAt: nowIso
+              }
+            : {}),
+          ...(payload.paymentReferenceNumber
+            ? {
+                paymentReferenceNumber: payload.paymentReferenceNumber,
+                paymentConfirmedAt: nowIso
+              }
+            : {})
+        };
+      });
+
+      if (mode === "cod-deliver") {
+        const changeNote = cashChange && cashChange > 0
+          ? ` Received ${formatPrice(payload.amountReceived || 0)} · Change: ${formatPrice(cashChange)}.`
+          : " Exact cash received.";
+        toast.success("Cash payment confirmed & delivered", `${order.orderRef} marked delivered.${changeNote}`);
+      } else if (targetStatus === "delivered") {
+        toast.success("Payment verified & delivered", `${order.orderRef} delivered with ref ${payload.paymentReferenceNumber}.`);
+      } else {
+        toast.success("Order confirmed", `${order.orderRef} confirmed with payment ref ${payload.paymentReferenceNumber}.`);
+      }
+
+      setStorePaymentModal(null);
+    } finally {
+      setIsConfirmingStorePayment(false);
+    }
+  };
 
   // Per FSO-13 (2026-11-23): a filter RESET must go through ONE
   // `writeParams` call.
@@ -3024,10 +3117,24 @@ export function BookingsPage() {
                 disabled={isAdvancing}
                 onClick={async (e) => {
                   e.stopPropagation();
+                  const modalSpec = getStoreOrderRequiredModal(row, nextAction.nextStatus);
+                  if (modalSpec) {
+                    setStorePaymentModal({ order: row, ...modalSpec });
+                    return;
+                  }
                   setQuickAdvancingOrderId(row.id);
                   try {
                     await updateStoreOrderStatus(row.id, nextAction.nextStatus);
-                    toast.success("Order updated", `${row.orderRef} marked ${nextAction.nextStatus.replace(/-/g, " ")}.`);
+                    if (nextAction.nextStatus === "delivered" && row.paymentMethod === "add-to-bill" && row.bookingId) {
+                      toast.success(
+                        "Order delivered & billed to folio",
+                        `${row.orderRef} (${formatPrice(row.totalAmount)}) was automatically added to Room ${row.roomNumber}'s folio.`
+                      );
+                    } else {
+                      toast.success("Order updated", `${row.orderRef} marked ${nextAction.nextStatus.replace(/-/g, " ")}.`);
+                    }
+                  } catch (error) {
+                    toast.error("Could not update order", error instanceof Error ? error.message : String(error));
                   } finally {
                     setQuickAdvancingOrderId(null);
                   }
@@ -9009,6 +9116,17 @@ export function BookingsPage() {
         }}
       />
 
+      <StoreOrderPaymentConfirmModal
+        open={Boolean(storePaymentModal)}
+        order={storePaymentModal?.order ?? null}
+        mode={storePaymentModal?.mode ?? "cod-deliver"}
+        targetStatus={storePaymentModal?.targetStatus ?? "delivered"}
+        paymentMethodLabel={storePaymentModal ? getStorePaymentLabel(storePaymentModal.order.paymentMethod) : ""}
+        isSubmitting={isConfirmingStorePayment}
+        onConfirm={handleConfirmStorePaymentModal}
+        onClose={() => setStorePaymentModal(null)}
+      />
+
       {/* Store Order Detail Drawer (D-05) */}
       <Drawer
         title={selectedOrder ? `Order Reference: ${selectedOrder.orderRef}` : ""}
@@ -9096,15 +9214,49 @@ export function BookingsPage() {
                   </p>
                 ) : (
                   <p className="text-xs text-gray-500 leading-relaxed font-semibold">
-                    This order is set to be charged directly to the guest room invoice on checkout. Mark as delivered to permit folio billing.
+                    This order will be automatically added to the guest&apos;s room folio when marked delivered.
                   </p>
                 )}
               </div>
             )}
 
-            {selectedOrder.paymentMethod === "gcash" && selectedOrder.paymentProofUrl && (
+            {/* Recorded COD cash confirmation summary */}
+            {selectedOrder.paymentMethod === "cod" && typeof selectedOrder.cashAmountReceived === "number" && (
+              <div className="rounded-lg border border-emerald-200 bg-emerald-50/60 p-4 space-y-1.5">
+                <span className="text-[10px] text-emerald-700 font-bold uppercase tracking-wider">
+                  Cash Payment Confirmed
+                </span>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-950">
+                  <span>
+                    Received: <strong>{formatPrice(selectedOrder.cashAmountReceived)}</strong>
+                  </span>
+                  <span>
+                    Change:{" "}
+                    <strong>
+                      {formatPrice(selectedOrder.cashChangeAmount || 0)}
+                    </strong>
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {/* Recorded online payment reference number */}
+            {selectedOrder.paymentReferenceNumber && (
+              <div className="rounded-lg border border-emerald-200 bg-emerald-50/60 p-4 space-y-1">
+                <span className="text-[10px] text-emerald-700 font-bold uppercase tracking-wider">
+                  Verified Payment Reference
+                </span>
+                <p className="font-mono text-xs font-bold text-emerald-950">
+                  {selectedOrder.paymentReferenceNumber}
+                </p>
+              </div>
+            )}
+
+            {selectedOrder.paymentMethod !== "cod" && selectedOrder.paymentMethod !== "add-to-bill" && selectedOrder.paymentProofUrl && (
               <div className="space-y-3">
-                <h3 className="text-xs font-bold text-gray-400 uppercase tracking-wider">GCash Proof of Remittance</h3>
+                <h3 className="text-xs font-bold text-gray-400 uppercase tracking-wider">
+                  {getStorePaymentLabel(selectedOrder.paymentMethod)} Proof of Remittance
+                </h3>
                 <div className="rounded-lg border border-gray-200 bg-white p-4">
                   <div className="grid gap-4 sm:grid-cols-[160px_1fr]">
                     <button
@@ -9169,6 +9321,11 @@ export function BookingsPage() {
                   <>
                     <button
                       onClick={async () => {
+                        const modalSpec = getStoreOrderRequiredModal(selectedOrder, "confirmed");
+                        if (modalSpec) {
+                          setStorePaymentModal({ order: selectedOrder, ...modalSpec });
+                          return;
+                        }
                         try {
                           await updateStoreOrderStatus(selectedOrder.id, "confirmed");
                           setSelectedOrder((prev: any) => prev ? { ...prev, status: "confirmed" } : null);
@@ -9242,14 +9399,29 @@ export function BookingsPage() {
               {selectedOrder.status === "out-for-delivery" && (
                 <button
                   onClick={async () => {
+                    const modalSpec = getStoreOrderRequiredModal(selectedOrder, "delivered");
+                    if (modalSpec) {
+                      setStorePaymentModal({ order: selectedOrder, ...modalSpec });
+                      return;
+                    }
                     try {
                       await updateStoreOrderStatus(selectedOrder.id, "delivered");
+                      const nowIso = new Date().toISOString();
+                      const autoBilled = selectedOrder.paymentMethod === "add-to-bill" && Boolean(selectedOrder.bookingId);
                       setSelectedOrder((prev: any) => prev ? {
                         ...prev,
                         status: "delivered",
-                        deliveredAt: new Date().toISOString()
+                        deliveredAt: nowIso,
+                        ...(autoBilled ? { isBilled: true, billedAt: nowIso } : {})
                       } : null);
-                      toast.success("Order delivered", "The delivery and direct-payment tender were recorded together.");
+                      if (autoBilled) {
+                        toast.success(
+                          "Order delivered & billed to folio",
+                          `${formatPrice(selectedOrder.totalAmount)} was automatically added to Room ${selectedOrder.roomNumber}'s folio.`
+                        );
+                      } else {
+                        toast.success("Order delivered", "The delivery and direct-payment tender were recorded together.");
+                      }
                     } catch (error) {
                       toast.error("Could not complete delivery", error instanceof Error ? error.message : String(error));
                     }

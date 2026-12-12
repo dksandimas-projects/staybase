@@ -940,9 +940,14 @@ export interface StoreOrder {
   guestName: string;
   items: StoreOrderItem[];
   totalAmount: number;
-  paymentMethod: "cod" | "add-to-bill" | "gcash";
+  paymentMethod: "cod" | "add-to-bill" | "gcash" | (string & {});
   paymentProofUrl: string;
   paymentProofPath?: string;
+  paymentReferenceNumber?: string;
+  cashAmountReceived?: number | null;
+  cashChangeAmount?: number | null;
+  paymentConfirmedAt?: string | null;
+  paymentConfirmedBy?: string;
   status: "placed" | "confirmed" | "out-for-delivery" | "delivered" | "cancelled";
   stockRestoredAt: string | null;
   stockDecrementedAt: string | null;
@@ -955,6 +960,12 @@ export interface StoreOrder {
   handledBy: string;
   notes: string;
   createdAt: string;
+}
+
+export interface StoreOrderPaymentOptions {
+  paymentConfirmed?: boolean;
+  amountReceived?: number;
+  paymentReferenceNumber?: string;
 }
 
 export interface AdminContextType {
@@ -1253,7 +1264,12 @@ export interface AdminContextType {
     paymentMethod: string;
     notes?: string;
   }) => Promise<{ success: boolean; orderId?: string; orderRef?: string; totalAmount?: number; error?: string }>;
-  updateStoreOrderStatus: (orderId: string, status: StoreOrder["status"], cancellationReason?: string) => void | Promise<void>;
+  updateStoreOrderStatus: (
+    orderId: string,
+    status: StoreOrder["status"],
+    cancellationReason?: string,
+    paymentOptions?: StoreOrderPaymentOptions
+  ) => void | Promise<void>;
   billStoreOrder: (orderId: string) => void | Promise<void>;
   storeItems: StoreItem[];
   addStoreItem: (item: StoreItemInput) => Promise<void>;
@@ -7036,6 +7052,11 @@ adminPreviousCallRoomIdRef.current = nextCall?.roomId ?? null;
             paymentMethod: data.paymentMethod || "cod",
             paymentProofUrl: data.paymentProofUrl || "",
             paymentProofPath: data.paymentProofPath || "",
+            paymentReferenceNumber: typeof data.paymentReferenceNumber === "string" ? data.paymentReferenceNumber : "",
+            cashAmountReceived: typeof data.cashAmountReceived === "number" ? data.cashAmountReceived : null,
+            cashChangeAmount: typeof data.cashChangeAmount === "number" ? data.cashChangeAmount : null,
+            paymentConfirmedAt: data.paymentConfirmedAt ? formatStoreDate(data.paymentConfirmedAt) : null,
+            paymentConfirmedBy: typeof data.paymentConfirmedBy === "string" ? data.paymentConfirmedBy : "",
             status: data.status || "placed",
             stockRestoredAt: data.stockRestoredAt ? formatStoreDate(data.stockRestoredAt) : null,
             stockDecrementedAt: data.stockDecrementedAt ? formatStoreDate(data.stockDecrementedAt) : null,
@@ -7073,7 +7094,12 @@ adminPreviousCallRoomIdRef.current = nextCall?.roomId ?? null;
     };
   }, [currentUser]);
 
-  const updateStoreOrderStatus = async (orderId: string, status: StoreOrder["status"], cancellationReason = "") => {
+  const updateStoreOrderStatus = async (
+    orderId: string,
+    status: StoreOrder["status"],
+    cancellationReason = "",
+    paymentOptions?: StoreOrderPaymentOptions
+  ) => {
     // Per QA §3.7 (2026-10-26): every staff status transition goes
     // through the SERVER now.
     //
@@ -7107,7 +7133,22 @@ adminPreviousCallRoomIdRef.current = nextCall?.roomId ?? null;
     };
 
     if (status === "delivered") {
-      await post("/api/store/deliver-order", { orderId }, "Failed to mark store order delivered.");
+      await post(
+        "/api/store/deliver-order",
+        {
+          orderId,
+          ...(paymentOptions?.paymentConfirmed !== undefined
+            ? { paymentConfirmed: paymentOptions.paymentConfirmed }
+            : {}),
+          ...(paymentOptions?.amountReceived !== undefined
+            ? { amountReceived: paymentOptions.amountReceived }
+            : {}),
+          ...(paymentOptions?.paymentReferenceNumber
+            ? { paymentReferenceNumber: paymentOptions.paymentReferenceNumber }
+            : {})
+        },
+        "Failed to mark store order delivered."
+      );
       return;
     }
 
@@ -7131,7 +7172,10 @@ adminPreviousCallRoomIdRef.current = nextCall?.roomId ?? null;
         {
           orderId,
           roomNumber: orderData?.roomNumber || "",
-          orderRef: orderData?.orderRef || ""
+          orderRef: orderData?.orderRef || "",
+          ...(paymentOptions?.paymentReferenceNumber
+            ? { paymentReferenceNumber: paymentOptions.paymentReferenceNumber }
+            : {})
         },
         "Failed to confirm store order."
       );

@@ -20,6 +20,7 @@ export interface EffectiveStorePaymentMethod {
   accountInfo?: string;
   accountName?: string;
   accountNumber?: string;
+  requireReferenceNumber?: boolean;
 }
 
 export interface StorePaymentMethodLike {
@@ -35,6 +36,7 @@ export interface StorePaymentMethodLike {
   // "visible on all surfaces" without an explicit migration.
   showInStore?: boolean;
   showInCorporate?: boolean;
+  requireReferenceNumber?: boolean;
 }
 export interface StoreConfigLike {
   paymentMethods?: StorePaymentMethodLike[];
@@ -82,6 +84,7 @@ export function getEffectiveStorePaymentMethods(
       qrUrl: m.qrUrl,
       accountInfo: m.accountInfo,
       accountName: m.accountName,
-      accountNumber: m.accountNumber
+      accountNumber: m.accountNumber,
+      requireReferenceNumber: m.requireReferenceNumber
     }));
 }

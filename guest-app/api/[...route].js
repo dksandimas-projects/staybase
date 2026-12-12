@@ -144094,7 +144094,7 @@ var VERSION2;
 var init_VERSION = __esm({
   "../shared/VERSION.ts"() {
     "use strict";
-    VERSION2 = "2.58.0";
+    VERSION2 = "2.59.1";
   }
 });
 
@@ -152577,12 +152577,63 @@ function getEffectiveStorePaymentMethods(paymentMethods) {
     qrUrl: m2.qrUrl,
     accountInfo: m2.accountInfo,
     accountName: m2.accountName,
-    accountNumber: m2.accountNumber
+    accountNumber: m2.accountNumber,
+    requireReferenceNumber: m2.requireReferenceNumber
   }));
 }
 var init_storePaymentMethods = __esm({
   "../shared/utils/storePaymentMethods.ts"() {
     "use strict";
+  }
+});
+
+// ../shared/utils/storeOrderPayment.ts
+function doesStorePaymentMethodRequireReference(paymentMethodKey, paymentMethods) {
+  const key = typeof paymentMethodKey === "string" ? paymentMethodKey.trim() : "";
+  if (!key || key === "cod" || key === "add-to-bill") {
+    return false;
+  }
+  const list = Array.isArray(paymentMethods) ? paymentMethods : [];
+  const matched = list.find(
+    (entry) => typeof entry?.method === "string" && entry.method.trim() === key
+  );
+  if (!matched) {
+    return true;
+  }
+  return matched.requireReferenceNumber !== false;
+}
+function calculateCashChange(totalAmount, amountReceived) {
+  const safeTotal = Number.isFinite(totalAmount) && totalAmount >= 0 ? Math.round(totalAmount * 100) / 100 : 0;
+  if (!Number.isFinite(amountReceived) || amountReceived < 0) {
+    return {
+      valid: false,
+      amountReceived: 0,
+      changeAmount: 0,
+      shortfall: safeTotal
+    };
+  }
+  const safeReceived = Math.round(amountReceived * 100) / 100;
+  const diff = Math.round((safeReceived - safeTotal) * 100) / 100;
+  if (diff < 0) {
+    return {
+      valid: false,
+      amountReceived: safeReceived,
+      changeAmount: 0,
+      shortfall: Math.abs(diff)
+    };
+  }
+  return {
+    valid: true,
+    amountReceived: safeReceived,
+    changeAmount: diff,
+    shortfall: 0
+  };
+}
+var MAX_STORE_PAYMENT_REFERENCE_LENGTH;
+var init_storeOrderPayment = __esm({
+  "../shared/utils/storeOrderPayment.ts"() {
+    "use strict";
+    MAX_STORE_PAYMENT_REFERENCE_LENGTH = 120;
   }
 });
 
@@ -154159,6 +154210,7 @@ __export(shared_exports, {
   MAX_PAYMENT_METHOD_QR_BYTES: () => MAX_PAYMENT_METHOD_QR_BYTES,
   MAX_ROOM_TYPE_PHOTOS: () => MAX_ROOM_TYPE_PHOTOS,
   MAX_STAY_NIGHTS: () => MAX_STAY_NIGHTS,
+  MAX_STORE_PAYMENT_REFERENCE_LENGTH: () => MAX_STORE_PAYMENT_REFERENCE_LENGTH,
   MEMBERS_REDACTED_FIELDS: () => MEMBERS_REDACTED_FIELDS,
   MIN_BREAKFAST_OVERRIDE_REASON_LENGTH: () => MIN_BREAKFAST_OVERRIDE_REASON_LENGTH,
   MIN_IN_FLOW_HOLD_MINUTES: () => MIN_IN_FLOW_HOLD_MINUTES,
@@ -154237,6 +154289,7 @@ __export(shared_exports, {
   bustPublicSiteContentCache: () => bustPublicSiteContentCache,
   calculateBookingTotal: () => calculateBookingTotal,
   calculateBreakfastMealsTotal: () => calculateBreakfastMealsTotal,
+  calculateCashChange: () => calculateCashChange,
   calculateDiscountChain: () => calculateDiscountChain,
   calculateExtraBedAddOn: () => calculateExtraBedAddOn,
   calculatePercentDiscount: () => calculatePercentDiscount,
@@ -154279,6 +154332,7 @@ __export(shared_exports, {
   describeMaxStayNights: () => describeMaxStayNights,
   detectBreakfastSlotIndexBase: () => detectBreakfastSlotIndexBase,
   diffNightsBetweenIso: () => diffNightsBetweenIso,
+  doesStorePaymentMethodRequireReference: () => doesStorePaymentMethodRequireReference,
   downloadIcsFile: () => downloadIcsFile,
   eachStayNight: () => eachStayNight,
   enumerateStayServiceDates: () => enumerateStayServiceDates,
@@ -154492,6 +154546,7 @@ var init_shared = __esm({
     init_seasonalRates();
     init_storageJanitor();
     init_storePaymentMethods();
+    init_storeOrderPayment();
     init_vouchers();
     init_verifyPaymentOutcome();
     init_corporate_codes();
@@ -245801,12 +245856,17 @@ async function handleDeliverStoreOrder(req, res) {
   if (!orderId || orderId.length > 64) {
     return res.status(400).json({ success: false, error: "A valid store order ID is required." });
   }
+  const providedRef = typeof body.paymentReferenceNumber === "string" ? body.paymentReferenceNumber.trim().slice(0, MAX_STORE_PAYMENT_REFERENCE_LENGTH) : "";
   try {
     let responseData = {};
     let justDelivered = false;
     await adminDb.runTransaction(async (transaction) => {
       const orderRef = adminDb.collection("storeOrders").doc(orderId);
-      const orderDoc = await transaction.get(orderRef);
+      const hotelConfigRef = adminDb.collection("settings").doc("hotelConfig");
+      const [orderDoc, hotelConfigDoc] = await Promise.all([
+        transaction.get(orderRef),
+        transaction.get(hotelConfigRef)
+      ]);
       if (!orderDoc.exists) {
         throw new Error("ORDER_NOT_FOUND");
       }
@@ -245815,7 +245875,8 @@ async function handleDeliverStoreOrder(req, res) {
         responseData = {
           orderId,
           status: "delivered",
-          tenderRecorded: order.paymentMethod !== "add-to-bill"
+          tenderRecorded: order.paymentMethod !== "add-to-bill",
+          isBilled: order.isBilled === true
         };
         return;
       }
@@ -245828,21 +245889,69 @@ async function handleDeliverStoreOrder(req, res) {
       }
       const deliveredAt = /* @__PURE__ */ new Date();
       const staffUid2 = req.staff?.uid || "staff";
-      const isDirectPaid = order.paymentMethod !== "add-to-bill";
-      transaction.update(orderRef, {
+      const isAddToBill = order.paymentMethod === "add-to-bill";
+      const isCod = order.paymentMethod === "cod";
+      const isDirectPaid = !isAddToBill;
+      const configuredPaymentMethods = Array.isArray(hotelConfigDoc?.data?.()?.paymentMethods) ? hotelConfigDoc.data().paymentMethods : [];
+      let cashAmountReceived = null;
+      let cashChangeAmount = null;
+      let effectivePaymentReference = providedRef || String(order.paymentReferenceNumber || "").trim();
+      if (isCod && totalAmount > 0) {
+        const rawReceived = typeof body.amountReceived === "number" ? body.amountReceived : Number(body.amountReceived);
+        const calc = calculateCashChange(totalAmount, rawReceived);
+        if (body.paymentConfirmed !== true || !calc.valid) {
+          throw new Error("COD_PAYMENT_REQUIRED");
+        }
+        cashAmountReceived = calc.amountReceived;
+        cashChangeAmount = calc.changeAmount;
+      } else if (!isAddToBill && !isCod && totalAmount > 0) {
+        const requiresRef = doesStorePaymentMethodRequireReference(
+          order.paymentMethod,
+          configuredPaymentMethods
+        );
+        if (requiresRef && !effectivePaymentReference) {
+          throw new Error("PAYMENT_REFERENCE_REQUIRED");
+        }
+      }
+      const autoBillToFolio = isAddToBill && Boolean(order.bookingId);
+      const orderUpdate = {
         status: "delivered",
         deliveredAt,
         updatedAt: deliveredAt,
         handledBy: staffUid2
-      });
+      };
+      if (autoBillToFolio) {
+        orderUpdate.isBilled = true;
+        orderUpdate.billedAt = deliveredAt;
+      }
+      if (isCod && cashAmountReceived !== null && cashChangeAmount !== null) {
+        orderUpdate.cashAmountReceived = cashAmountReceived;
+        orderUpdate.cashChangeAmount = cashChangeAmount;
+        orderUpdate.paymentConfirmedAt = deliveredAt;
+        orderUpdate.paymentConfirmedBy = staffUid2;
+      }
+      if (!isAddToBill && !isCod && effectivePaymentReference) {
+        orderUpdate.paymentReferenceNumber = effectivePaymentReference;
+        if (!order.paymentConfirmedAt) {
+          orderUpdate.paymentConfirmedAt = deliveredAt;
+          orderUpdate.paymentConfirmedBy = staffUid2;
+        }
+      }
+      transaction.update(orderRef, orderUpdate);
       justDelivered = true;
       if (isDirectPaid) {
         const tenderRef = orderRef.collection("payments").doc(STORE_TENDER_DOC_ID);
+        const tenderNote = isCod && cashAmountReceived !== null && cashChangeAmount !== null ? `Direct store payment for ${String(order.orderRef || orderId)} (Received: ${cashAmountReceived}, Change: ${cashChangeAmount})`.slice(0, 500) : `Direct store payment for ${String(order.orderRef || orderId)}`.slice(0, 500);
         transaction.set(tenderRef, {
           type: "payment",
           amount: totalAmount,
-          method: order.paymentMethod === "cod" ? "cash" : String(order.paymentMethod || "unknown"),
-          note: `Direct store payment for ${String(order.orderRef || orderId)}`.slice(0, 500),
+          method: isCod ? "cash" : String(order.paymentMethod || "unknown"),
+          transactionReference: effectivePaymentReference || null,
+          ...isCod && cashAmountReceived !== null && cashChangeAmount !== null ? {
+            amountReceived: cashAmountReceived,
+            changeAmount: cashChangeAmount
+          } : {},
+          note: tenderNote,
           reason: null,
           approvedBy: null,
           recordedBy: staffUid2,
@@ -245858,7 +245967,10 @@ async function handleDeliverStoreOrder(req, res) {
       responseData = {
         orderId,
         status: "delivered",
-        tenderRecorded: isDirectPaid
+        tenderRecorded: isDirectPaid,
+        isBilled: autoBillToFolio || order.isBilled === true,
+        ...isCod && cashAmountReceived !== null && cashChangeAmount !== null ? { cashAmountReceived, cashChangeAmount } : {},
+        ...effectivePaymentReference ? { paymentReferenceNumber: effectivePaymentReference } : {}
       };
     });
     try {
@@ -245885,7 +245997,9 @@ async function handleDeliverStoreOrder(req, res) {
     const knownErrors = {
       ORDER_NOT_FOUND: { status: 404, message: "Store order was not found." },
       ORDER_NOT_DELIVERABLE: { status: 409, message: "Only an order out for delivery can be marked delivered." },
-      INVALID_ORDER_TOTAL: { status: 409, message: "The store order total is invalid and cannot be recorded." }
+      INVALID_ORDER_TOTAL: { status: 409, message: "The store order total is invalid and cannot be recorded." },
+      COD_PAYMENT_REQUIRED: { status: 400, message: "Please confirm cash payment was received and enter an amount at least equal to the order total." },
+      PAYMENT_REFERENCE_REQUIRED: { status: 400, message: "A payment reference number is required to confirm this payment method." }
     };
     const mapped = knownErrors[error.message];
     if (!mapped) console.error("Store order delivery failed:", error);
@@ -246163,6 +246277,7 @@ async function handleConfirmStoreOrder(req, res) {
   if (!body || !body.orderId || !body.roomNumber || !body.orderRef) {
     return res.status(400).json({ success: false, error: "Missing required confirmation fields." });
   }
+  const providedRef = typeof body.paymentReferenceNumber === "string" ? body.paymentReferenceNumber.trim().slice(0, MAX_STORE_PAYMENT_REFERENCE_LENGTH) : "";
   const orderId = String(body.orderId).trim();
   const roomNumber = String(body.roomNumber).trim();
   const orderRef = String(body.orderRef).trim();
@@ -246180,7 +246295,9 @@ async function handleConfirmStoreOrder(req, res) {
     let confirmedOrder = null;
     await adminDb.runTransaction(async (transaction) => {
       const orderRefDoc = adminDb.collection("storeOrders").doc(orderId);
+      const hotelConfigRef = adminDb.collection("settings").doc("hotelConfig");
       const orderDoc = await transaction.get(orderRefDoc);
+      const hotelConfigDoc = await transaction.get(hotelConfigRef);
       if (!orderDoc.exists) {
         throw new Error("ORDER_NOT_FOUND");
       }
@@ -246197,6 +246314,12 @@ async function handleConfirmStoreOrder(req, res) {
       if (orderData.stockDecrementedAt) {
         confirmedOrder = orderData;
         return;
+      }
+      const configuredPaymentMethods = Array.isArray(hotelConfigDoc?.data?.()?.paymentMethods) ? hotelConfigDoc.data().paymentMethods : [];
+      const effectiveRef = providedRef || String(orderData.paymentReferenceNumber || "").trim();
+      const totalAmount = Number(orderData.totalAmount || 0);
+      if (totalAmount > 0 && doesStorePaymentMethodRequireReference(orderData.paymentMethod, configuredPaymentMethods) && !effectiveRef) {
+        throw new Error("PAYMENT_REFERENCE_REQUIRED");
       }
       const orderItems = Array.isArray(orderData.items) ? orderData.items : [];
       const itemRefs = orderItems.map((item) => adminDb.collection("storeItems").doc(item.itemId));
@@ -246222,7 +246345,12 @@ async function handleConfirmStoreOrder(req, res) {
         status: "confirmed",
         stockDecrementedAt: /* @__PURE__ */ new Date(),
         handledBy: staffUid2,
-        updatedAt: /* @__PURE__ */ new Date()
+        updatedAt: /* @__PURE__ */ new Date(),
+        ...effectiveRef ? {
+          paymentReferenceNumber: effectiveRef,
+          paymentConfirmedAt: /* @__PURE__ */ new Date(),
+          paymentConfirmedBy: staffUid2
+        } : {}
       });
       confirmedOrder = { ...orderData, status: "confirmed", stockDecrementedAt: /* @__PURE__ */ new Date() };
     });
@@ -246241,14 +246369,16 @@ async function handleConfirmStoreOrder(req, res) {
       ORDER_ROOM_MISMATCH: 403,
       ORDER_REF_MISMATCH: 403,
       ORDER_NOT_CONFIRMABLE: 400,
-      OUT_OF_STOCK: 409
+      OUT_OF_STOCK: 409,
+      PAYMENT_REFERENCE_REQUIRED: 400
     };
     const messageMap = {
       ORDER_NOT_FOUND: "Store order was not found.",
       ORDER_ROOM_MISMATCH: "This order does not belong to this room.",
       ORDER_REF_MISMATCH: "This order reference does not match.",
       ORDER_NOT_CONFIRMABLE: "This order cannot be confirmed from where it is now.",
-      OUT_OF_STOCK: "One of the selected items no longer has enough stock."
+      OUT_OF_STOCK: "One of the selected items no longer has enough stock.",
+      PAYMENT_REFERENCE_REQUIRED: "A payment reference number is required to confirm this order."
     };
     const status = statusMap[code] || 500;
     return res.status(status).json({
