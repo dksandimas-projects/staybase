@@ -1135,6 +1135,13 @@ const currentStepKey = normalizeCorporateStepKey(searchParams.get("step"));
   // (parallel to the legacy `?guests=N` for back-compat)
   // so a refresh keeps the user's choice.
   const corpMaxTotalGuests = normalizeMaxTotalGuests(selectedTypeEntry?.maxTotalGuests);
+  const corpSingleRoomTotalCheck = checkRoomTotalOccupancy({
+    numAdults,
+    numChildren,
+    maxTotalGuests: corpMaxTotalGuests
+  });
+  const corpSingleRoomExceedsTotalCap =
+    distributedRoomCart.length <= 1 && corpSingleRoomTotalCheck.exceedsTotalCap;
   const corpSingleRoomAtTotalCap =
     distributedRoomCart.length <= 1
     && corpMaxTotalGuests !== null
@@ -2067,11 +2074,15 @@ const currentStepKey = normalizeCorporateStepKey(searchParams.get("step"));
                         : ""}
                     </span>
                   </div>
-                  {corpSingleRoomAtTotalCap && corpMaxTotalGuests !== null && (
+                  {corpSingleRoomExceedsTotalCap && corpMaxTotalGuests !== null ? (
+                    <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[11px] font-medium text-red-700" role="alert">
+                      This room type allows at most {corpMaxTotalGuests} total guest{corpMaxTotalGuests === 1 ? "" : "s"} ({guests} selected). Reduce adults or children.
+                    </p>
+                  ) : corpSingleRoomAtTotalCap && corpMaxTotalGuests !== null ? (
                     <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-medium text-amber-800" role="status">
                       Maximum of {corpMaxTotalGuests} total guest{corpMaxTotalGuests === 1 ? "" : "s"} per room reached.
                     </p>
-                  )}
+                  ) : null}
                   <label className="flex items-center justify-between gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs font-semibold text-gray-700">
                     <span>Adults</span>
                     <div className="flex items-center gap-2">
@@ -2466,6 +2477,11 @@ const currentStepKey = normalizeCorporateStepKey(searchParams.get("step"));
             </>
           }
         >
+        {corpSingleRoomExceedsTotalCap ? (
+          <PrimaryButton type="button" disabled className="sm:min-w-56">
+            Reduce guests to continue
+          </PrimaryButton>
+        ) : (
         <PrimaryButton to={`/corporate/book?${continueParams.toString()}`} className="sm:min-w-56">
           {/* Per BR-09 (2026-10-14): the Step 1 →
               Step 2 transition copy uses the
@@ -2482,6 +2498,7 @@ const currentStepKey = normalizeCorporateStepKey(searchParams.get("step"));
               step the guest actually lands on. */}
           Continue to guest details
         </PrimaryButton>
+        )}
         </BookingStickyFooter>
       </>
     );
