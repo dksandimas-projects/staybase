@@ -1854,7 +1854,6 @@ const currentStepKey = normalizeCorporateStepKey(searchParams.get("step"));
         messengerUrl={publicHotelConfig.messengerUrl}
         facebookUrl={publicHotelConfig.facebookUrl}
         frontDeskPhone={publicHotelConfig.frontDeskPhone}
-        supportEmail={publicHotelConfig.supportEmail}
       />
     );
   }

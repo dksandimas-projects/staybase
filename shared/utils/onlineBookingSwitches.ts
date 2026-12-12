@@ -19,7 +19,7 @@ export const ONLINE_BOOKING_ENABLED_DEFAULT = true;
 export const CORPORATE_BOOKING_ENABLED_DEFAULT = true;
 
 export const DEFAULT_ONLINE_BOOKING_DISABLED_MESSAGE =
-  "Online booking is temporarily unavailable. Please reach out to our front desk directly and we'll be happy to assist with your reservation.";
+  "Our beds are still freshly made and our front desk is wide awake. Message us on Messenger or give us a ring and we'll get your stay sorted in no time.";
 
 export const MAX_ONLINE_BOOKING_DISABLED_MESSAGE_LENGTH = 400;
 

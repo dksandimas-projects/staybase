@@ -3126,7 +3126,6 @@ const addOnsTotal = breakfastTotal + otherAddOnTotal;
         messengerUrl={typeof hotelConfig.messengerUrl === "string" ? hotelConfig.messengerUrl : undefined}
         facebookUrl={typeof hotelConfig.facebookUrl === "string" ? hotelConfig.facebookUrl : undefined}
         frontDeskPhone={typeof hotelConfig.frontDeskPhone === "string" ? hotelConfig.frontDeskPhone : undefined}
-        supportEmail={typeof hotelConfig.supportEmail === "string" ? hotelConfig.supportEmail : undefined}
       />
     );
   }
