@@ -1,13 +1,5 @@
-import { Link } from "react-router-dom";
 import { motion, useReducedMotion } from "framer-motion";
-import {
-  BedDouble,
-  CalendarClock,
-  CalendarOff,
-  ChevronRight,
-  MessageCircle,
-  Phone
-} from "lucide-react";
+import { CalendarOff, MessageCircle, Phone } from "lucide-react";
 import config from "@config";
 import { resolveOnlineBookingDisabledMessage, scaleIn } from "@spark-inn/shared";
 import { Navbar } from "./Navbar";
@@ -105,56 +97,6 @@ export function BookingMaintenanceCard({
               )}
             </div>
 
-            {/* Helpful quick-links strip */}
-            <div className="mt-8 grid gap-3 border-t border-gray-100 pt-6 sm:grid-cols-2">
-              <Link
-                to="/rooms"
-                className="group flex items-center justify-between gap-3 rounded-[10px] border border-gray-200/80 bg-section-bg/60 p-4 transition hover:border-primary/40 hover:bg-white"
-              >
-                <div className="flex items-start gap-3">
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] bg-white text-primary shadow-xs border border-gray-100">
-                    <BedDouble size={18} aria-hidden="true" />
-                  </div>
-                  <div>
-                    <p className="text-sm font-semibold text-gray-900 group-hover:text-primary">
-                      Browse our rooms
-                    </p>
-                    <p className="mt-0.5 text-xs text-gray-500">
-                      View photos, amenities &amp; rates
-                    </p>
-                  </div>
-                </div>
-                <ChevronRight
-                  size={16}
-                  className="shrink-0 text-gray-400 transition group-hover:translate-x-0.5 group-hover:text-primary"
-                  aria-hidden="true"
-                />
-              </Link>
-
-              <Link
-                to="/my-booking"
-                className="group flex items-center justify-between gap-3 rounded-[10px] border border-gray-200/80 bg-section-bg/60 p-4 transition hover:border-primary/40 hover:bg-white"
-              >
-                <div className="flex items-start gap-3">
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] bg-white text-primary shadow-xs border border-gray-100">
-                    <CalendarClock size={18} aria-hidden="true" />
-                  </div>
-                  <div>
-                    <p className="text-sm font-semibold text-gray-900 group-hover:text-primary">
-                      Manage your booking
-                    </p>
-                    <p className="mt-0.5 text-xs text-gray-500">
-                      Check status, breakfast &amp; receipt
-                    </p>
-                  </div>
-                </div>
-                <ChevronRight
-                  size={16}
-                  className="shrink-0 text-gray-400 transition group-hover:translate-x-0.5 group-hover:text-primary"
-                  aria-hidden="true"
-                />
-              </Link>
-            </div>
           </div>
         </motion.section>
       </main>
