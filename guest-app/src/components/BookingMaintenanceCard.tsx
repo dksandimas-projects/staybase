@@ -48,7 +48,7 @@ export function BookingMaintenanceCard({
   const eyebrow =
     channel === "corporate"
       ? "Corporate Stays · Taking a Breather"
-      : "Direct Booking · Taking a Breather";
+      : "Online Booking · Taking a Breather";
 
   const heading =
     channel === "corporate"
