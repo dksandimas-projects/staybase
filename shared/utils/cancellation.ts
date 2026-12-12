@@ -1,7 +1,75 @@
+export type CancellationPenaltyMode = "percentage" | "nights";
+
+export const GUEST_CANCELLATION_ENABLED_DEFAULT = true;
+
+export function normalizeGuestCancellationEnabled(raw: unknown): boolean {
+  if (raw === false) return false;
+  if (raw === true) return true;
+  if (typeof raw === "string") {
+    const normalized = raw.trim().toLowerCase();
+    if (normalized === "false") return false;
+    if (normalized === "true") return true;
+  }
+  return GUEST_CANCELLATION_ENABLED_DEFAULT;
+}
+
+export function normalizeCancellationPenaltyMode(raw: unknown): CancellationPenaltyMode {
+  if (typeof raw === "string" && raw.trim().toLowerCase() === "nights") {
+    return "nights";
+  }
+  return "percentage";
+}
+
+export function normalizeCancellationPenaltyNights(raw: unknown): number {
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 1) return 1;
+  return Math.min(30, Math.floor(n));
+}
+
+/**
+ * Build a human-readable live cancellation policy preview string from
+ * the configured Settings values.
+ */
+export function buildLiveCancellationPolicyText(params: {
+  cutoffHours: number;
+  penaltyMode: CancellationPenaltyMode;
+  refundPctBefore: number;
+  refundPctAfter: number;
+  penaltyNightsAfter: number;
+}): string {
+  const safeHours = Math.max(0, Math.floor(Number(params.cutoffHours) || 0));
+  const cutoffLabel =
+    safeHours >= 24 && safeHours % 24 === 0
+      ? `${safeHours / 24} day${safeHours / 24 === 1 ? "" : "s"} (${safeHours} hours)`
+      : `${safeHours} hour${safeHours === 1 ? "" : "s"}`;
+  const beforeLabel =
+    params.refundPctBefore >= 100
+      ? "a full refund"
+      : params.refundPctBefore <= 0
+        ? "no refund"
+        : `a ${params.refundPctBefore}% refund`;
+
+  if (params.penaltyMode === "nights") {
+    const nights = normalizeCancellationPenaltyNights(params.penaltyNightsAfter);
+    const nightsLabel = `${nights}-night`;
+    return `Cancellations made ${cutoffLabel} or more before check-in are eligible for ${beforeLabel}. Cancellations within ${cutoffLabel} of check-in incur a ${nightsLabel} room-rate charge per cancelled room (up to the amount paid).`;
+  }
+
+  const afterLabel =
+    params.refundPctAfter <= 0
+      ? "non-refundable"
+      : `eligible for a ${params.refundPctAfter}% refund`;
+  return `Cancellations made ${cutoffLabel} or more before check-in are eligible for ${beforeLabel}. Cancellations within ${cutoffLabel} of check-in are ${afterLabel}. No-shows will be charged the full booking amount.`;
+}
+
 export interface CancellationPolicySnapshot {
   cutoffHours: number;
   refundPctBefore: number;
   refundPctAfter: number;
+  /** Per Addendum No. 1 (#4, 2026-12): `"percentage"` (default) or `"nights"`. */
+  penaltyMode?: CancellationPenaltyMode;
+  /** Per Addendum No. 1 (#4, 2026-12): nights charged when `penaltyMode === "nights"` (default 1). */
+  penaltyNightsAfter?: number;
   policyText: string;
   scheduledCheckInTime: string; // The check-in ISO timestamp (UTC)
   source: "settings" | "corporate-override" | "legacy-fallback";
@@ -140,6 +208,8 @@ export function createCancellationPolicySnapshot(params: {
     cancellationCutoffHours?: number;
     cancellationRefundPctBefore?: number;
     cancellationRefundPctAfter?: number;
+    cancellationPenaltyMode?: CancellationPenaltyMode;
+    cancellationPenaltyNightsAfter?: number;
     cancellationPolicy?: string;
   };
   hotelConfig: {
@@ -167,10 +237,26 @@ export function createCancellationPolicySnapshot(params: {
   let refundPctAfter = typeof params.websiteContent.cancellationRefundPctAfter === "number"
     ? params.websiteContent.cancellationRefundPctAfter
     : 0;
-  let policyText = params.websiteContent.cancellationPolicy || getLegacyCancellationPolicy();
-  let source: "settings" | "corporate-override" | "legacy-fallback" = params.websiteContent.cancellationPolicy
-    ? "settings"
-    : "legacy-fallback";
+  let penaltyMode: CancellationPenaltyMode = normalizeCancellationPenaltyMode(
+    params.websiteContent.cancellationPenaltyMode
+  );
+  let penaltyNightsAfter = normalizeCancellationPenaltyNights(
+    params.websiteContent.cancellationPenaltyNightsAfter
+  );
+  let policyText = params.websiteContent.cancellationPolicy
+    || (penaltyMode === "nights"
+      ? buildLiveCancellationPolicyText({
+          cutoffHours,
+          penaltyMode,
+          refundPctBefore,
+          refundPctAfter,
+          penaltyNightsAfter
+        })
+      : getLegacyCancellationPolicy());
+  let source: "settings" | "corporate-override" | "legacy-fallback" =
+    params.websiteContent.cancellationPolicy || params.websiteContent.cancellationPenaltyMode === "nights"
+      ? "settings"
+      : "legacy-fallback";
 
   if (params.corporateCodeData) {
     let hasOverride = false;
@@ -193,6 +279,7 @@ export function createCancellationPolicySnapshot(params: {
     }
     if (hasOverride) {
       source = "corporate-override";
+      penaltyMode = "percentage";
     }
   }
 
@@ -200,6 +287,8 @@ export function createCancellationPolicySnapshot(params: {
     cutoffHours,
     refundPctBefore,
     refundPctAfter,
+    penaltyMode,
+    penaltyNightsAfter,
     policyText,
     scheduledCheckInTime: checkInInstant.toISOString(),
     source
@@ -246,6 +335,10 @@ export interface CancelPreviewChild {
   status: string;
   roomType: string;
   totalPrice: number;
+  /** Per Addendum No. 1 (#4): optional nightly rate & stay length for night-based penalties. */
+  ratePerNight?: number | null;
+  firstNightRate?: number | null;
+  numNights?: number | null;
   reservationPosition?: number | null;
   cancellationPolicySnapshot: CancellationPolicySnapshot | null;
 }
@@ -314,6 +407,8 @@ export function evaluateCancelPreview(input: CancelPreviewInput): {
   hoursRemaining: number;
   isBeforeCutoff: boolean;
   refundPct: number;
+  penaltyMode: CancellationPenaltyMode;
+  penaltyNightsAfter: number;
   policyText: string;
   policySource: "settings" | "corporate-override" | "legacy-fallback";
 } {
@@ -382,11 +477,45 @@ export function evaluateCancelPreview(input: CancelPreviewInput): {
 
   const perRoom = roomRows.map((r, idx) => {
     const netCollected = netCollectedByRoom[idx];
-    // A refund can only return money the guest actually paid.
-    // Applying the policy percentage to the room subtotal would
-    // overstate liability for unpaid and partially-paid bookings.
-    const policyRefund = Math.round(netCollected * (r.evaluation.refundPct / 100) * 100) / 100;
-    const retainedAmount = Math.round((netCollected - policyRefund) * 100) / 100;
+    const snapshot = r.child.cancellationPolicySnapshot;
+    const penaltyMode = normalizeCancellationPenaltyMode(snapshot?.penaltyMode);
+    const penaltyNightsAfter = normalizeCancellationPenaltyNights(snapshot?.penaltyNightsAfter);
+
+    let policyRefund: number;
+    let retainedAmount: number;
+    let effectiveRefundPct = r.evaluation.refundPct;
+
+    if (penaltyMode === "nights" && !r.evaluation.isBeforeCutoff) {
+      // Per Addendum No. 1 (#4, 2026-12): N-night late cancellation charge
+      // uses the first night's room rate (capped at child subtotal for
+      // 1-night stays), and retains at most what the guest actually paid.
+      const explicitFirstNight = Number(r.child.firstNightRate);
+      const explicitRatePerNight = Number(r.child.ratePerNight);
+      const explicitNights = Number(r.child.numNights);
+      const firstNightRate =
+        Number.isFinite(explicitFirstNight) && explicitFirstNight > 0
+          ? explicitFirstNight
+          : Number.isFinite(explicitRatePerNight) && explicitRatePerNight > 0
+            ? explicitRatePerNight
+            : Number.isFinite(explicitNights) && explicitNights > 0
+              ? r.subtotal / explicitNights
+              : r.subtotal;
+      const penaltyAmount = Math.min(
+        r.subtotal,
+        Math.round(firstNightRate * penaltyNightsAfter * 100) / 100
+      );
+      retainedAmount = Math.round(Math.min(netCollected, penaltyAmount) * 100) / 100;
+      policyRefund = Math.round(Math.max(0, netCollected - retainedAmount) * 100) / 100;
+      effectiveRefundPct =
+        netCollected > 0 ? Math.round((policyRefund / netCollected) * 10000) / 100 : 0;
+    } else {
+      // A refund can only return money the guest actually paid.
+      // Applying the policy percentage to the room subtotal would
+      // overstate liability for unpaid and partially-paid bookings.
+      policyRefund = Math.round(netCollected * (r.evaluation.refundPct / 100) * 100) / 100;
+      retainedAmount = Math.round((netCollected - policyRefund) * 100) / 100;
+    }
+
     return {
       bookingId: r.child.id,
       bookingRef: r.child.bookingRef,
@@ -397,7 +526,7 @@ export function evaluateCancelPreview(input: CancelPreviewInput): {
       netCollected,
       policyRefund,
       retainedAmount,
-      refundPct: r.evaluation.refundPct,
+      refundPct: effectiveRefundPct,
       isBeforeCutoff: r.evaluation.isBeforeCutoff,
       hoursRemaining: r.evaluation.hoursRemaining
     };
@@ -465,6 +594,12 @@ export function evaluateCancelPreview(input: CancelPreviewInput): {
     hoursRemaining: representativeEvaluation?.hoursRemaining ?? 0,
     isBeforeCutoff: representativeEvaluation?.isBeforeCutoff ?? false,
     refundPct: aggregateRefundPct,
+    penaltyMode: normalizeCancellationPenaltyMode(
+      input.lookedUpBooking.cancellationPolicySnapshot?.penaltyMode
+    ),
+    penaltyNightsAfter: normalizeCancellationPenaltyNights(
+      input.lookedUpBooking.cancellationPolicySnapshot?.penaltyNightsAfter
+    ),
     policyText: input.lookedUpBooking.cancellationPolicySnapshot?.policyText ?? getLegacyCancellationPolicy(),
     policySource: representativeEvaluation?.policySource ?? "legacy-fallback"
   };

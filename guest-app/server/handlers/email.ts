@@ -2439,6 +2439,89 @@ export async function sendStaffNewPaymentTrigger(booking: any, payment: any) {
   );
 }
 
+interface StaffGuestCancellationParams {
+  booking: any;
+  scope: "room" | "reservation";
+  cancelledCount: number;
+  netCollected: number;
+  retainedAmount: number;
+  policyRefund: number;
+  reason: string;
+}
+
+function staffGuestCancellationEmail(params: StaffGuestCancellationParams) {
+  const { booking, scope, cancelledCount, netCollected, retainedAmount, policyRefund, reason } = params;
+  const ref = booking.bookingRef || "—";
+  const hasRefund = policyRefund > 0;
+  const preheaderRefundText = hasRefund
+    ? ` (${formatMoney(policyRefund)} refund owed)`
+    : " (₱0 refund)";
+  const scopeLabel = scope === "reservation" && cancelledCount > 1
+    ? `Entire reservation (${cancelledCount} rooms)`
+    : "Single room";
+  const calloutBlock = hasRefund
+    ? callout(
+        "warm",
+        `Refund review needed (${formatMoney(policyRefund)})`,
+        `No refund is issued automatically. Open the booking in Admin, verify the collected amount (${formatMoney(netCollected)}), and record the ${formatMoney(policyRefund)} refund via Folio → Refund.`
+      )
+    : callout(
+        "warm",
+        "No refund owed (₱0)",
+        netCollected > 0
+          ? `Collected ${formatMoney(netCollected)} is retained under the active cancellation policy. No refund is due.`
+          : "No payment had been collected for this booking. Room inventory has been released."
+      );
+  return emailLayout({
+    preheader: `Guest cancelled booking ${ref}${preheaderRefundText}.`,
+    eyebrow: "Guest self-cancellation",
+    title: `Guest cancelled ${ref}`,
+    intro: `A guest cancelled their booking via <strong>/my-booking</strong>. Room inventory has been released automatically.`,
+    body: `
+      ${calloutBlock}
+      ${card("Cancellation summary", `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse: collapse;">
+        ${row("Booking ref", escapeHtml(ref))}
+        ${row("Scope", escapeHtml(scopeLabel))}
+        ${row("Guest", escapeHtml(booking.guestName || "—"))}
+        ${row("Email", escapeHtml(booking.guestEmail || "—"))}
+        ${row("Phone", escapeHtml(booking.guestPhone || "—"))}
+        ${row("Room", booking.roomNumber ? escapeHtml(`Room ${booking.roomNumber} (${booking.roomType || ""})`) : escapeHtml(booking.roomType || "—"))}
+        ${row("Check-in", `${formatDate(booking.checkIn)} from ${config.checkInTime || "14:00"}`)}
+        ${row("Check-out", `${formatDate(booking.checkOut)} by ${config.checkOutTime || "12:00"}`)}
+        ${row("Net collected", formatMoney(netCollected))}
+        ${row("Retained (penalty)", formatMoney(retainedAmount))}
+        ${row("Refund owed", hasRefund ? formatMoney(policyRefund) : "₱0")}
+        ${reason ? row("Reason", escapeHtml(reason)) : ""}
+      </table>`)}
+    `,
+    ctaLabel: "Open in Admin",
+    ctaUrl: adminUrl(`/bookings?ref=${encodeURIComponent(booking.bookingRef || "")}`),
+    bannerHtml: environmentBannerFromBooking(booking)
+  });
+}
+
+export async function sendStaffGuestCancellationTrigger(params: StaffGuestCancellationParams) {
+  const contact = await loadHotelContact();
+  const booking = params.booking || {};
+  const banner = {
+    isTestData: booking?.isTestData === true,
+    testRunName: typeof booking?.testRunName === "string" ? booking.testRunName : undefined,
+    testRunEnvironment: booking?.testRunEnvironment === "staging" || booking?.testRunEnvironment === "production"
+      ? booking.testRunEnvironment
+      : undefined
+  };
+  const refundSuffix = params.policyRefund > 0
+    ? ` (${formatMoney(params.policyRefund)} refund)`
+    : " (₱0 refund)";
+  await sendEmail(
+    ADMIN_EMAIL,
+    `[${config.brandName}] Guest cancelled booking: ${booking.bookingRef || ""}${refundSuffix}`,
+    renderWithContact(contact, () => staffGuestCancellationEmail(params)),
+    undefined,
+    banner
+  );
+}
+
 // Per CRL-04 (2026-08-02): a paid GCash store order was
 // cancelled by the guest. The guest still gets the standard
 // `store-order-cancelled` email (which now states that no

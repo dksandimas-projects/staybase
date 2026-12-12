@@ -9,7 +9,7 @@ import { hashToken, resolveActiveTestRun } from "./test-runs";
 import { handleConsumeInFlowHold } from "./in-flow-hold";
 import { hasActiveStaffInventoryHoldConflict, isActiveStaffInventoryHold } from "./staff-inventory-holds";
 import { Timestamp } from "firebase-admin/firestore";
-import { sendBookingTrigger, sendBookingConfirmedWithBalanceTrigger, sendStaffNewBookingTrigger, sendStaffNewPaymentTrigger, sendEarlyCheckinResolveTrigger, buildReservationEmailView } from "./email";
+import { sendBookingTrigger, sendBookingConfirmedWithBalanceTrigger, sendStaffNewBookingTrigger, sendStaffNewPaymentTrigger, sendStaffGuestCancellationTrigger, sendEarlyCheckinResolveTrigger, buildReservationEmailView } from "./email";
 import { writeNotification } from "../lib/notifications";
 // Per NO-ID-A68 (2026-10-27): a validation error raised inside the
 // create transaction must keep its own status instead of collapsing to
@@ -185,6 +185,7 @@ import {
   // `handleCancelBooking`) call this helper inside the
   // same `runTransaction` as the booking status flip.
   createCancellationPolicySnapshot,
+  normalizeGuestCancellationEnabled,
   computeReservationAggregatePaymentStatus,
   // In-flow hold (Steps 2 + 3 countdown banner). The
   // constant is snapshotted onto the booking doc at
@@ -467,6 +468,65 @@ function projectBreakfastSelectionsForFingerprint(
 // `transaction.update` call. The shape matches
 // `CancellationLiability` in `shared/types` so the
 // server + client + Reports all agree on the same
+// Helper: extract the first night's room rate for night-based
+// late cancellation penalties (#4). Prefers the snapshotted
+// `rateBreakdown.roomLines[0].nightlyRate`, then `ratePerNight`,
+// then `totalPrice / numNights`.
+function extractFirstNightRate(bookingData: any): number | null {
+  const firstLineRate = Number(bookingData?.rateBreakdown?.roomLines?.[0]?.nightlyRate);
+  if (Number.isFinite(firstLineRate) && firstLineRate > 0) {
+    return firstLineRate;
+  }
+  const flatRate = Number(bookingData?.ratePerNight);
+  if (Number.isFinite(flatRate) && flatRate > 0) {
+    return flatRate;
+  }
+  const total = Number(bookingData?.totalPrice);
+  const nights = Number(bookingData?.numNights);
+  if (Number.isFinite(total) && total > 0 && Number.isFinite(nights) && nights > 0) {
+    return Math.round((total / nights) * 100) / 100;
+  }
+  return null;
+}
+
+function toCheckInDateKey(checkIn: any): string {
+  if (typeof checkIn === "string" && /^\d{4}-\d{2}-\d{2}/.test(checkIn.trim())) {
+    return checkIn.trim().slice(0, 10);
+  }
+  const d = checkIn && typeof checkIn.toDate === "function"
+    ? checkIn.toDate()
+    : (checkIn instanceof Date ? checkIn : (checkIn ? new Date(checkIn) : null));
+  if (!d || Number.isNaN(d.getTime())) return "";
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila" }).format(d);
+}
+
+// Per Addendum #4 (2026-12): retroactively apply the active live
+// Settings cancellation policy to un-cancelled bookings, EXCEPT
+// bookings carrying a `corporate-override` snapshot.
+function resolveRetroactiveCancellationSnapshot(
+  existingSnapshot: any,
+  checkIn: any,
+  liveWebsiteContent: any,
+  liveHotelConfig: any
+): any {
+  if (existingSnapshot && existingSnapshot.source === "corporate-override") {
+    return existingSnapshot;
+  }
+  const checkInDateKey = toCheckInDateKey(checkIn)
+    || (typeof existingSnapshot?.scheduledCheckInTime === "string"
+      ? toCheckInDateKey(existingSnapshot.scheduledCheckInTime)
+      : "");
+  if (!checkInDateKey) {
+    return existingSnapshot || null;
+  }
+  return createCancellationPolicySnapshot({
+    websiteContent: liveWebsiteContent || {},
+    hotelConfig: liveHotelConfig || {},
+    checkInDateKey,
+    corporateCodeData: null
+  });
+}
+
 // field structure.
 async function computeCancellationLiabilityInTransaction(
   transaction: FirebaseFirestore.Transaction,
@@ -479,6 +539,9 @@ async function computeCancellationLiabilityInTransaction(
       status: string;
       roomType: string;
       totalPrice: number;
+      ratePerNight?: number | null;
+      firstNightRate?: number | null;
+      numNights?: number | null;
       reservationPosition: number | null;
       cancellationPolicySnapshot: any;
     };
@@ -493,6 +556,9 @@ async function computeCancellationLiabilityInTransaction(
       status: string;
       roomType: string;
       totalPrice: number;
+      ratePerNight?: number | null;
+      firstNightRate?: number | null;
+      numNights?: number | null;
       reservationPosition: number | null;
       cancellationPolicySnapshot: any;
     }>;
@@ -8676,6 +8742,25 @@ export async function handleCancelBooking(req: any, res: any) {
     // writes also use this `now`.
     const now = new Date();
 
+    // Per Addendum #4: load live policy settings once before the
+    // transaction so we can (a) enforce the guest self-cancellation
+    // toggle and (b) retroactively apply the active cancellation
+    // policy to un-cancelled non-corporate-override bookings.
+    const [liveWebsiteContentSnap, liveHotelConfigSnap] = await Promise.all([
+      adminDb.collection("settings").doc("websiteContent").get(),
+      adminDb.collection("settings").doc("hotelConfig").get()
+    ]);
+    const liveWebsiteContent = liveWebsiteContentSnap.exists ? (liveWebsiteContentSnap.data() || {}) : {};
+    const liveHotelConfig = liveHotelConfigSnap.exists ? (liveHotelConfigSnap.data() || {}) : {};
+
+    if (!isStaffCancellation && !normalizeGuestCancellationEnabled(liveHotelConfig.guestCancellationEnabled)) {
+      return res.status(403).json({
+        success: false,
+        code: "GUEST_CANCELLATION_DISABLED",
+        error: "Online self-cancellation is currently disabled. Please contact our front desk for assistance."
+      });
+    }
+
     if (req.staff) {
       if (bookingId) {
         bookingDocumentRef = adminDb.collection("bookings").doc(bookingId);
@@ -8937,9 +9022,16 @@ export async function handleCancelBooking(req: any, res: any) {
             status: String(c.data.status || ""),
             roomType: String(c.data.roomType || ""),
             totalPrice: Number(c.data.totalPrice) || 0,
+            ratePerNight: Number(c.data.ratePerNight) || null,
+            firstNightRate: extractFirstNightRate(c.data),
+            numNights: Number(c.data.numNights) || null,
             reservationPosition: Number(c.data.reservationPosition) || null,
-            cancellationPolicySnapshot:
-              c.data.cancellationPolicySnapshot || reservationCancellationPolicySnapshotForLiability
+            cancellationPolicySnapshot: resolveRetroactiveCancellationSnapshot(
+              c.data.cancellationPolicySnapshot || reservationCancellationPolicySnapshotForLiability,
+              c.data.checkIn,
+              liveWebsiteContent,
+              liveHotelConfig
+            )
           }));
         const liabilitySnapshot = await computeCancellationLiabilityInTransaction(
           transaction,
@@ -8952,9 +9044,16 @@ export async function handleCancelBooking(req: any, res: any) {
               status: String(bookingData.status || ""),
               roomType: String(bookingData.roomType || ""),
               totalPrice: Number(bookingData.totalPrice) || 0,
+              ratePerNight: Number(bookingData.ratePerNight) || null,
+              firstNightRate: extractFirstNightRate(bookingData),
+              numNights: Number(bookingData.numNights) || null,
               reservationPosition: Number(bookingData.reservationPosition) || null,
-              cancellationPolicySnapshot:
-                bookingData.cancellationPolicySnapshot || reservationCancellationPolicySnapshotForLiability
+              cancellationPolicySnapshot: resolveRetroactiveCancellationSnapshot(
+                bookingData.cancellationPolicySnapshot || reservationCancellationPolicySnapshotForLiability,
+                bookingData.checkIn,
+                liveWebsiteContent,
+                liveHotelConfig
+              )
             },
             reservation: {
               id: lookedUpReservationId,
@@ -9387,10 +9486,14 @@ export async function handleCancelBooking(req: any, res: any) {
             source: "legacy-fallback" as const
           }
         : null;
-      const perChildEffectiveSnapshot =
+      const perChildEffectiveSnapshot = resolveRetroactiveCancellationSnapshot(
         freshBooking.cancellationPolicySnapshot
-        || perChildReservationCancellationPolicySnapshot
-        || perChildLegacyFallbackSnapshot;
+          || perChildReservationCancellationPolicySnapshot
+          || perChildLegacyFallbackSnapshot,
+        freshBooking.checkIn,
+        liveWebsiteContent,
+        liveHotelConfig
+      );
       const liabilitySnapshot = await computeCancellationLiabilityInTransaction(
         transaction,
         {
@@ -9402,6 +9505,9 @@ export async function handleCancelBooking(req: any, res: any) {
             status: String(freshBooking.status || ""),
             roomType: String(freshBooking.roomType || ""),
             totalPrice: Number(freshBooking.totalPrice) || 0,
+            ratePerNight: Number(freshBooking.ratePerNight) || null,
+            firstNightRate: extractFirstNightRate(freshBooking),
+            numNights: Number(freshBooking.numNights) || null,
             reservationPosition: Number(freshBooking.reservationPosition) || null,
             cancellationPolicySnapshot: perChildEffectiveSnapshot
           },
@@ -9425,6 +9531,9 @@ export async function handleCancelBooking(req: any, res: any) {
             status: String(freshBooking.status || ""),
             roomType: String(freshBooking.roomType || ""),
             totalPrice: Number(freshBooking.totalPrice) || 0,
+            ratePerNight: Number(freshBooking.ratePerNight) || null,
+            firstNightRate: extractFirstNightRate(freshBooking),
+            numNights: Number(freshBooking.numNights) || null,
             reservationPosition: Number(freshBooking.reservationPosition) || null,
             cancellationPolicySnapshot: perChildEffectiveSnapshot
           }]
@@ -9814,8 +9923,10 @@ export async function handleCancelBooking(req: any, res: any) {
       const liability = liabilityDoc.exists
         ? (liabilityDoc.data() as any)?.cancellationLiability
         : null;
+      const policyRefund = Number(liability?.policyResult?.policyRefund || 0);
+      const netCollected = Number(liability?.policyResult?.netCollected || 0);
+      const retainedAmount = Number(liability?.policyResult?.retainedAmount || 0);
       if (liability && liability.policyResult) {
-        const policyRefund = Number(liability.policyResult?.policyRefund || 0);
         const { computeCancellationLiabilityState } = await import("@spark-inn/shared");
         const projection = computeCancellationLiabilityState({ liability, processedAmount: 0 });
         const stateLabel = projection.stateLabel || "Pending refund";
@@ -9830,6 +9941,35 @@ export async function handleCancelBooking(req: any, res: any) {
           roomNumber: bookingData.roomNumber || null,
           bookingRef: bookingData.bookingRef || null
         });
+      } else if (!isStaffCancellation) {
+        // Per Addendum #4: every guest self-cancellation (even unpaid /
+        // ₱0 refund) alerts the desk via the Admin Bell.
+        await writeNotification({
+          type: "cancellation-refund",
+          title: `Guest self-cancelled — ${bookingData.bookingRef || cancelledBookingDocumentId} (₱0 refund)`,
+          entityType: "booking",
+          entityId: cancelledBookingDocumentId,
+          roomNumber: bookingData.roomNumber || null,
+          bookingRef: bookingData.bookingRef || null
+        });
+      }
+
+      // Per Addendum #4: every guest self-cancellation also sends a
+      // staff email alert to RESEND_ADMIN_EMAIL.
+      if (!isStaffCancellation) {
+        try {
+          await sendStaffGuestCancellationTrigger({
+            booking: bookingData,
+            scope: guestRequestedScope,
+            cancelledCount: guestRequestedScope === "reservation" ? 2 : 1,
+            netCollected,
+            retainedAmount,
+            policyRefund,
+            reason: validReason
+          });
+        } catch (staffEmailErr) {
+          console.error("[cancel-booking] Staff cancellation email failed; continuing:", staffEmailErr);
+        }
       }
     } catch (notifErr) {
       console.error("[cancel-booking] Staff notification failed; continuing:", notifErr);
@@ -9894,6 +10034,13 @@ export async function handleCancelPreview(req: any, res: any) {
   try {
     let bookingDocumentRef: any;
     let bookingData: any;
+
+    const [previewWebsiteContentSnap, previewHotelConfigSnap] = await Promise.all([
+      adminDb.collection("settings").doc("websiteContent").get(),
+      adminDb.collection("settings").doc("hotelConfig").get()
+    ]);
+    const previewWebsiteContent = previewWebsiteContentSnap.exists ? (previewWebsiteContentSnap.data() || {}) : {};
+    const previewHotelConfig = previewHotelConfigSnap.exists ? (previewHotelConfigSnap.data() || {}) : {};
 
     if (req.staff) {
       // Per CRL-06: staff preview bypasses the
@@ -9985,6 +10132,9 @@ export async function handleCancelPreview(req: any, res: any) {
       status: string;
       roomType: string;
       totalPrice: number;
+      ratePerNight?: number | null;
+      firstNightRate?: number | null;
+      numNights?: number | null;
       reservationPosition: number | null;
       cancellationPolicySnapshot: any;
     }> = [];
@@ -10073,9 +10223,16 @@ export async function handleCancelPreview(req: any, res: any) {
             status,
             roomType: String(data.roomType || ""),
             totalPrice: Number(data.totalPrice) || 0,
+            ratePerNight: Number(data.ratePerNight) || null,
+            firstNightRate: extractFirstNightRate(data),
+            numNights: Number(data.numNights) || null,
             reservationPosition: Number(data.reservationPosition) || null,
-            cancellationPolicySnapshot:
-              data.cancellationPolicySnapshot || reservationCancellationPolicySnapshot
+            cancellationPolicySnapshot: resolveRetroactiveCancellationSnapshot(
+              data.cancellationPolicySnapshot || reservationCancellationPolicySnapshot,
+              data.checkIn,
+              previewWebsiteContent,
+              previewHotelConfig
+            )
           };
         })
         .filter(Boolean) as typeof cancellableChildren;
@@ -10121,8 +10278,16 @@ export async function handleCancelPreview(req: any, res: any) {
         status: String(bookingData.status || ""),
         roomType: String(bookingData.roomType || ""),
         totalPrice: Number(bookingData.totalPrice) || 0,
+        ratePerNight: Number(bookingData.ratePerNight) || null,
+        firstNightRate: extractFirstNightRate(bookingData),
+        numNights: Number(bookingData.numNights) || null,
         reservationPosition: Number(bookingData.reservationPosition) || null,
-        cancellationPolicySnapshot: bookingData.cancellationPolicySnapshot || legacyFallbackSnapshot
+        cancellationPolicySnapshot: resolveRetroactiveCancellationSnapshot(
+          bookingData.cancellationPolicySnapshot || legacyFallbackSnapshot,
+          bookingData.checkIn,
+          previewWebsiteContent,
+          previewHotelConfig
+        )
       }];
     }
 
@@ -10201,10 +10366,17 @@ export async function handleCancelPreview(req: any, res: any) {
       status: String(bookingData.status || ""),
       roomType: String(bookingData.roomType || ""),
       totalPrice: Number(bookingData.totalPrice) || 0,
+      ratePerNight: Number(bookingData.ratePerNight) || null,
+      firstNightRate: extractFirstNightRate(bookingData),
+      numNights: Number(bookingData.numNights) || null,
       reservationPosition: Number(bookingData.reservationPosition) || null,
-      cancellationPolicySnapshot:
+      cancellationPolicySnapshot: resolveRetroactiveCancellationSnapshot(
         bookingData.cancellationPolicySnapshot
-        || (hasReservation ? reservationCancellationPolicySnapshot : legacyFallbackSnapshotForAnchor)
+          || (hasReservation ? reservationCancellationPolicySnapshot : legacyFallbackSnapshotForAnchor),
+        bookingData.checkIn,
+        previewWebsiteContent,
+        previewHotelConfig
+      )
     };
 
     const preview = evaluateCancelPreview({
