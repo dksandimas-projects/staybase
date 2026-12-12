@@ -2,7 +2,6 @@ import {
   ArrowLeft,
   ArrowRight,
   BedDouble,
-  CalendarDays,
   Check,
   ChevronDown,
   CheckCircle2,
@@ -5088,10 +5087,6 @@ const addOnsTotal = breakfastTotal + otherAddOnTotal;
                               Max {normalizeMaxTotalGuests(type.maxTotalGuests)} {normalizeMaxTotalGuests(type.maxTotalGuests) === 1 ? "person" : "persons"} per room
                             </span>
                           ) : null}
-                          <span className="flex items-center gap-2">
-                            <CalendarDays size={16} className="text-primary" />
-                            {nights} {nights === 1 ? "night" : "nights"}
-                          </span>
                         </div>
 
                         {/* Per CHD-11 (2026-08-04, per decision #184):
