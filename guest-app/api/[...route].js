@@ -144094,7 +144094,7 @@ var VERSION2;
 var init_VERSION = __esm({
   "../shared/VERSION.ts"() {
     "use strict";
-    VERSION2 = "2.49.2";
+    VERSION2 = "2.49.3";
   }
 });
 
@@ -153825,7 +153825,7 @@ var init_onlineBookingSwitches = __esm({
     "use strict";
     ONLINE_BOOKING_ENABLED_DEFAULT = true;
     CORPORATE_BOOKING_ENABLED_DEFAULT = true;
-    DEFAULT_ONLINE_BOOKING_DISABLED_MESSAGE = "Our beds are still freshly made and our front desk is wide awake. Message us on Messenger or give us a ring and we'll get your stay sorted in no time.";
+    DEFAULT_ONLINE_BOOKING_DISABLED_MESSAGE = "Online booking is temporarily unavailable. Please message us on Messenger or call our front desk and we'll be happy to assist with your reservation.";
     MAX_ONLINE_BOOKING_DISABLED_MESSAGE_LENGTH = 400;
   }
 });
