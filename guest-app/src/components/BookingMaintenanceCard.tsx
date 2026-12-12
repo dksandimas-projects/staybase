@@ -45,11 +45,6 @@ export function BookingMaintenanceCard({
   const resolvedPhone = (frontDeskPhone || "").trim() || config.frontDeskPhone || "";
   const telHref = resolvedPhone ? `tel:${resolvedPhone.replace(/[^+\d]/g, "")}` : "";
 
-  const eyebrow =
-    channel === "corporate"
-      ? "Corporate Stays · Taking a Breather"
-      : "Online Booking · Taking a Breather";
-
   const heading =
     channel === "corporate"
       ? "our corporate desk is taking a quick breather"
@@ -70,18 +65,13 @@ export function BookingMaintenanceCard({
           <div className="h-1.5 w-full bg-primary" />
 
           <div className="p-6 sm:p-10">
-            {/* Eyebrow + icon */}
+            {/* Icon + heading */}
             <div className="flex flex-col items-center text-center">
               <div className="flex h-14 w-14 items-center justify-center rounded-card bg-primary-light text-primary shadow-sm">
                 <CalendarOff size={26} aria-hidden="true" />
               </div>
 
-              <span className="mt-5 inline-flex items-center gap-2 rounded-full border border-primary/20 bg-primary/5 px-3.5 py-1 text-[11px] font-bold uppercase tracking-wider text-primary">
-                <span className="h-1.5 w-1.5 rounded-full bg-primary" aria-hidden="true" />
-                {eyebrow}
-              </span>
-
-              <h1 className="mt-4 font-heading text-3xl lowercase leading-tight text-gray-950 sm:text-4xl">
+              <h1 className="mt-5 font-heading text-3xl lowercase leading-tight text-gray-950 sm:text-4xl">
                 {heading}
               </h1>
 
