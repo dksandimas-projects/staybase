@@ -45,6 +45,30 @@ export default defineConfig({
       "@shared": path.resolve(__dirname, "../shared")
     }
   },
+  build: {
+    rollupOptions: {
+      output: {
+        // Keep the main bundle well under Vite 6 / es-module-lexer's
+        // single-chunk analysis limit and improve browser vendor caching.
+        manualChunks(id) {
+          if (!id.includes("node_modules")) return undefined;
+          if (id.includes("/firebase/") || id.includes("/@firebase/")) return "vendor-firebase";
+          if (id.includes("/recharts/") || id.includes("/d3-")) return "vendor-charts";
+          if (id.includes("/jspdf/") || id.includes("/html2canvas/")) return "vendor-pdf";
+          if (id.includes("/lucide-react/")) return "vendor-icons";
+          if (
+            id.includes("/react/") ||
+            id.includes("/react-dom/") ||
+            id.includes("/react-router") ||
+            id.includes("/scheduler/")
+          ) {
+            return "vendor-react";
+          }
+          return undefined;
+        }
+      }
+    }
+  },
   test: {
     // Vitest's default `testTimeout` is 5000ms. That is a reasonable
     // budget for a unit test and far too small for this suite on a
