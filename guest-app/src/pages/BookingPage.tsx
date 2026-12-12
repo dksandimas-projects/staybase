@@ -5132,10 +5132,20 @@ const addOnsTotal = breakfastTotal + otherAddOnTotal;
                             (it uses `requiredExtraBedsFor` over the
                             distributed cart). */}
                         {(() => {
+                          const hasOtherRoomTypesInCart =
+                            typeQuantity > 0 && distributedRoomCart.length > typeQuantity;
+                          const assignedAdultsForType = selectedTypeRooms.reduce(
+                            (sum, r) => sum + (r.numAdults || 0),
+                            0
+                          );
+                          const assignedChildrenForType = selectedTypeRooms.reduce(
+                            (sum, r) => sum + (r.numChildren || 0),
+                            0
+                          );
                           const fit = deriveRoomTypeCapacityFit({
                             type,
-                            numAdults,
-                            numChildren,
+                            numAdults: hasOtherRoomTypesInCart ? assignedAdultsForType : numAdults,
+                            numChildren: hasOtherRoomTypesInCart ? assignedChildrenForType : numChildren,
                             currentCartCount: typeQuantity,
                             basis: typeQuantity === 0 ? "type" : "cart"
                           });
@@ -5146,7 +5156,6 @@ const addOnsTotal = breakfastTotal + otherAddOnTotal;
                                 ? <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800" data-testid={`room-type-fit-${type.value}`}>Fits with extra person</span>
                                 : <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-semibold text-emerald-700" data-testid={`room-type-fit-${type.value}`}>Fits your group</span>;
                           const typeMaxTotalGuests = normalizeMaxTotalGuests(type.maxTotalGuests);
-                          const hasOtherRoomTypesInCart = distributedRoomCart.length > typeQuantity;
                           const exceedsHardTotalCap =
                             typeMaxTotalGuests !== null
                             && typeQuantity > 0
