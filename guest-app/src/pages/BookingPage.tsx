@@ -5745,16 +5745,36 @@ const addOnsTotal = breakfastTotal + otherAddOnTotal;
           </div>
         }
         summary={
-          <>
-            <p className="text-sm text-gray-600">
-              Total for {distributedRoomCart.length} {distributedRoomCart.length === 1 ? "room" : "rooms"},{" "}
-              {nights} {nights === 1 ? "night" : "nights"}, {guests} {guests === 1 ? "guest" : "guests"}
-            </p>
-            <p className="text-2xl font-semibold text-gray-950">
-              {formatPrice(displayTotal)} <span className="text-sm font-normal text-gray-500">including selected options</span>
-            </p>
-          </>
-}
+          distributedRoomCart.length > 1 ? (
+            <button
+              type="button"
+              onClick={() => setCustomSplitModalOpen(true)}
+              className="group cursor-pointer text-left transition hover:opacity-90"
+              aria-label="View stay breakdown and customize guest split"
+            >
+              <p className="text-sm text-gray-600">
+                Total for {distributedRoomCart.length} rooms,{" "}
+                {nights} {nights === 1 ? "night" : "nights"}, {guests} {guests === 1 ? "guest" : "guests"}
+                <span className="ml-1.5 text-xs font-semibold text-primary group-hover:underline">
+                  · View breakdown
+                </span>
+              </p>
+              <p className="text-2xl font-semibold text-gray-950">
+                {formatPrice(displayTotal)} <span className="text-sm font-normal text-gray-500">including selected options</span>
+              </p>
+            </button>
+          ) : (
+            <>
+              <p className="text-sm text-gray-600">
+                Total for {distributedRoomCart.length} {distributedRoomCart.length === 1 ? "room" : "rooms"},{" "}
+                {nights} {nights === 1 ? "night" : "nights"}, {guests} {guests === 1 ? "guest" : "guests"}
+              </p>
+              <p className="text-2xl font-semibold text-gray-950">
+                {formatPrice(displayTotal)} <span className="text-sm font-normal text-gray-500">including selected options</span>
+              </p>
+            </>
+          )
+        }
         detail={
           !cartIsReady ? (
             // Per CHD-11 (2026-08-04, per decision #184):
