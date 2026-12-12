@@ -75,7 +75,7 @@ export function BookingProvenanceLine({ booking }: { booking: Booking }) {
   return (
     <p
       data-testid="booking-provenance-line"
-      className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-gray-500"
+      className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500"
     >
       <History size={12} aria-hidden="true" className="text-gray-400" />
       {segments.map((segment) => (

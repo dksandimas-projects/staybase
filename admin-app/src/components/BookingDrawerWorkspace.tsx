@@ -378,7 +378,7 @@ export function BookingDrawerWorkspaceHeader({
                 <span className="ml-2 inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-amber-700">TEST</span>
               )}
             </p>
-            <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-600">
+            <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-gray-600">
               <span className="inline-flex items-center gap-1.5">
                 <BedDouble size={14} className="text-primary" aria-hidden="true" />
                 Room {booking.roomNumber} · <span className="capitalize">{booking.roomType.replace(/-/g, " ")}</span>
@@ -413,11 +413,11 @@ export function BookingDrawerWorkspaceHeader({
           </div>
 
           <div className="rounded-lg bg-gray-50 px-3 py-2.5 lg:min-w-[260px]">
-            <p className="flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-wide text-gray-400">
+            <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-gray-500">
               <User size={13} className="text-primary" aria-hidden="true" />
               Guest information
             </p>
-            <div className="mt-1.5 flex flex-col gap-1 text-xs text-gray-700">
+            <div className="mt-1.5 flex flex-col gap-1 text-[13px] text-gray-700">
               <a
                 href={`mailto:${booking.guestEmail}`}
                 className="inline-flex min-w-0 items-center gap-1.5 hover:text-primary hover:underline"
@@ -450,22 +450,22 @@ export function BookingDrawerWorkspaceHeader({
                 data-testid="booking-guest-breakdown-card"
                 className="rounded-lg bg-gray-50 px-3 py-2.5"
               >
-                <p className="flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-wide text-gray-400">
+                <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-gray-500">
                   <Users size={13} className="text-primary" aria-hidden="true" />
                   Guest breakdown
                 </p>
-                <div className="mt-1.5 grid grid-cols-3 gap-2 text-xs">
+                <div className="mt-1.5 grid grid-cols-3 gap-2">
                   <div>
-                    <span className="text-[10px] text-gray-400">Adults</span>
-                    <p data-testid="breakdown-adults" className="font-bold text-gray-900">{adults}</p>
+                    <span className="text-[11px] font-medium text-gray-500">Adults</span>
+                    <p data-testid="breakdown-adults" className="text-sm font-bold text-gray-900">{adults}</p>
                   </div>
                   <div>
-                    <span className="text-[10px] text-gray-400">Children</span>
-                    <p data-testid="breakdown-children" className="font-bold text-gray-900">{children}</p>
+                    <span className="text-[11px] font-medium text-gray-500">Children</span>
+                    <p data-testid="breakdown-children" className="text-sm font-bold text-gray-900">{children}</p>
                   </div>
                   <div>
-                    <span className="text-[10px] text-gray-400">Extra</span>
-                    <p data-testid="breakdown-extra" className="font-bold text-gray-900">{extraPersons}</p>
+                    <span className="text-[11px] font-medium text-gray-500">Extra</span>
+                    <p data-testid="breakdown-extra" className="text-sm font-bold text-gray-900">{extraPersons}</p>
                   </div>
                 </div>
               </div>
@@ -477,11 +477,11 @@ export function BookingDrawerWorkspaceHeader({
             className="rounded-lg bg-gray-50 px-3 py-2.5"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-wide text-gray-400">
+              <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-gray-500">
                 <CreditCard size={13} className="text-primary" aria-hidden="true" />
                 Payment method
               </p>
-              <span className="truncate text-[11px] font-semibold text-gray-600">
+              <span className="truncate text-xs font-semibold text-gray-600">
                 <strong className="font-bold uppercase text-gray-900">
                   {paymentMethodLabel || "Not specified"}
                 </strong>
@@ -532,7 +532,7 @@ export function BookingDrawerWorkspaceHeader({
                 return (
                   <li key={label} className="relative text-center">
                     <div className={cn(
-                      "mx-auto flex h-6 w-6 items-center justify-center rounded-full border text-[9px] font-bold",
+                      "mx-auto flex h-6 w-6 items-center justify-center rounded-full border text-[11px] font-bold",
                       complete && "border-primary bg-primary text-white",
                       current && "border-primary bg-primary-light text-primary-dark",
                       !complete && !current && "border-gray-200 bg-white text-gray-400"
@@ -540,7 +540,7 @@ export function BookingDrawerWorkspaceHeader({
                       {complete ? <Check size={12} aria-hidden="true" /> : index + 1}
                     </div>
                     <p className={cn(
-                      "mt-1 text-[9px] font-semibold",
+                      "mt-1 text-[11px] font-semibold",
                       current ? "text-primary-dark" : complete ? "text-gray-700" : "text-gray-400"
                     )}>
                       {label}
@@ -1069,9 +1069,9 @@ export function BookingDrawerActionFooter({ primaryAction, onMoreActions, moreAc
 function SummaryMetric({ label, value, tone = "default" }: { label: string; value: string; tone?: "default" | "danger" | "success" }) {
   return (
     <div className="rounded-lg bg-gray-50 px-3 py-2">
-      <p className="text-[9px] font-bold uppercase tracking-wide text-gray-400">{label}</p>
+      <p className="text-[11px] font-bold uppercase tracking-wide text-gray-500">{label}</p>
       <p className={cn(
-        "mt-1 truncate text-xs font-bold",
+        "mt-1 truncate text-[15px] font-bold",
         tone === "danger" ? "text-red-700" : tone === "success" ? "text-status-green-text" : "text-gray-900"
       )}>
         {value}
