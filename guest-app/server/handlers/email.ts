@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { z } from "zod";
-import { Timestamp } from "firebase-admin/firestore";
+import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { jsPDF } from "jspdf";
 import config from "../../../hotel.config";
 import { adminDb } from "../lib/firebase-admin";
@@ -15,6 +15,7 @@ import { toDateOrNull, getManilaDateInfo, generateLookupToken, RESERVATION_REF_R
 import { resolveHotelContact, interpolateHotelTimes, type HotelContact, type EmailTriggerAction } from "@spark-inn/shared";
 import { loadHotelContact, loadHotelTimes, loadEmailReplyTo } from "../lib/hotelContact";
 import { isEmailTriggerEnabledServer, type EmailTriggerGateOptions } from "../lib/emailTriggers";
+import { resolveStaffDisplayName } from "../lib/staffNames";
 // Per BF-42 (booking-flow audit 2026-06-26): the
 // `getManilaDateInfo()` helper was duplicated in 5 server-side
 // files. The shared implementation lives in
@@ -3174,6 +3175,29 @@ export async function handleEmailTrigger(req: VercelRequest, res: VercelResponse
       : booking;
 
     await sendBookingTrigger(action, emailView, { bypassTriggerToggle: hasStaff });
+
+    if (hasStaff && booking?.id) {
+      try {
+        const staffUid = String((req as any).staff?.uid || "");
+        const staffEmail = String((req as any).staff?.email || "Staff");
+        const sentByName = staffUid ? await resolveStaffDisplayName(staffUid, staffEmail) : staffEmail;
+        await adminDb
+          .collection("bookings")
+          .doc(String(booking.id))
+          .update({
+            emailResendHistory: FieldValue.arrayUnion({
+              action,
+              recipient: String((booking as any).guestEmail || ""),
+              sentBy: staffUid,
+              sentByName,
+              sentAt: new Date().toISOString(),
+            }),
+          });
+      } catch (historyErr) {
+        console.error("[email] failed to record emailResendHistory:", historyErr);
+      }
+    }
+
     return res.status(200).json({ success: true });
   } catch (error) {
     console.error("Email trigger failed:", error);

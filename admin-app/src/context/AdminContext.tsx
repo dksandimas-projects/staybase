@@ -567,6 +567,12 @@ export interface Booking {
   confirmedBy?: string | null;
   rescheduleHistory?: any[];
   editHistory?: any[];
+  emailResendHistory?: any[];
+  discountVerifiedAt?: string | null;
+  discountRejectedAt?: string | null;
+  louReceived?: boolean;
+  louReceivedAt?: string | null;
+  louReceivedBy?: string | null;
   reminderSentAt: string | null;
   guestIdPhotoUrl: string | null;
   handledBy: string;
@@ -2569,8 +2575,10 @@ export function AdminProvider({ children, idleTimeoutMs }: { children: ReactNode
             discountIdPhotoUrl: data.discountIdPhotoUrl || null,
             discountIdPhotoPath: data.discountIdPhotoPath || null,
             discountVerified: !!data.discountVerified,
+            discountVerifiedAt: data.discountVerifiedAt ? parseDateTimeString(data.discountVerifiedAt) : null,
             discountVerifiedBy: data.discountVerifiedBy || null,
             discountRejected: !!data.discountRejected,
+            discountRejectedAt: data.discountRejectedAt ? parseDateTimeString(data.discountRejectedAt) : null,
             discountRejectedBy: data.discountRejectedBy || null,
             discountRejectionReason: data.discountRejectionReason || "",
             voucherCode: data.voucherCode || "",
@@ -2710,6 +2718,12 @@ export function AdminProvider({ children, idleTimeoutMs }: { children: ReactNode
             editHistory: Array.isArray(data.editHistory)
               ? data.editHistory
               : [],
+            emailResendHistory: Array.isArray(data.emailResendHistory)
+              ? data.emailResendHistory
+              : [],
+            louReceived: data.louReceived === true,
+            louReceivedAt: data.louReceivedAt ? parseDateTimeString(data.louReceivedAt) : null,
+            louReceivedBy: data.louReceivedBy || null,
             cancellationReason: data.cancellationReason || "",
             // Per CRL-02 (2026-08-02): hydrate the full
             // cancellation audit metadata. `cancelledAt` is the

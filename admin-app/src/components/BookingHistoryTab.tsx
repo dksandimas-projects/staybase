@@ -47,7 +47,8 @@ import {
   CheckCheck,
   ShoppingBag,
   Clock,
-  Award
+  Award,
+  Mail
 } from "lucide-react";
 import {
   useAdmin,
@@ -122,8 +123,15 @@ function EventIcon({ event }: { event: BookingHistoryEvent }) {
     case "booking-edit-withdrawn":
     case "room-change":
       return <BedDouble size={14} className={className} aria-hidden="true" />;
+    case "email-resent":
+      return <Mail size={14} className={className} aria-hidden="true" />;
+    case "discount-verified":
+    case "lou-received":
+    case "registration-saved":
     case "confirmed":
       return <CheckCheck size={14} className={className} aria-hidden="true" />;
+    case "discount-rejected":
+      return <CreditCard size={14} className={className} aria-hidden="true" />;
     default:
       return <History size={14} className={className} aria-hidden="true" />;
   }

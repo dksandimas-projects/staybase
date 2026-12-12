@@ -70,6 +70,11 @@ export type BookingHistoryEventKind =
   | "booking-edit-requested"
   | "booking-edit-rejected"
   | "booking-edit-withdrawn"
+  | "email-resent"
+  | "discount-verified"
+  | "discount-rejected"
+  | "lou-received"
+  | "registration-saved"
   | "refund-recorded"
   | "store-order"
   | "early-checkin"
@@ -605,6 +610,86 @@ export function bookingMilestoneEvents(booking: unknown): BookingHistoryEvent[] 
         subject: `+${pointsAwarded.toLocaleString()} pts`
       }
     );
+  }
+
+  // Discount verification / rejection
+  if (data.discountVerified === true && data.discountVerifiedAt) {
+    push(
+      "discount-verified",
+      "Verified Senior/PWD discount",
+      toIsoTimestamp(data.discountVerifiedAt),
+      staffUidFrom(asText(data.discountVerifiedBy)) || null,
+      null
+    );
+  }
+  if (data.discountRejectedAt) {
+    push(
+      "discount-rejected",
+      "Rejected Senior/PWD discount",
+      toIsoTimestamp(data.discountRejectedAt),
+      staffUidFrom(asText(data.discountRejectedBy)) || null,
+      null,
+      null,
+      { reason: asText(data.discountRejectionReason) || null }
+    );
+  }
+
+  // Corporate LOU received
+  if (data.louReceived === true && data.louReceivedAt) {
+    push(
+      "lou-received",
+      "Marked LOU received",
+      toIsoTimestamp(data.louReceivedAt),
+      staffUidFrom(asText(data.louReceivedBy)) || null,
+      null
+    );
+  }
+
+  // Check-in registration / ID attestation saved
+  const reg = (data.guestRegistration && typeof data.guestRegistration === "object")
+    ? (data.guestRegistration as Record<string, unknown>)
+    : null;
+  if (reg) {
+    const regAt =
+      toIsoTimestamp(reg.updatedAt) ||
+      toIsoTimestamp(reg.idSightAt) ||
+      toIsoTimestamp(reg.signedAt);
+    if (regAt) {
+      push(
+        "registration-saved",
+        "Saved check-in registration",
+        regAt,
+        staffUidFrom(asText(reg.idSightBy)) || staffUidFrom(asText(data.handledBy)) || null,
+        null
+      );
+    }
+  }
+
+  // Manual transactional email resends
+  if (Array.isArray(data.emailResendHistory)) {
+    data.emailResendHistory.forEach((raw, idx) => {
+      if (!raw || typeof raw !== "object") return;
+      const entry = raw as Record<string, unknown>;
+      const sentAt = toIsoTimestamp(entry.sentAt);
+      if (!sentAt) return;
+      const actionLabel = asText(entry.action)
+        .replace(/-/g, " ")
+        .replace(/\b\w/g, (c) => c.toUpperCase());
+      const recipient = asText(entry.recipient);
+      const subject = [actionLabel, recipient ? `→ ${recipient}` : null].filter(Boolean).join(" ");
+      push(
+        "email-resent",
+        "Resent transactional email",
+        sentAt,
+        staffUidFrom(asText(entry.sentBy)) || null,
+        asText(entry.sentByName) || null,
+        null,
+        {
+          id: `email-resent:${idx}:${sentAt}`,
+          subject: subject || null,
+        }
+      );
+    });
   }
 
   // Newest-first, the same order `mergeBookingHistoryEvents` produces —

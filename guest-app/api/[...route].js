@@ -59833,7 +59833,7 @@ var require_timestamp2 = __commonJS({
     var MS_TO_NANOS = 1e6;
     var MIN_SECONDS = -62135596800;
     var MAX_SECONDS = 253402300799;
-    var Timestamp2 = class _Timestamp {
+    var Timestamp3 = class _Timestamp {
       /**
        * Creates a new timestamp with the current date, with millisecond precision.
        *
@@ -60053,7 +60053,7 @@ var require_timestamp2 = __commonJS({
         return formattedSeconds + "." + formattedNanoseconds;
       }
     };
-    exports2.Timestamp = Timestamp2;
+    exports2.Timestamp = Timestamp3;
   }
 });
 
@@ -144094,7 +144094,7 @@ var VERSION2;
 var init_VERSION = __esm({
   "../shared/VERSION.ts"() {
     "use strict";
-    VERSION2 = "2.67.1";
+    VERSION2 = "2.68.0";
   }
 });
 
@@ -152222,6 +152222,71 @@ function bookingMilestoneEvents(booking) {
         subject: `+${pointsAwarded.toLocaleString()} pts`
       }
     );
+  }
+  if (data.discountVerified === true && data.discountVerifiedAt) {
+    push(
+      "discount-verified",
+      "Verified Senior/PWD discount",
+      toIsoTimestamp(data.discountVerifiedAt),
+      staffUidFrom(asText(data.discountVerifiedBy)) || null,
+      null
+    );
+  }
+  if (data.discountRejectedAt) {
+    push(
+      "discount-rejected",
+      "Rejected Senior/PWD discount",
+      toIsoTimestamp(data.discountRejectedAt),
+      staffUidFrom(asText(data.discountRejectedBy)) || null,
+      null,
+      null,
+      { reason: asText(data.discountRejectionReason) || null }
+    );
+  }
+  if (data.louReceived === true && data.louReceivedAt) {
+    push(
+      "lou-received",
+      "Marked LOU received",
+      toIsoTimestamp(data.louReceivedAt),
+      staffUidFrom(asText(data.louReceivedBy)) || null,
+      null
+    );
+  }
+  const reg = data.guestRegistration && typeof data.guestRegistration === "object" ? data.guestRegistration : null;
+  if (reg) {
+    const regAt = toIsoTimestamp(reg.updatedAt) || toIsoTimestamp(reg.idSightAt) || toIsoTimestamp(reg.signedAt);
+    if (regAt) {
+      push(
+        "registration-saved",
+        "Saved check-in registration",
+        regAt,
+        staffUidFrom(asText(reg.idSightBy)) || staffUidFrom(asText(data.handledBy)) || null,
+        null
+      );
+    }
+  }
+  if (Array.isArray(data.emailResendHistory)) {
+    data.emailResendHistory.forEach((raw, idx) => {
+      if (!raw || typeof raw !== "object") return;
+      const entry = raw;
+      const sentAt = toIsoTimestamp(entry.sentAt);
+      if (!sentAt) return;
+      const actionLabel = asText(entry.action).replace(/-/g, " ").replace(/\b\w/g, (c2) => c2.toUpperCase());
+      const recipient = asText(entry.recipient);
+      const subject = [actionLabel, recipient ? `\u2192 ${recipient}` : null].filter(Boolean).join(" ");
+      push(
+        "email-resent",
+        "Resent transactional email",
+        sentAt,
+        staffUidFrom(asText(entry.sentBy)) || null,
+        asText(entry.sentByName) || null,
+        null,
+        {
+          id: `email-resent:${idx}:${sentAt}`,
+          subject: subject || null
+        }
+      );
+    });
   }
   return events.sort((a, b3) => {
     if (!a.at && !b3.at) return 0;
@@ -230127,6 +230192,25 @@ var init_emailTriggers2 = __esm({
   }
 });
 
+// server/lib/staffNames.ts
+async function resolveStaffDisplayName(uid) {
+  if (!uid) return "";
+  try {
+    const snap = await adminDb.collection("guests").doc(uid).get();
+    if (!snap.exists) return "";
+    const data = snap.data() || {};
+    return typeof data.fullName === "string" && data.fullName.trim() || typeof data.displayName === "string" && data.displayName.trim() || typeof data.email === "string" && data.email.trim() || "";
+  } catch {
+    return "";
+  }
+}
+var init_staffNames2 = __esm({
+  "server/lib/staffNames.ts"() {
+    "use strict";
+    init_firebase_admin();
+  }
+});
+
 // server/lib/notifications.ts
 var notifications_exports = {};
 __export(notifications_exports, {
@@ -232254,6 +232338,24 @@ async function handleEmailTrigger(req, res, action) {
     }
     const emailView = action === "booking-rescheduled" ? await buildRescheduledEmailView(booking) : booking;
     await sendBookingTrigger(action, emailView, { bypassTriggerToggle: hasStaff });
+    if (hasStaff && booking?.id) {
+      try {
+        const staffUid2 = String(req.staff?.uid || "");
+        const staffEmail = String(req.staff?.email || "Staff");
+        const sentByName = staffUid2 ? await resolveStaffDisplayName(staffUid2, staffEmail) : staffEmail;
+        await adminDb.collection("bookings").doc(String(booking.id)).update({
+          emailResendHistory: FieldValue.arrayUnion({
+            action,
+            recipient: String(booking.guestEmail || ""),
+            sentBy: staffUid2,
+            sentByName,
+            sentAt: (/* @__PURE__ */ new Date()).toISOString()
+          })
+        });
+      } catch (historyErr) {
+        console.error("[email] failed to record emailResendHistory:", historyErr);
+      }
+    }
     return res.status(200).json({ success: true });
   } catch (error) {
     console.error("Email trigger failed:", error);
@@ -232555,6 +232657,7 @@ var init_email = __esm({
   "server/handlers/email.ts"() {
     "use strict";
     init_zod();
+    init_firestore();
     import_jspdf = __toESM(require_jspdf_node_min());
     init_hotel_config();
     init_firebase_admin();
@@ -232564,6 +232667,7 @@ var init_email = __esm({
     init_shared();
     init_hotelContact2();
     init_emailTriggers2();
+    init_staffNames2();
     init_notifications();
     init_email_banner();
     init_test_runs();
@@ -233195,24 +233299,14 @@ var BookingValidationError = class extends Error {
   }
 };
 
-// server/lib/staffNames.ts
-init_firebase_admin();
-async function resolveStaffDisplayName(uid) {
-  if (!uid) return "";
-  try {
-    const snap = await adminDb.collection("guests").doc(uid).get();
-    if (!snap.exists) return "";
-    const data = snap.data() || {};
-    return typeof data.fullName === "string" && data.fullName.trim() || typeof data.displayName === "string" && data.displayName.trim() || typeof data.email === "string" && data.email.trim() || "";
-  } catch {
-    return "";
-  }
-}
+// server/handlers/bookings.ts
+init_staffNames2();
 
 // server/lib/audit-writer.ts
 init_firestore();
 init_shared();
 init_firebase_admin();
+init_staffNames2();
 function buildServerAuditEntry(write) {
   try {
     return buildAuditEntry({
@@ -243799,6 +243893,7 @@ async function handleAddRoomToReservation(req, res) {
 init_firestore();
 init_firebase_admin();
 init_shared();
+init_staffNames2();
 init_email();
 function toYmd(value) {
   if (!value) return "";
