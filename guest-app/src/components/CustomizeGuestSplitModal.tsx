@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { CheckCircle2, Minus, Plus, RotateCcw, Users } from "lucide-react";
+import { Minus, Plus, RotateCcw, Users } from "lucide-react";
 import {
   requiredExtraBedsFor,
   type RoomTypeEntry
@@ -73,10 +73,10 @@ export function CustomizeGuestSplitModal({
   const totalDraftAdults = draft.reduce((sum, r) => sum + r.numAdults, 0);
   const totalDraftChildren = draft.reduce((sum, r) => sum + r.numChildren, 0);
   const totalDraftGuests = totalDraftAdults + totalDraftChildren;
-  const originalTotalGuests = currentTotalAdults + currentTotalChildren;
-  const groupChanged =
-    totalDraftAdults !== currentTotalAdults || totalDraftChildren !== currentTotalChildren;
   const canSave = allRoomsValid;
+  void currentTotalAdults;
+  void currentTotalChildren;
+  void isCustomActive;
 
   function updateRoomDraft(
     index: number,
@@ -110,42 +110,22 @@ export function CustomizeGuestSplitModal({
   return (
     <Modal open={open} onClose={onClose} title="Customize guest split" size="md">
       <div className="space-y-4">
-        {/* Live group summary banner */}
+        {/* Crisp group summary bar */}
         <div
-          className={`rounded-lg border px-4 py-3 text-xs ${
-            groupChanged
-              ? "border-amber-200 bg-amber-50/70 text-amber-900"
-              : "border-emerald-200 bg-emerald-50/70 text-emerald-900"
-          }`}
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-gray-200 bg-gray-50 px-4 py-3 text-xs text-gray-800"
           role="status"
           aria-live="polite"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="flex items-center gap-2 font-semibold">
-              {groupChanged ? (
-                <Users size={15} className="text-amber-600" aria-hidden="true" />
-              ) : (
-                <CheckCircle2 size={15} className="text-emerald-600" aria-hidden="true" />
-              )}
-              {totalDraftGuests} guest{totalDraftGuests === 1 ? "" : "s"} across {draft.length} rooms
-            </span>
-            <span className="text-[11px] font-medium">
-              {totalDraftAdults} adult{totalDraftAdults === 1 ? "" : "s"}
-              {totalDraftChildren > 0
-                ? ` · ${totalDraftChildren} child${totalDraftChildren === 1 ? "" : "ren"}`
-                : ""}
-            </span>
-          </div>
-
-          {groupChanged ? (
-            <p className="mt-1.5 text-[11px] font-medium text-amber-800">
-              Saving will update your group size from {originalTotalGuests} to {totalDraftGuests} guest{totalDraftGuests === 1 ? "" : "s"}.
-            </p>
-          ) : isCustomActive ? (
-            <p className="mt-1 text-[11px] text-emerald-800">
-              Custom split active — adjust adults or children per room directly below.
-            </p>
-          ) : null}
+          <span className="flex items-center gap-2 font-semibold text-gray-900">
+            <Users size={15} className="text-primary" aria-hidden="true" />
+            {totalDraftGuests} guest{totalDraftGuests === 1 ? "" : "s"} across {draft.length} rooms
+          </span>
+          <span className="text-[11px] font-medium text-gray-600">
+            {totalDraftAdults} adult{totalDraftAdults === 1 ? "" : "s"}
+            {totalDraftChildren > 0
+              ? ` · ${totalDraftChildren} child${totalDraftChildren === 1 ? "" : "ren"}`
+              : ""}
+          </span>
         </div>
 
         <div className="space-y-3">
@@ -295,12 +275,6 @@ export function CustomizeGuestSplitModal({
                       +{formatPrice(room.extraBedCount * extraBedRate)} / night
                     </span>
                   </div>
-                )}
-
-                {isAtMax && !validation.error && (
-                  <p className="mt-2 text-[11px] font-medium text-amber-700">
-                    Room is at max capacity ({roomGuests}/{validation.effectiveMax}) — reduce a guest here to swap, or assign to another room.
-                  </p>
                 )}
 
                 {validation.error && (

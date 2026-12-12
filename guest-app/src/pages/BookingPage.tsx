@@ -4861,11 +4861,6 @@ const addOnsTotal = breakfastTotal + otherAddOnTotal;
                     </button>
                   </div>
                 </label>
-                {customGuestSplit && distributedRoomCart.length > 1 && (
-                  <p className="text-[11px] text-amber-700">
-                    Custom guest split active — changing totals resets to auto-split.
-                  </p>
-                )}
               </div>
 
               {/* Per CHD-12 (2026-08-04, per decision #185):
@@ -4891,15 +4886,10 @@ const addOnsTotal = breakfastTotal + otherAddOnTotal;
                       data-testid="customize-guest-split-btn"
                       className="text-xs font-semibold text-primary hover:underline"
                     >
-                      {customGuestSplit ? "Edit guest split" : "Customize split"}
+                      {customGuestSplit ? "Edit split" : "Assign guests"}
                     </button>
                   )}
                 </div>
-                {customGuestSplit && distributedRoomCart.length > 1 && (
-                  <p className="mt-1 text-[11px] font-medium text-primary">
-                    Using custom per-room guest split
-                  </p>
-                )}
                 {/* Per MBUX-03: the grouping moved into the shared
                     `<RoomCartLines>` so the desktop sidebar and the new
                     mobile tray cannot drift. The single
@@ -5131,11 +5121,11 @@ const addOnsTotal = breakfastTotal + otherAddOnTotal;
                             basis: typeQuantity === 0 ? "type" : "cart"
                           });
                           const chip =
-                            fit.state === "fits"
-                              ? <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-semibold text-emerald-700" data-testid={`room-type-fit-${type.value}`}>Fits your group</span>
-                              : fit.state === "tight"
-                                ? <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-700" data-testid={`room-type-fit-${type.value}`}>Tight — at the cap</span>
-                                : <span className="inline-flex items-center gap-1 rounded-full bg-red-100 px-2.5 py-1 text-xs font-semibold text-red-700" data-testid={`room-type-fit-${type.value}`}>Doesn't fit your group</span>;
+                            fit.state === "doesnt-fit"
+                              ? <span className="inline-flex items-center gap-1 rounded-full bg-red-100 px-2.5 py-1 text-xs font-semibold text-red-700" data-testid={`room-type-fit-${type.value}`}>Doesn't fit your group</span>
+                              : fit.extraBedsNeeded > 0
+                                ? <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800" data-testid={`room-type-fit-${type.value}`}>Fits with extra person</span>
+                                : <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-semibold text-emerald-700" data-testid={`room-type-fit-${type.value}`}>Fits your group</span>;
                           const typeMaxTotalGuests = normalizeMaxTotalGuests(type.maxTotalGuests);
                           const hasOtherRoomTypesInCart = distributedRoomCart.length > typeQuantity;
                           const exceedsHardTotalCap =
@@ -5691,7 +5681,7 @@ const addOnsTotal = breakfastTotal + otherAddOnTotal;
 
       <BookingStickyFooter
         aboveAction={
-          <div className="lg:hidden space-y-2">
+          <div className="lg:hidden">
             <RoomCartTray
               rooms={distributedRoomCart}
               roomTypes={roomTypes}
@@ -5703,9 +5693,9 @@ const addOnsTotal = breakfastTotal + otherAddOnTotal;
               <button
                 type="button"
                 onClick={() => setCustomSplitModalOpen(true)}
-                className="flex min-h-[40px] w-full items-center justify-center rounded-lg border border-primary/30 bg-primary/5 px-3 text-xs font-semibold text-primary"
+                className="mt-2 flex min-h-[40px] w-full items-center justify-center rounded-lg border border-primary/30 bg-primary/5 px-3 text-xs font-semibold text-primary"
               >
-                {customGuestSplit ? "Edit custom guest split" : "Customize guest split per room"}
+                {customGuestSplit ? "Edit split" : "Assign guests per room"}
               </button>
             )}
           </div>

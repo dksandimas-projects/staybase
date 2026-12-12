@@ -83,19 +83,11 @@ export function RoomCartLines({ rooms, roomTypes, idPrefix = "cart-line" }: Room
           currentCartCount: agg.quantity
         });
         const fitChip =
-          fit.state === "fits" ? (
-            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-700">
-              Fits
-            </span>
-          ) : fit.state === "tight" ? (
-            <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-700">
-              Tight
-            </span>
-          ) : (
+          fit.state === "doesnt-fit" ? (
             <span className="inline-flex items-center gap-1 rounded-full bg-red-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-red-700">
               Doesn't fit
             </span>
-          );
+          ) : null;
         return (
           <div
             key={agg.roomType}
