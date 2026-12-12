@@ -40,11 +40,13 @@ import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { z } from "zod";
 import { Timestamp } from "firebase-admin/firestore";
 import {
+  applyComplimentaryBreakfastQuota,
   BOOKING_REF_REGEX,
   computeBreakfastCutoffState,
   isValidLookupToken,
   normalizeBreakfastConfig,
   recomputeBreakfastTotal,
+  resolveIncludedBreakfastQuota,
   // Per OCT-H1 (2026-10-20, decision #282): reads the
   // breakfast portion back out of the stored rate breakdown so
   // the balance can subtract the breakfast that is already
@@ -474,10 +476,34 @@ export async function handleGetBreakfastManage(req: VercelRequest, res: VercelRe
 
   const refunds = await loadPendingBreakfastRefunds(booking.id);
 
+  // Per Addendum No. 1 (#6, 2026-12): resolve the room's complimentary
+  // breakfast quota (room-type override or hotel default) so the Manage
+  // Breakfast UI can badge included meals accurately.
+  let includedBreakfastQuota = resolveIncludedBreakfastQuota(
+    null,
+    breakfastConfig.defaultIncludedBreakfastGuestsPerRoom
+  );
+  try {
+    const hotelConfigDoc = await adminDb.collection("settings").doc("hotelConfig").get();
+    if (hotelConfigDoc.exists) {
+      const roomTypesArr: any[] = Array.isArray((hotelConfigDoc.data() as any)?.roomTypes)
+        ? (hotelConfigDoc.data() as any).roomTypes
+        : [];
+      const matchedRt = roomTypesArr.find((rt: any) => rt?.value === booking.roomType);
+      includedBreakfastQuota = resolveIncludedBreakfastQuota(
+        matchedRt?.includedBreakfastGuestsPerRoom,
+        breakfastConfig.defaultIncludedBreakfastGuestsPerRoom
+      );
+    }
+  } catch {
+    // Best-effort fallback to hotel default
+  }
+
   return res.status(200).json({
     success: true,
     data: {
       readOnly,
+      includedBreakfastQuota,
       // Strip PII: no `guestName`, no `guestEmail`. The
       // booking ref is the only identifier the page
       // surfaces (the lookupToken is NOT echoed back, same
@@ -593,6 +619,19 @@ export async function handleUpdateBreakfast(req: VercelRequest, res: VercelRespo
   // the cutoff rolls over).
   const serverNow = new Date();
 
+  // Per Addendum No. 1 (#6, 2026-12): load hotelConfig once before the
+  // transaction so we can resolve the room-type complimentary breakfast
+  // override without adding an extra read inside the write phase.
+  let roomTypesForQuota: any[] = [];
+  try {
+    const hotelConfigDoc = await adminDb.collection("settings").doc("hotelConfig").get();
+    if (hotelConfigDoc.exists && Array.isArray((hotelConfigDoc.data() as any)?.roomTypes)) {
+      roomTypesForQuota = (hotelConfigDoc.data() as any).roomTypes;
+    }
+  } catch {
+    roomTypesForQuota = [];
+  }
+
   const resultSummary = {
     newBalance: 0,
     refundLiabilityCreated: 0,
@@ -673,7 +712,7 @@ export async function handleUpdateBreakfast(req: VercelRequest, res: VercelRespo
       // to existingSelections so the audit trail captures
       // the pre-state via the entry refs taken before
       // the swap.
-      const nextSelections: Record<string, BreakfastSelectionEntry> = { ...existingSelections };
+      let nextSelections: Record<string, BreakfastSelectionEntry> = { ...existingSelections };
 
       let opsApplied = 0;
       let auditEntriesWritten = 0;
@@ -877,6 +916,20 @@ export async function handleUpdateBreakfast(req: VercelRequest, res: VercelRespo
           actorRole: "guest",
           reasonOrCutoff: reason
         });
+      }
+
+      // Per Addendum No. 1 (#6, 2026-12): apply complimentary breakfast quota
+      // per morning before recomputing `breakfastTotal` so the first N active
+      // meals per service date are priced at ₱0 authoritatively.
+      const matchedRoomTypeForQuota = roomTypesForQuota.find(
+        (rt: any) => rt?.value === (booking as any).roomType
+      );
+      const roomIncludedQuota = resolveIncludedBreakfastQuota(
+        matchedRoomTypeForQuota?.includedBreakfastGuestsPerRoom,
+        breakfastConfig.defaultIncludedBreakfastGuestsPerRoom
+      );
+      if (roomIncludedQuota > 0) {
+        nextSelections = applyComplimentaryBreakfastQuota(nextSelections, roomIncludedQuota);
       }
 
       // ---- Recompute the total + write the booking doc ----

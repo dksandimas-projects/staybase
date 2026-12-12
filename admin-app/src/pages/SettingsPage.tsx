@@ -114,6 +114,8 @@ import {
   DEFAULT_ONLINE_BOOKING_DISABLED_MESSAGE,
   MAX_ONLINE_BOOKING_DISABLED_MESSAGE_LENGTH,
   normalizeMaxTotalGuests,
+  normalizeIncludedBreakfastGuestsPerRoom,
+  normalizeRoomTypeIncludedBreakfastOverride,
   // Per ATR-01 (2026-11-20, `plan/features/AUDIT-TRAIL.md`): the
   // shared audit contract. `buildAuditEntry` is the ONLY sanctioned
   // way to build an `auditLogs` row — it applies the PII redaction
@@ -2933,6 +2935,9 @@ export function SettingsPage() {
   const [breakfastServedGraceMinutes, setBreakfastServedGraceMinutes] = useState(
     String(breakfastConfig.servedGraceMinutes ?? DEFAULT_BREAKFAST_SERVED_GRACE_MINUTES)
   );
+  const [breakfastIncludedGuestsPerRoom, setBreakfastIncludedGuestsPerRoom] = useState(
+    String(normalizeIncludedBreakfastGuestsPerRoom((breakfastConfig as any).defaultIncludedBreakfastGuestsPerRoom))
+  );
   // The catalog itself. Hydration order (per BR-02 acceptance criteria):
   //   1. If the new shape's `meals[]` is populated, use it.
   //   2. Otherwise, if the legacy `silogItems[]` is populated, derive
@@ -3011,6 +3016,11 @@ export function SettingsPage() {
     }
     if (typeof live.servedGraceMinutes === "number") {
       setBreakfastServedGraceMinutes(String(live.servedGraceMinutes));
+    }
+    if (typeof (live as any).defaultIncludedBreakfastGuestsPerRoom === "number") {
+      setBreakfastIncludedGuestsPerRoom(
+        String(normalizeIncludedBreakfastGuestsPerRoom((live as any).defaultIncludedBreakfastGuestsPerRoom))
+      );
     }
     if (Array.isArray(live.meals) && live.meals.length > 0) {
       const now = new Date().toISOString();
@@ -4710,6 +4720,7 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
       frontDeskOverrideEnabled: breakfastFrontDeskOverrideEnabled,
       servedGraceMinutes: parseInt(breakfastServedGraceMinutes, 10) || DEFAULT_BREAKFAST_SERVED_GRACE_MINUTES,
       defaultMealInstructions: breakfastDefaultMealInstructions,
+      defaultIncludedBreakfastGuestsPerRoom: normalizeIncludedBreakfastGuestsPerRoom(breakfastIncludedGuestsPerRoom),
       meals: breakfastMeals,
       updatedBy: currentUser?.uid || currentUser?.email || "staff",
       updatedAt: new Date().toISOString()
@@ -4749,14 +4760,18 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
           cutoffTime: previous.cutoffTime,
           frontDeskOverrideEnabled: previous.frontDeskOverrideEnabled,
           servedGraceMinutes: previous.servedGraceMinutes,
-          defaultMealInstructions: previous.defaultMealInstructions
+          defaultMealInstructions: previous.defaultMealInstructions,
+          defaultIncludedBreakfastGuestsPerRoom: normalizeIncludedBreakfastGuestsPerRoom(
+            (previous as any).defaultIncludedBreakfastGuestsPerRoom
+          )
         };
         const nextSnapshot: Record<string, unknown> = {
           cutoffsEnabled: parsed.data.cutoffsEnabled,
           cutoffTime: parsed.data.cutoffTime,
           frontDeskOverrideEnabled: parsed.data.frontDeskOverrideEnabled,
           servedGraceMinutes: parsed.data.servedGraceMinutes,
-          defaultMealInstructions: parsed.data.defaultMealInstructions
+          defaultMealInstructions: parsed.data.defaultMealInstructions,
+          defaultIncludedBreakfastGuestsPerRoom: parsed.data.defaultIncludedBreakfastGuestsPerRoom
         };
         const auditRef = collection(db, "settings", "breakfastConfig", "breakfastConfigChangeLog");
         const changedBy = currentUser?.uid || currentUser?.email || "staff";
@@ -7462,25 +7477,44 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                   />
                 </label>
 
-                <label className="flex flex-col gap-2 text-xs font-semibold text-gray-700 max-w-xs">
-                  Served-grace window (minutes)
-                  <input
-                    type="number"
-                    data-testid="breakfast-served-grace-minutes"
-                    min={0}
-                    max={60}
-                    step={1}
-                    value={breakfastServedGraceMinutes}
-                    onChange={(e) => { setBreakfastEdited(true); setBreakfastServedGraceMinutes(e.target.value); }}
-                    disabled={!breakfastEnabled}
-                    className="min-h-[44px] w-full rounded border border-gray-250 bg-gray-50/50 px-3 text-sm font-medium focus:bg-white disabled:cursor-not-allowed"
-                  />
-                  <span className="text-[10px] font-normal text-gray-500 leading-relaxed">
-                    How long after a meal is marked served can staff un-serve without an
-                    override reason. After this window, un-serving requires a reason. Default
-                    is 15 minutes.
-                  </span>
-                </label>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <label className="flex flex-col gap-2 text-xs font-semibold text-gray-700">
+                    Served-grace window (minutes)
+                    <input
+                      type="number"
+                      data-testid="breakfast-served-grace-minutes"
+                      min={0}
+                      max={60}
+                      step={1}
+                      value={breakfastServedGraceMinutes}
+                      onChange={(e) => { setBreakfastEdited(true); setBreakfastServedGraceMinutes(e.target.value); }}
+                      disabled={!breakfastEnabled}
+                      className="min-h-[44px] w-full rounded border border-gray-250 bg-gray-50/50 px-3 text-sm font-medium focus:bg-white disabled:cursor-not-allowed"
+                    />
+                    <span className="text-[10px] font-normal text-gray-500 leading-relaxed">
+                      How long after a meal is marked served can staff un-serve without an
+                      override reason. After this window, un-serving requires a reason. Default
+                      is 15 minutes.
+                    </span>
+                  </label>
+                  <label className="flex flex-col gap-2 text-xs font-semibold text-gray-700">
+                    Complimentary breakfast quota (guests / room / morning)
+                    <input
+                      type="number"
+                      data-testid="breakfast-included-guests-per-room"
+                      min={0}
+                      max={20}
+                      step={1}
+                      value={breakfastIncludedGuestsPerRoom}
+                      onChange={(e) => { setBreakfastEdited(true); setBreakfastIncludedGuestsPerRoom(e.target.value); }}
+                      disabled={!breakfastEnabled}
+                      className="min-h-[44px] w-full rounded border border-gray-250 bg-gray-50/50 px-3 text-sm font-medium focus:bg-white disabled:cursor-not-allowed"
+                    />
+                    <span className="text-[10px] font-normal text-gray-500 leading-relaxed">
+                      Number of complimentary breakfast meals included per room each morning (e.g. 2). First N ordered meals are ₱0; extra meals pay catalog price. Can be overridden per room type.
+                    </span>
+                  </label>
+                </div>
               </div>
 
               {/* Meals table (per BR-02). Replaces the legacy 2-column
@@ -8913,6 +8947,9 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                     const maxTotalGuests = normalizeMaxTotalGuests(
                       (form.elements.namedItem("maxTotalGuests") as HTMLInputElement | null)?.value
                     );
+                    const includedBreakfastGuestsPerRoom = normalizeRoomTypeIncludedBreakfastOverride(
+                      (form.elements.namedItem("includedBreakfastGuestsPerRoom") as HTMLInputElement | null)?.value
+                    );
                     const pricePerNight = parseFloat((form.elements.namedItem("baseRate") as HTMLInputElement).value) || 0;
                     const weekendRate = parseFloat((form.elements.namedItem("weekendRate") as HTMLInputElement).value) || pricePerNight;
                     const corporateRate = parseFloat((form.elements.namedItem("corpRate") as HTMLInputElement).value) || pricePerNight;
@@ -8943,6 +8980,7 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                       maxCapacity,
                       maxChildren,
                       maxTotalGuests,
+                      includedBreakfastGuestsPerRoom,
                       pricePerNight,
                       weekendRate,
                       corporateRate,
@@ -9074,6 +9112,21 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                       />
                       <span id="add-room-type-total-cap-help" className="text-[10px] font-normal leading-relaxed text-gray-500">
                         Hard limit on adults + children combined (e.g. 5 for Deluxe). Leave blank for no extra cap.
+                      </span>
+                    </label>
+                    <label className="flex flex-col gap-2 text-xs font-semibold text-gray-700">
+                      Complimentary breakfast override
+                      <input
+                        name="includedBreakfastGuestsPerRoom"
+                        type="number"
+                        min={0}
+                        max={20}
+                        step={1}
+                        placeholder="Use hotel default"
+                        className="min-h-[44px] w-full rounded border border-gray-250 bg-white px-3 text-sm font-medium focus:bg-white"
+                      />
+                      <span className="text-[10px] font-normal leading-relaxed text-gray-500">
+                        Optional override (guests/room/morning). Leave blank to inherit hotel default, or set 0 for none.
                       </span>
                     </label>
                     <label className="flex flex-col gap-2 text-xs font-semibold text-gray-700">
@@ -9229,6 +9282,9 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                   // array write.
                   const maxChildren = Math.max(0, parseInt(get("maxChildren"), 10) || 0);
                   const maxTotalGuests = normalizeMaxTotalGuests(get("maxTotalGuests"));
+                  const includedBreakfastGuestsPerRoom = normalizeRoomTypeIncludedBreakfastOverride(
+                    get("includedBreakfastGuestsPerRoom")
+                  );
                   const pricePerNight = parseFloat(get("baseRate")) || 0;
                   const weekendRate = parseFloat(get("weekendRate")) || pricePerNight;
                   const corporateRate = parseFloat(get("corpRate")) || pricePerNight;
@@ -9263,6 +9319,7 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                       maxCapacity,
                       maxChildren,
                       maxTotalGuests,
+                      includedBreakfastGuestsPerRoom,
                       pricePerNight,
                       weekendRate,
                       corporateRate,
@@ -9393,6 +9450,22 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                     />
                     <span id="edit-room-type-total-cap-help" className="text-[10px] font-normal leading-relaxed text-gray-500">
                       Hard limit on adults + children combined (e.g. 5 for Deluxe). Leave blank for no extra cap.
+                    </span>
+                  </label>
+                  <label className="flex flex-col gap-2 text-xs font-semibold text-gray-700">
+                    Complimentary breakfast override
+                    <input
+                      name="includedBreakfastGuestsPerRoom"
+                      type="number"
+                      min={0}
+                      max={20}
+                      step={1}
+                      placeholder="Use hotel default"
+                      defaultValue={normalizeRoomTypeIncludedBreakfastOverride(editType.includedBreakfastGuestsPerRoom) ?? ""}
+                      className="min-h-[44px] w-full rounded border border-gray-250 bg-white px-3 text-sm font-medium focus:bg-white"
+                    />
+                    <span className="text-[10px] font-normal leading-relaxed text-gray-500">
+                      Optional override (guests/room/morning). Leave blank to inherit hotel default, or set 0 for none.
                     </span>
                   </label>
                   <label className="flex flex-col gap-2 text-xs font-semibold text-gray-700">

@@ -501,6 +501,8 @@ export const BreakfastConfigSchema = z.object({
    */
   servedGraceMinutes: z.number().int().min(0).max(60).default(15),
   defaultMealInstructions: z.string().max(2000).default(""),
+  /** Per Addendum No. 1 (#6, 2026-12): hotel-wide default complimentary breakfast guests per room per morning (0..20). */
+  defaultIncludedBreakfastGuestsPerRoom: z.number().int().min(0).max(20).optional().default(0),
   meals: z.array(BreakfastMealSchema),
   updatedAt: z.union([z.string(), z.any()]).optional(),
   updatedBy: z.string().default("")

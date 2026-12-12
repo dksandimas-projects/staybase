@@ -107,6 +107,7 @@ import {
   normalizeGuestCancellationEnabled,
   normalizeOnlineBookingDisabledMessage,
   normalizeMaxTotalGuests,
+  normalizeRoomTypeIncludedBreakfastOverride,
   // Per MSL-01 (2026-10-15): the stay-length cap. Stored RESOLVED
   // (`Infinity` when the admin chose "no limit"), so every admin
   // read gets a safe number. The Settings editor maps `Infinity` back
@@ -1305,6 +1306,7 @@ export interface AdminContextType {
       // normalize via `normalizeMaxChildren` so legacy settings hydrate.
       maxChildren?: number;
       maxTotalGuests?: number | null;
+      includedBreakfastGuestsPerRoom?: number | null;
       pricePerNight: number;
       weekendRate: number;
       corporateRate: number;
@@ -1337,6 +1339,7 @@ export interface AdminContextType {
         | "maxCapacity"
         | "maxChildren"
         | "maxTotalGuests"
+        | "includedBreakfastGuestsPerRoom"
         | "pricePerNight"
         | "weekendRate"
         | "corporateRate"
@@ -7777,6 +7780,7 @@ adminPreviousCallRoomIdRef.current = nextCall?.roomId ?? null;
     cutoffTime: string;
     cutoffTimezone: string;
     servedGraceMinutes: number;
+    defaultIncludedBreakfastGuestsPerRoom?: number;
   }>({
     isEnabled: true,
     meals: [
@@ -7786,7 +7790,8 @@ adminPreviousCallRoomIdRef.current = nextCall?.roomId ?? null;
     ],
     cutoffTime: "20:00",
     cutoffTimezone: "Asia/Manila",
-    servedGraceMinutes: 15
+    servedGraceMinutes: 15,
+    defaultIncludedBreakfastGuestsPerRoom: 0
   });
 
   const [storeConfig, setStoreConfig] = useState<StoreConfig>({
@@ -8591,6 +8596,9 @@ adminPreviousCallRoomIdRef.current = nextCall?.roomId ?? null;
           // every field the type's contract guarantees.
           maxChildren: Math.max(0, Math.floor(Number(t.maxChildren) || 0)),
           maxTotalGuests: normalizeMaxTotalGuests(t.maxTotalGuests),
+          includedBreakfastGuestsPerRoom: normalizeRoomTypeIncludedBreakfastOverride(
+            t.includedBreakfastGuestsPerRoom
+          ),
           maxExtraBeds: Math.max(0, Math.floor(Number(t.maxExtraBeds) || 0)),
           extraBedRate: Math.max(0, Number(t.extraBedRate) || 0),
           // Per SR-01..05 (2026-10-12): the per-type
@@ -8845,6 +8853,7 @@ adminPreviousCallRoomIdRef.current = nextCall?.roomId ?? null;
       // CHILD cap (0 = no children allowed, e.g. a Single).
       maxChildren?: number;
       maxTotalGuests?: number | null;
+      includedBreakfastGuestsPerRoom?: number | null;
       pricePerNight: number;
       weekendRate: number;
       corporateRate: number;
@@ -8874,6 +8883,9 @@ adminPreviousCallRoomIdRef.current = nextCall?.roomId ?? null;
       // reads from the type's existing record when editing.
       maxChildren: Math.max(0, Math.floor(Number(rt.maxChildren) || 0)),
       maxTotalGuests: normalizeMaxTotalGuests(rt.maxTotalGuests),
+      includedBreakfastGuestsPerRoom: normalizeRoomTypeIncludedBreakfastOverride(
+        rt.includedBreakfastGuestsPerRoom
+      ),
       pricePerNight: Math.max(0, rt.pricePerNight),
       weekendRate: Math.max(0, rt.weekendRate),
       corporateRate: Math.max(0, rt.corporateRate),
@@ -8909,6 +8921,7 @@ adminPreviousCallRoomIdRef.current = nextCall?.roomId ?? null;
         | "maxCapacity"
         | "maxChildren"
         | "maxTotalGuests"
+        | "includedBreakfastGuestsPerRoom"
         | "pricePerNight"
         | "weekendRate"
         | "corporateRate"
@@ -8929,6 +8942,13 @@ adminPreviousCallRoomIdRef.current = nextCall?.roomId ?? null;
         : {}),
       ...("maxTotalGuests" in updates
         ? { maxTotalGuests: normalizeMaxTotalGuests(updates.maxTotalGuests) }
+        : {}),
+      ...("includedBreakfastGuestsPerRoom" in updates
+        ? {
+            includedBreakfastGuestsPerRoom: normalizeRoomTypeIncludedBreakfastOverride(
+              updates.includedBreakfastGuestsPerRoom
+            )
+          }
         : {})
     };
     const updated = roomTypes.map((t) => (t.value === value ? { ...t, ...sanitizedUpdates } : t));

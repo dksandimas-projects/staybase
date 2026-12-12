@@ -22,7 +22,9 @@ import {
   Loader2
 } from "lucide-react";
 import {
+  applyComplimentaryBreakfastQuota,
   computeBreakfastCutoffState,
+  recomputeBreakfastTotal,
   type PublicBreakfastConfig,
   type PublicBreakfastMeal
 } from "@spark-inn/shared";
@@ -75,6 +77,8 @@ interface WalkinBreakfastGridProps {
   /** Hotel timezone, default `Asia/Manila`. Falls back to the
    * shared hotel config when the parent doesn't supply one. */
   timezone?: string;
+  /** Per Addendum No. 1 (#6, 2026-12): complimentary breakfast quota per morning. */
+  includedQuotaPerMorning?: number;
 }
 
 export function WalkinBreakfastGrid({
@@ -85,7 +89,8 @@ export function WalkinBreakfastGrid({
   overrideReason,
   onOverrideReasonChange,
   onChange,
-  timezone = "Asia/Manila"
+  timezone = "Asia/Manila",
+  includedQuotaPerMorning = 0
 }: WalkinBreakfastGridProps) {
   // Live breakfast config (one-shot fetch on mount). The
   // shared `/api/bookings/breakfast/config` endpoint serves
@@ -264,13 +269,21 @@ export function WalkinBreakfastGrid({
       onChange(null);
       return;
     }
+    const effectiveQuota = Math.max(
+      0,
+      Number(includedQuotaPerMorning) || Number(config.defaultIncludedBreakfastGuestsPerRoom || 0)
+    );
+    const pricedOut = effectiveQuota > 0
+      ? applyComplimentaryBreakfastQuota(out, effectiveQuota)
+      : out;
+    total = recomputeBreakfastTotal(pricedOut as any);
     onChange({
-      breakfastSelections: out,
+      breakfastSelections: pricedOut,
       breakfastTotal: total,
       overrideCutoff: anyLocked,
       overrideReason: anyLocked ? overrideReason || null : null
     });
-  }, [config, sortedMeals, selected, anyLocked, overrideReason, staffUid, onChange]);
+  }, [config, sortedMeals, selected, anyLocked, overrideReason, staffUid, onChange, includedQuotaPerMorning]);
 
   // Per P0-9: ONE resolver decides what this surface shows, so the
   // "a failed read is never rendered as an empty catalog" rule is unit

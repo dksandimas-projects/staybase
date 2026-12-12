@@ -23,6 +23,10 @@
 // render the same total.
 
 import type { BreakfastSelectionEntry } from "../types";
+import {
+  normalizeIncludedBreakfastGuestsPerRoom,
+  normalizeRoomTypeIncludedBreakfastOverride
+} from "./breakfastConfig";
 
 /**
  * The rate-breakdown line label for the legacy SINGLE breakfast line
@@ -95,6 +99,108 @@ export function sumBreakfastRateLines(breakdown: {
     total += amount;
   }
   return Math.round(total * 100) / 100;
+}
+
+/**
+ * Per Addendum No. 1 (#6, 2026-12): resolve the effective complimentary
+ * breakfast guest quota per room per morning. Room-type override wins
+ * (including an explicit `0`), otherwise falls back to hotel default.
+ */
+export function resolveIncludedBreakfastQuota(
+  roomTypeOverride: unknown,
+  hotelDefault: unknown
+): number {
+  const override = normalizeRoomTypeIncludedBreakfastOverride(roomTypeOverride);
+  if (override !== null) return override;
+  return normalizeIncludedBreakfastGuestsPerRoom(hotelDefault);
+}
+
+function slotSortRank(slotKey: string): [number, number, string] {
+  const match = /^\d{4}-\d{2}-\d{2}-(.*)$/.exec(slotKey);
+  const slotId = match ? match[1] : slotKey;
+  const numMatch = /(\d+)$/.exec(slotId);
+  const index = numMatch ? parseInt(numMatch[1], 10) : 999;
+  if (slotId.startsWith("adult")) return [0, index, slotId];
+  if (slotId.startsWith("child")) return [1, index, slotId];
+  if (slotId.startsWith("extra")) return [2, index, slotId];
+  return [3, index, slotId];
+}
+
+/**
+ * Per Addendum No. 1 (#6, 2026-12): allocate complimentary breakfast
+ * slots per room per morning.
+ *
+ * For each service date (`YYYY-MM-DD` prefix of the slot key), the
+ * first `N` active (non-removed) ordered meals are priced at `₱0`
+ * (`isComplimentary: true`, preserving `originalPrice`). Any additional
+ * ordered meals beyond `N` pay their catalog `originalPrice`
+ * (`isComplimentary: false`). Applies to any catalog meal regardless of
+ * which guest slots ordered.
+ */
+export function applyComplimentaryBreakfastQuota<
+  T extends {
+    price: number;
+    removedAt?: unknown;
+    isComplimentary?: boolean;
+    originalPrice?: number;
+  }
+>(
+  selections: Record<string, T> | null | undefined,
+  includedQuotaPerMorning: number
+): Record<string, T> {
+  if (!selections || typeof selections !== "object") return {};
+  const quota = normalizeIncludedBreakfastGuestsPerRoom(includedQuotaPerMorning);
+  const result: Record<string, T> = {};
+  const activeByDate = new Map<string, string[]>();
+
+  for (const key of Object.keys(selections)) {
+    const entry = selections[key];
+    if (!entry) continue;
+    const isRemoved = entry.removedAt !== null && entry.removedAt !== undefined;
+    if (isRemoved) {
+      result[key] = { ...entry };
+      continue;
+    }
+    const match = /^(\d{4}-\d{2}-\d{2})-/.exec(key);
+    const dateKey = match ? match[1] : "";
+    const list = activeByDate.get(dateKey) ?? [];
+    list.push(key);
+    activeByDate.set(dateKey, list);
+  }
+
+  for (const [, keys] of activeByDate.entries()) {
+    keys.sort((a, b) => {
+      const [ra, ia, sa] = slotSortRank(a);
+      const [rb, ib, sb] = slotSortRank(b);
+      if (ra !== rb) return ra - rb;
+      if (ia !== ib) return ia - ib;
+      return sa.localeCompare(sb);
+    });
+    keys.forEach((key, idx) => {
+      const entry = selections[key];
+      const basePrice =
+        typeof entry.originalPrice === "number" && Number.isFinite(entry.originalPrice) && entry.originalPrice >= 0
+          ? entry.originalPrice
+          : Math.max(0, Number(entry.price) || 0);
+      if (idx < quota) {
+        result[key] = {
+          ...entry,
+          originalPrice: basePrice,
+          price: 0,
+          isComplimentary: true
+        };
+      } else {
+        result[key] = {
+          ...entry,
+          originalPrice: basePrice,
+          price: basePrice,
+          isComplimentary: false
+        };
+      }
+    });
+  }
+
+  return result;
 }
 
 /**

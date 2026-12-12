@@ -387,7 +387,7 @@ import { BookingRevenueAllocationSchema } from "@spark-inn/shared/schemas/bookin
 // by the create / confirm-with-balance / post-checkout transactions)
 // now routes through the shared `computeServerFolioTotals` helper
 // so MRB-04 edits one function instead of three.
-import { computeServerFolioTotals, computeReservationActualDateRange, generateBookingRef, recomputeBreakfastTotal } from "@spark-inn/shared";
+import { computeServerFolioTotals, computeReservationActualDateRange, generateBookingRef, recomputeBreakfastTotal, resolveIncludedBreakfastQuota } from "@spark-inn/shared";
 // Per Phase 2 of the Spark Rewards tier system (2026-10-12,
 // decision pending): `resolveCurrentLevel` + `calculatePointsWithMultiplier`
 // are the canonical tier-derivation + multiplier helpers. Both
@@ -2944,11 +2944,23 @@ export async function handleCreateBooking(req: any, res: any) {
       // item #7: the server is authoritative on the
       // cutoff clock (a back-dated client is still
       // rejected).
+      // Per Addendum No. 1 (#6, 2026-12): sum each booked room's complimentary
+      // breakfast quota (room-type override or hotel default) so the first N
+      // ordered meals per morning are priced at ₱0 authoritatively.
+      const includedBreakfastQuotaPerMorning = assignedRooms.reduce((sum, assigned) => {
+        const rtName = String(assigned.selection?.roomType || assigned.data?.type || "");
+        const matchedRt = roomTypesArr.find((rt: any) => rt?.value === rtName);
+        return sum + resolveIncludedBreakfastQuota(
+          matchedRt?.includedBreakfastGuestsPerRoom,
+          (breakfastConfig as any).defaultIncludedBreakfastGuestsPerRoom
+        );
+      }, 0);
       const validatedBreakfastSelections: ValidatedBreakfastSelections | null =
         validateBreakfastSelections({
           selections: (body as any).breakfastSelections,
           breakfastConfig: breakfastConfig as any,
-          now
+          now,
+          includedQuotaPerMorning: includedBreakfastQuotaPerMorning
         });
 
       // Per OCT-M4 (2026-10-20, decision #297): rebuild the guest's
@@ -5884,12 +5896,20 @@ export async function handleCreateWalkin(req: any, res: any) {
       // path at :2479. `staffCreated: true` skips the per-date
       // cut-off: a walk-in creates a NEW booking, so there is no
       // prior selection for the cut-off to lock.
+      const walkinIncludedBreakfastQuotaPerMorning = walkinAssignedRooms.reduce((sum, assigned) => {
+        const matchedRt = roomTypesArr.find((rt: any) => rt?.value === assigned.data?.type);
+        return sum + resolveIncludedBreakfastQuota(
+          matchedRt?.includedBreakfastGuestsPerRoom,
+          (breakfastConfig as any).defaultIncludedBreakfastGuestsPerRoom
+        );
+      }, 0);
       const validatedWalkinBreakfast: ValidatedBreakfastSelections | null =
         validateBreakfastSelections({
           selections: requestedBreakfastSelections,
           breakfastConfig: breakfastConfig as any,
           now,
-          staffCreated: true
+          staffCreated: true,
+          includedQuotaPerMorning: walkinIncludedBreakfastQuotaPerMorning
         });
       // The walk-in selections are keyed by DATE × GUEST SLOT, not
       // by room, so the whole total is attributed to the FIRST

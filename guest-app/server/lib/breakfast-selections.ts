@@ -22,6 +22,7 @@
 
 import { z } from "zod";
 import {
+  applyComplimentaryBreakfastQuota,
   computeBreakfastCutoffState,
   recomputeBreakfastTotal,
   buildBreakfastRateBreakdownLines,
@@ -121,6 +122,12 @@ export interface ValidateBreakfastSelectionsInput {
    * `true`; the public create path does not.
    */
   staffCreated?: boolean;
+  /**
+   * Per Addendum No. 1 (#6, 2026-12): effective complimentary breakfast
+   * slots per morning across the booked room(s). First N active meals
+   * per service date are priced at ₱0 (`isComplimentary: true`).
+   */
+  includedQuotaPerMorning?: number;
 }
 
 // `validateBreakfastSelections` is the single read-side
@@ -255,9 +262,13 @@ export function validateBreakfastSelections(
     };
   }
 
-  const total = recomputeBreakfastTotal(validatedEntries);
-  const hasAny = Object.keys(validatedEntries).length > 0;
-  return { entries: validatedEntries, total, hasAny };
+  const finalEntries =
+    typeof input.includedQuotaPerMorning === "number" && input.includedQuotaPerMorning > 0
+      ? applyComplimentaryBreakfastQuota(validatedEntries, input.includedQuotaPerMorning)
+      : validatedEntries;
+  const total = recomputeBreakfastTotal(finalEntries);
+  const hasAny = Object.keys(finalEntries).length > 0;
+  return { entries: finalEntries, total, hasAny };
 }
 
 // `buildBreakfastRateBreakdownLines` is re-exported from

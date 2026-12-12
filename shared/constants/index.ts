@@ -130,6 +130,13 @@ export type RoomTypeEntry = {
    * math. `null` or `undefined` means no additional hard total cap.
    */
   maxTotalGuests?: number | null;
+  /**
+   * Per Addendum No. 1 (#6, 2026-12): optional per-room-type override for
+   * complimentary breakfast guests per room per morning. `null`/absent inherits
+   * `settings/breakfastConfig.defaultIncludedBreakfastGuestsPerRoom`; `0` explicitly
+   * disables free breakfast for this room type.
+   */
+  includedBreakfastGuestsPerRoom?: number | null;
   pricePerNight: number;
   weekendRate: number;
   corporateRate: number;

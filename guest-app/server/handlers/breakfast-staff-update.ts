@@ -45,10 +45,12 @@ import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { z } from "zod";
 import { Timestamp } from "firebase-admin/firestore";
 import {
+  applyComplimentaryBreakfastQuota,
   BOOKING_REF_REGEX,
   computeBreakfastCutoffState,
   MIN_BREAKFAST_OVERRIDE_REASON_LENGTH,
   recomputeBreakfastTotal,
+  resolveIncludedBreakfastQuota,
   sumBreakfastRateLines,
   computeBreakfastAdjustedTotalPrice,
   type BreakfastMeal,
@@ -322,6 +324,15 @@ export async function handleStaffUpdateBreakfast(
     auditEntriesWritten: 0
   };
   let priorResult: any = null;
+  let roomTypesForQuota: any[] = [];
+  try {
+    const hotelConfigDoc = await adminDb.collection("settings").doc("hotelConfig").get();
+    if (hotelConfigDoc.exists && Array.isArray((hotelConfigDoc.data() as any)?.roomTypes)) {
+      roomTypesForQuota = (hotelConfigDoc.data() as any).roomTypes;
+    }
+  } catch {
+    roomTypesForQuota = [];
+  }
 
   try {
     await adminDb.runTransaction(async (transaction) => {
@@ -576,7 +587,20 @@ export async function handleStaffUpdateBreakfast(
       for (const op of change) applyAddOrChange(op, "change");
       for (const op of remove) applyRemove(op);
 
-      const newBreakfastTotal = recomputeBreakfastTotal(nextSelections as any);
+      // Per Addendum No. 1 (#6, 2026-12): apply complimentary breakfast quota
+      // per morning before recomputing `breakfastTotal`.
+      const matchedRtForQuota = roomTypesForQuota.find(
+        (rt: any) => rt?.value === (booking as any).roomType
+      );
+      const staffRoomIncludedQuota = resolveIncludedBreakfastQuota(
+        matchedRtForQuota?.includedBreakfastGuestsPerRoom,
+        (breakfastConfigAny as any)?.defaultIncludedBreakfastGuestsPerRoom
+      );
+      const pricedSelections = staffRoomIncludedQuota > 0
+        ? applyComplimentaryBreakfastQuota(nextSelections as any, staffRoomIncludedQuota)
+        : nextSelections;
+
+      const newBreakfastTotal = recomputeBreakfastTotal(pricedSelections as any);
 
       const totalPriceNum = Number(booking.totalPrice || 0);
       const paidAmountNum = Number(booking.paidAmount || 0);
@@ -604,7 +628,7 @@ export async function handleStaffUpdateBreakfast(
       const newBalance = Math.max(0, currentTotalPrice - paidAmountNum);
 
       transaction.update(bookingRef, {
-        breakfastSelections: nextSelections,
+        breakfastSelections: pricedSelections,
         breakfastTotal: newBreakfastTotal,
         updatedAt: Timestamp.now(),
         updatedBy: staff.uid
