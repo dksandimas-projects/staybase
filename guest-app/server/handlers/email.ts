@@ -12,8 +12,9 @@ import { toDateOrNull, getManilaDateInfo, generateLookupToken, RESERVATION_REF_R
 // with `hotel.config.ts` as the deploy-time fallback. `loadHotelContact`
 // reads the runtime document; `resolveHotelContact` is the shared pure
 // resolver that normalises it (including the two `address` shapes).
-import { resolveHotelContact, interpolateHotelTimes, type HotelContact } from "@spark-inn/shared";
+import { resolveHotelContact, interpolateHotelTimes, type HotelContact, type EmailTriggerAction } from "@spark-inn/shared";
 import { loadHotelContact, loadHotelTimes, loadEmailReplyTo } from "../lib/hotelContact";
+import { isEmailTriggerEnabledServer, type EmailTriggerGateOptions } from "../lib/emailTriggers";
 // Per BF-42 (booking-flow audit 2026-06-26): the
 // `getManilaDateInfo()` helper was duplicated in 5 server-side
 // files. The shared implementation lives in
@@ -37,68 +38,39 @@ import { environmentBanner, environmentBannerFromBooking, subjectPrefix, subject
 // request hostname or a client-supplied env string.
 import { isStagingProject } from "./test-runs";
 
+// Per ETT-01 (decision #349, 2026-12-12): kept in sync with
+// `EmailTriggerAction` from `@spark-inn/shared` (verified at compile time).
 type EmailAction =
   | "booking-submitted"
   | "payment-confirmed"
   | "booking-confirmed"
-  // Per CWB-02 / decision #122 (2026-07-23): fired when staff
-  // confirm a `payment-uploaded` booking with a positive balance
-  // via `/api/bookings/confirm-with-balance`. The template
-  // includes the original balance + staff reason so the guest
-  // knows what to settle at check-in. Room type only (never
-  // room number — booking is not yet `checked-in` per the
-  // room-number-visibility rule).
   | "booking-confirmed-with-balance"
   | "checkin-reminder"
   | "booking-cancelled"
-  // Per MRB-09 (2026-08-02, per decision #168): the
-  // reservation-scope cancel. Fires from MRB-13's
-  // `scope: "reservation"` cancel path (one email per
-  // reservation regardless of N rooms) and from a
-  // future partial-action cancel (one room cancelled
-  // out of N — the email lists every room with its
-  // own final state). The single-room per-child
-  // `booking-cancelled` action above is unchanged; it
-  // is the per-room fallback the legacy single-room
-  // cancel path uses. The two never overlap at
-  // call time — the cancel handler picks exactly one
-  // per transaction.
   | "booking-cancelled-reservation"
-  // Per CRL-08 (2026-08-03, per decision #174): the
-  // refund-state email. Fires from `handleAddRefund`
-  // when a successful refund commit changes the
-  // liability state (the prior state and the new
-  // state are both computed via
-  // `computeCancellationLiabilityState` with the
-  // same `processedAmount` read; a state change is
-  // the trigger, so an idempotent replay or a
-  // sub-100-peso partial within the same state does
-  // NOT re-send). The body lists the new state, the
-  // new processed total, the new outstanding amount,
-  // the retention (if any), the payment method, and
-  // the transaction reference. Subject and body
-  // include the booking reference so the guest can
-  // match the email to their records. The
-  // reservation-scope + per-child + legacy null-
-  // `reservationId` paths all route through the
-  // same template (the `loadLiabilityProjectionForEmail`
-  // helper reads the appropriate subcollection).
   | "booking-refund-processed"
   | "corporate-inquiry"
+  | "corporate-inquiry-confirmation"
+  | "contact-inquiry"
+  | "contact-confirmation"
   | "discount-rejected"
   | "early-checkin-request"
+  | "early-checkin-resolve"
   | "booking-rescheduled"
   | "payment-rejected"
-  // Per W4.4 / decision #104 / audit-email-extensions: 8 new
-  // server-triggered templates. Voucher-issued is admin-driven;
-  // store-order-* are guest status updates; staff-* notify the
-  // hotel team when they are not logged in.
   | "voucher-issued"
   | "store-order-delivered"
   | "store-order-cancelled"
   | "staff-new-booking"
   | "staff-new-payment"
+  | "staff-guest-cancellation"
+  | "staff-refund-review"
   | "spark-rewards-email-verification";
+
+const _emailActionParity: EmailAction extends EmailTriggerAction
+  ? (EmailTriggerAction extends EmailAction ? true : never)
+  : never = true;
+void _emailActionParity;
 
 // Resolve the underlying address (the part inside < >). We layer a
 // human-readable display name on top so Gmail's "From" line shows
@@ -1910,6 +1882,10 @@ function corporateInquiryEmail(inquiry: any) {
 }
 
 export async function sendCorporateInquiryTrigger(inquiry: any) {
+  if (!(await isEmailTriggerEnabledServer("corporate-inquiry"))) {
+    console.log("[email-triggers] Skipping disabled trigger: corporate-inquiry");
+    return;
+  }
   const contact = await loadHotelContact();
   await sendEmail(
     ADMIN_EMAIL,
@@ -1944,6 +1920,10 @@ function corporateInquiryConfirmationEmail(inquiry: any) {
 
 export async function sendCorporateInquiryConfirmationTrigger(inquiry: any) {
   if (!inquiry.email) return;
+  if (!(await isEmailTriggerEnabledServer("corporate-inquiry-confirmation"))) {
+    console.log("[email-triggers] Skipping disabled trigger: corporate-inquiry-confirmation");
+    return;
+  }
   const contact = await loadHotelContact();
   await sendEmail(
     inquiry.email,
@@ -1974,6 +1954,10 @@ function contactInquiryEmail(inquiry: any) {
 }
 
 export async function sendContactInquiryTrigger(inquiry: any) {
+  if (!(await isEmailTriggerEnabledServer("contact-inquiry"))) {
+    console.log("[email-triggers] Skipping disabled trigger: contact-inquiry");
+    return;
+  }
   const contact = await loadHotelContact();
   await sendEmail(
     ADMIN_EMAIL,
@@ -2001,6 +1985,10 @@ function contactConfirmationEmail(inquiry: any) {
 
 export async function sendContactConfirmationTrigger(inquiry: any) {
   if (!inquiry.email) return;
+  if (!(await isEmailTriggerEnabledServer("contact-confirmation"))) {
+    console.log("[email-triggers] Skipping disabled trigger: contact-confirmation");
+    return;
+  }
   const contact = await loadHotelContact();
   await sendEmail(
     inquiry.email,
@@ -2043,6 +2031,10 @@ function earlyCheckinRequestEmail(booking: any, request: any) {
 }
 
 export async function sendEarlyCheckinRequestTrigger(booking: any, request: any) {
+  if (!(await isEmailTriggerEnabledServer("early-checkin-request"))) {
+    console.log("[email-triggers] Skipping disabled trigger: early-checkin-request");
+    return;
+  }
   const contact = await loadHotelContact();
   // ETR-22.10: subject prefix from the booking's test-run
   // banner state. Staging auto-detects inside `sendEmail`.
@@ -2107,6 +2099,10 @@ function earlyCheckinResolveEmail(booking: any, status: "approved" | "declined",
 }
 
 export async function sendEarlyCheckinResolveTrigger(booking: any, status: "approved" | "declined", staffNote?: string) {
+  if (!(await isEmailTriggerEnabledServer("early-checkin-resolve"))) {
+    console.log("[email-triggers] Skipping disabled trigger: early-checkin-resolve");
+    return;
+  }
   const contact = await loadHotelContact();
   const isStaffGranted = booking.earlyCheckIn?.source === "staff-granted";
   const subject = isStaffGranted
@@ -2181,6 +2177,10 @@ function voucherIssuedEmail(voucher: any) {
 
 export async function sendVoucherIssuedTrigger(voucher: any) {
   if (!voucher?.guestEmail) return;
+  if (!(await isEmailTriggerEnabledServer("voucher-issued"))) {
+    console.log("[email-triggers] Skipping disabled trigger: voucher-issued");
+    return;
+  }
   const contact = await loadHotelContact();
   await sendEmail(
     voucher.guestEmail,
@@ -2217,6 +2217,10 @@ function sparkRewardsEmailVerificationEmail(data: { guestName?: string; email: s
 
 export async function sendVerificationEmailTrigger(data: { guestName?: string; email: string; verificationLink: string }) {
   if (!data.email) return;
+  if (!(await isEmailTriggerEnabledServer("spark-rewards-email-verification"))) {
+    console.log("[email-triggers] Skipping disabled trigger: spark-rewards-email-verification");
+    return;
+  }
   const contact = await loadHotelContact();
   await sendEmail(
     data.email,
@@ -2324,6 +2328,10 @@ function storeOrderCancelledEmail(order: any) {
 
 export async function sendStoreOrderTrigger(action: EmailAction, order: any) {
   if (!order?.guestEmail) return;
+  if (!(await isEmailTriggerEnabledServer(action))) {
+    console.log(`[email-triggers] Skipping disabled trigger: ${action}`);
+    return;
+  }
   const contact = await loadHotelContact();
   const map: Partial<Record<EmailAction, { subject: string; html: string }>> = renderWithContact(contact, () => ({
     "store-order-delivered": {
@@ -2400,6 +2408,10 @@ function staffNewPaymentEmail(booking: any, payment: any) {
 }
 
 export async function sendStaffNewBookingTrigger(booking: any) {
+  if (!(await isEmailTriggerEnabledServer("staff-new-booking"))) {
+    console.log("[email-triggers] Skipping disabled trigger: staff-new-booking");
+    return;
+  }
   const contact = await loadHotelContact();
   // ETR-22.10: subject prefix from the booking's test-run
   // banner state. Staging auto-detects inside `sendEmail`.
@@ -2420,6 +2432,10 @@ export async function sendStaffNewBookingTrigger(booking: any) {
 }
 
 export async function sendStaffNewPaymentTrigger(booking: any, payment: any) {
+  if (!(await isEmailTriggerEnabledServer("staff-new-payment"))) {
+    console.log("[email-triggers] Skipping disabled trigger: staff-new-payment");
+    return;
+  }
   const contact = await loadHotelContact();
   // ETR-22.10: subject prefix from the booking's test-run
   // banner state. Staging auto-detects inside `sendEmail`.
@@ -2501,6 +2517,10 @@ function staffGuestCancellationEmail(params: StaffGuestCancellationParams) {
 }
 
 export async function sendStaffGuestCancellationTrigger(params: StaffGuestCancellationParams) {
+  if (!(await isEmailTriggerEnabledServer("staff-guest-cancellation"))) {
+    console.log("[email-triggers] Skipping disabled trigger: staff-guest-cancellation");
+    return;
+  }
   const contact = await loadHotelContact();
   const booking = params.booking || {};
   const banner = {
@@ -2559,6 +2579,10 @@ function staffRefundReviewEmail(order: any) {
 }
 
 export async function sendStaffRefundReviewTrigger(order: any) {
+  if (!(await isEmailTriggerEnabledServer("staff-refund-review"))) {
+    console.log("[email-triggers] Skipping disabled trigger: staff-refund-review");
+    return;
+  }
   const contact = await loadHotelContact();
   await sendEmail(
     ADMIN_EMAIL,
@@ -2606,7 +2630,11 @@ async function getTomorrowConfirmedBookings() {
   return snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
 }
 
-export async function sendBookingTrigger(action: EmailAction, booking: any) {
+export async function sendBookingTrigger(action: EmailAction, booking: any, options?: EmailTriggerGateOptions) {
+  if (!(await isEmailTriggerEnabledServer(action, options))) {
+    console.log(`[email-triggers] Skipping disabled trigger: ${action}`);
+    return;
+  }
   // Per ECE-01 (2026-07-24): payment-confirmed email may include a
   // "House rules" card sourced from `settings.websiteContent.houseRules`.
   // Per ECE-02 (2026-07-26, decision #139): the same card also
@@ -2773,6 +2801,10 @@ export async function sendBookingTrigger(action: EmailAction, booking: any) {
 // template uses the room type the same way
 // `bookingConfirmedEmail` does.
 export async function sendBookingConfirmedWithBalanceTrigger(booking: any, balance: number, reason: string) {
+  if (!(await isEmailTriggerEnabledServer("booking-confirmed-with-balance"))) {
+    console.log("[email-triggers] Skipping disabled trigger: booking-confirmed-with-balance");
+    return;
+  }
   const safeBalance = Number.isFinite(balance) ? Math.max(Number(balance), 0) : 0;
   const safeReason = typeof reason === "string" ? reason.trim().slice(0, 500) : "";
   const subject = `[${config.brandName}] Booking confirmed: ${booking.bookingRef} (₱${safeBalance.toLocaleString("en-PH")} due at check-in)`;
@@ -3013,6 +3045,12 @@ export async function handleEmailTrigger(req: VercelRequest, res: VercelResponse
     }
 
     if (action === "checkin-reminder" && !req.body?.bookingId && !req.body?.bookingRef) {
+      if (!(await isEmailTriggerEnabledServer("checkin-reminder"))) {
+        console.log("[email-triggers] Skipping disabled cron trigger: checkin-reminder");
+        const disabledData = { sent: 0, skipped: 0, disabled: true, reservations: 0, legacySingles: 0 };
+        res.status(200).json({ success: true, data: disabledData });
+        return;
+      }
       const bookings = await getTomorrowConfirmedBookings();
       // Per MRB-09 (2026-08-02, per decision #168): the
       // reservation-scope cron. The pre-MRB-09 code sent
@@ -3135,7 +3173,7 @@ export async function handleEmailTrigger(req: VercelRequest, res: VercelResponse
       ? await buildRescheduledEmailView(booking)
       : booking;
 
-    await sendBookingTrigger(action, emailView);
+    await sendBookingTrigger(action, emailView, { bypassTriggerToggle: hasStaff });
     return res.status(200).json({ success: true });
   } catch (error) {
     console.error("Email trigger failed:", error);
@@ -3430,6 +3468,53 @@ export async function handleEmailPreview(req: VercelRequest, res: VercelResponse
           break;
         case "staff-new-payment":
           html = staffNewPaymentEmail(enrichedMockBooking, mockPaymentProof);
+          break;
+        case "booking-refund-processed":
+          html = bookingRefundProcessedEmail({
+            ...enrichedMockBooking,
+            liabilityProjection: {
+              state: "partially-processed",
+              stateLabel: "Partially refunded",
+              processedAmount: 2000,
+              outstandingAmount: 2250,
+              retentionAmount: 0,
+              liability: {
+                approvedAmount: 4250,
+                policyResult: {
+                  netCollected: 8500,
+                  refundPct: 50,
+                  policyRefund: 4250,
+                  retainedAmount: 4250,
+                  policyText: "50% refundable up to 48 hours before check-in."
+                }
+              }
+            },
+            latestRefund: {
+              amount: 2000,
+              method: "gcash",
+              transactionReference: "RF-2026-MOCK"
+            }
+          }).html;
+          break;
+        case "staff-guest-cancellation":
+          html = staffGuestCancellationEmail({
+            booking: enrichedMockBooking,
+            scope: "room",
+            cancelledCount: 1,
+            netCollected: 8500,
+            retainedAmount: 4250,
+            policyRefund: 4250,
+            reason: "Flight cancelled due to weather."
+          });
+          break;
+        case "staff-refund-review":
+          html = staffRefundReviewEmail({
+            ...mockStoreOrder,
+            guestName: "Juan Dela Cruz",
+            paymentMethod: "gcash",
+            paymentProofUrl: "https://example.com/mock-receipt.png",
+            bookingId: "booking-mock-id"
+          });
           break;
         case "spark-rewards-email-verification":
           html = sparkRewardsEmailVerificationEmail({

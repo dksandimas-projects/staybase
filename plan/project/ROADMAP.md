@@ -567,6 +567,12 @@ The 4-step audit workflow (spec-vs-code matrix → GOTCHAS grep → doc-drift pr
 - ⬜ **AOP-05 — Dashboard Homepage widget & Booking Drawer parity** — add **Upcoming Add-Ons to Prepare** widget to `DashboardPage.tsx` (daily ops band alongside Today's Breakfast Prep; `Today` / `Next 3 Days` / `Next 7 Days` filter pills; urgency buckets; 3-state prep controls; inline `prepNote` editor; staff attribution; mobile `< 768px` stacked 44px cards) and surface prep status + `prepNote` in `BookingDrawerWorkspace.tsx`'s Add-Ons tab.
 - ⬜ **AOP-06 — Tests + MD sync** — shared helper/schema unit tests, guest-api runtime tests (prep-update transaction, `otherAddOnServed` sync, read-only booking guard, arranged-cancellation alert), admin mapper + UI source-text tests; sync `BACKEND.md`, `TYPES.md`, `API-ROUTES.md`, `DASHBOARD-OVERVIEW.md`, `NOTIFICATION-CENTER.md`, `OTHER-ADD-ONS.md`, `DECISIONS-FEATURES.md` #348, `ROADMAP.md`.
 
+### Email Trigger Toggles (ETT) — 2026-12-12 · P2 · small-medium
+> Spec: `plan/features/EMAIL-PDF-STORAGE.md §Email Trigger Toggles (ETT-01)`. Decision: `plan/docs/DECISIONS-FEATURES.md #349`.
+
+- ✅ **ETT-01 — Per-template email trigger toggles** — shared 25-template catalog (`shared/utils/emailTriggers.ts`), `settings/emailTriggers` Firestore doc (fail-open, admin-write), server-side gate on automatic sends (skip cleanly without DLQ write; manual staff resend bypasses), instant-persist toggles + real active count + lock/warning indicators + `auditLogs` in Settings → Email.
+- ⬜ **ETT-02 — Per-alert staff recipient routing** *(deferred)* — allow configuring distinct staff recipient addresses per staff alert template instead of sharing `RESEND_ADMIN_EMAIL` / `supportEmail`.
+
 ### Client Validation Queue (IMT)
 > Nothing in this block hard-blocks on a client meeting — IMT-01 ships as a standalone bug fix regardless, and IMT-02..04 all have working defaults. Fold each row into decision #237 when answered; delete this section when empty. **CVQ-04 answered 2026-10-13 — staff do not see extensions** (folded into the IMT preamble as an owner decision with its rationale). Three rows remain; all three are config values, so the engineering shape of IMT-02..04 is settled and the cap ships at its working default if no answer arrives before implementation.
 

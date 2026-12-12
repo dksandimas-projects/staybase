@@ -355,3 +355,20 @@ Receipts and booking emails render the stored adult/child split when present and
 ### Test coverage
 
 `guest-app/tests/api/mrb-15-05-canonical-copy.test.ts` (16 tests) — pins every rule above across the email templates, PDF receipt, and status badges.
+
+---
+
+## Email Trigger Toggles (ETT-01)
+
+> Decision: `plan/docs/DECISIONS-FEATURES.md #349` (owner-approved 2026-12-12).
+
+### What it controls
+
+- **Storage:** `settings/emailTriggers` (`{ triggers: Record<EmailTriggerAction, boolean>, updatedAt, updatedBy }`). Staff-read, admin-write in `firebase/firestore.rules` (inherits the default `settings/{documentId}` staff-read / admin-write rule; not publicly readable).
+- **Fail-open semantics:** Missing document, missing key, or a Firestore read error on the server resolves to `true` (send proceeds). Only an explicit `false` suppresses an automatic send.
+- **Locked (always ON) triggers:** `booking-confirmed` (carries the confirmation + receipt PDF per decision #82) and `spark-rewards-email-verification` (required for member sign-up). Their cards render a lock badge instead of a toggle, and the server never suppresses them even if `false` is written directly to Firestore.
+- **Warning triggers:** `booking-cancelled`, `booking-cancelled-reservation`, and `payment-rejected` can be toggled off, with an inline warning reminding staff to notify guests by phone/chat.
+- **Manual staff resend bypass:** When staff click a template button in the booking drawer's Resend Transactional Email panel (`POST /api/email/<action>` with staff auth), the email still sends even if its automatic trigger is switched off. The button surfaces a subtle indicator when automatic sending is off for that template.
+- **Catalog parity:** All 25 server email triggers live in a single shared catalog (`shared/utils/emailTriggers.ts`) consumed by Settings → Email, the server trigger gate, and the preview handler (`handleEmailPreview`).
+- **Audit trail:** Every toggle flip writes a `settings.update` row to `auditLogs` via `buildAuditEntry`.
+- **Deferred (ETT-02):** Per-alert staff recipient lists (choosing who receives each staff alert) are deferred to a follow-up item.

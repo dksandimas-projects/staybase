@@ -196,6 +196,10 @@ export * from "./utils/intercomFeatures";
 // FAIL OPEN — only an explicit `false` disables a booking channel.
 export * from "./utils/onlineBookingSwitches";
 
+// Per ETT-01 (decision #349, 2026-12-12): transactional email trigger
+// catalog, locked/warning metadata, and fail-open enabled/disabled helpers.
+export * from "./utils/emailTriggers";
+
 // Per OCT-L3 (2026-10-20, decision #299): the single shared
 // money-rounding rule (`roundToTwoDecimals`). Lives in its own module
 // so the other-add-on path, the refund liability and the breakfast
