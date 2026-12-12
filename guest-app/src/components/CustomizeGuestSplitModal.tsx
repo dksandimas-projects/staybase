@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Minus, Plus, RotateCcw, Users } from "lucide-react";
+import { CheckCircle2, Minus, Plus, RotateCcw, Users } from "lucide-react";
 import {
   requiredExtraBedsFor,
   type RoomTypeEntry
@@ -73,9 +73,11 @@ export function CustomizeGuestSplitModal({
   const totalDraftAdults = draft.reduce((sum, r) => sum + r.numAdults, 0);
   const totalDraftChildren = draft.reduce((sum, r) => sum + r.numChildren, 0);
   const totalDraftGuests = totalDraftAdults + totalDraftChildren;
-  const originalTotalGuests = currentTotalAdults + currentTotalChildren;
-  const groupChanged =
-    totalDraftAdults !== currentTotalAdults || totalDraftChildren !== currentTotalChildren;
+  const targetTotalGuests = currentTotalAdults + currentTotalChildren;
+  const remainingAdults = currentTotalAdults - totalDraftAdults;
+  const remainingChildren = currentTotalChildren - totalDraftChildren;
+  const exactGroupMatch = remainingAdults === 0 && remainingChildren === 0;
+  const canSave = allRoomsValid && exactGroupMatch;
 
   function updateRoomDraft(
     index: number,
@@ -109,27 +111,49 @@ export function CustomizeGuestSplitModal({
   return (
     <Modal open={open} onClose={onClose} title="Customize guest split" size="md">
       <div className="space-y-4">
-        <div className="rounded-lg border border-gray-200 bg-gray-50 px-4 py-3 text-xs text-gray-700">
+        {/* Live locked-target assignment status bar */}
+        <div
+          className={`rounded-lg border px-4 py-3 text-xs ${
+            exactGroupMatch
+              ? "border-emerald-200 bg-emerald-50/70 text-emerald-900"
+              : "border-amber-200 bg-amber-50/70 text-amber-900"
+          }`}
+          role="status"
+          aria-live="polite"
+        >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="flex items-center gap-2 font-semibold text-gray-900">
-              <Users size={15} className="text-primary" aria-hidden="true" />
-              {totalDraftGuests} guest{totalDraftGuests === 1 ? "" : "s"} across {draft.length} rooms
-              <span className="font-normal text-gray-500">
-                ({totalDraftAdults} adult{totalDraftAdults === 1 ? "" : "s"}
-                {totalDraftChildren > 0
-                  ? ` · ${totalDraftChildren} child${totalDraftChildren === 1 ? "" : "ren"}`
-                  : ""})
-              </span>
+            <span className="flex items-center gap-2 font-semibold">
+              {exactGroupMatch ? (
+                <CheckCircle2 size={15} className="text-emerald-600" aria-hidden="true" />
+              ) : (
+                <Users size={15} className="text-amber-600" aria-hidden="true" />
+              )}
+              {exactGroupMatch
+                ? `All ${targetTotalGuests} guests assigned across ${draft.length} rooms`
+                : `${totalDraftGuests} of ${targetTotalGuests} guests assigned`}
             </span>
-            {isCustomActive && (
-              <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-primary">
-                Custom split active
-              </span>
-            )}
+            <span className="text-[11px] font-medium">
+              {totalDraftAdults}/{currentTotalAdults} adult{currentTotalAdults === 1 ? "" : "s"}
+              {currentTotalChildren > 0
+                ? ` · ${totalDraftChildren}/${currentTotalChildren} child${currentTotalChildren === 1 ? "" : "ren"}`
+                : ""}
+            </span>
           </div>
-          {groupChanged && (
-            <p className="mt-1.5 text-[11px] text-amber-700">
-              Saving will update your group size from {originalTotalGuests} to {totalDraftGuests} guest{totalDraftGuests === 1 ? "" : "s"} ({totalDraftAdults} adult{totalDraftAdults === 1 ? "" : "s"}, {totalDraftChildren} child{totalDraftChildren === 1 ? "" : "ren"}).
+
+          {!exactGroupMatch && (
+            <p className="mt-1.5 text-[11px] font-medium text-amber-800">
+              {remainingAdults > 0 && remainingChildren > 0
+                ? `${remainingAdults} adult${remainingAdults === 1 ? "" : "s"} and ${remainingChildren} child${remainingChildren === 1 ? "" : "ren"} left to assign.`
+                : remainingAdults > 0
+                  ? `${remainingAdults} adult${remainingAdults === 1 ? "" : "s"} left to assign.`
+                  : remainingChildren > 0
+                    ? `${remainingChildren} child${remainingChildren === 1 ? "" : "ren"} left to assign.`
+                    : "Total guests exceed your selected group size — reduce a room to match."}
+            </p>
+          )}
+          {exactGroupMatch && isCustomActive && (
+            <p className="mt-1 text-[11px] text-emerald-800">
+              To move a guest between rooms, tap &minus; on one room and + on another.
             </p>
           )}
         </div>
@@ -145,7 +169,7 @@ export function CustomizeGuestSplitModal({
             const extraBedRate = Math.max(0, Number(type?.extraBedRate) || 0);
             const isAtMax = validation.effectiveMax > 0 && roomGuests >= validation.effectiveMax;
 
-            const canAddAdult = (() => {
+            const roomCanFitAnotherAdult = (() => {
               if (validation.maxTotalGuests !== null && roomGuests >= validation.maxTotalGuests) {
                 return false;
               }
@@ -158,7 +182,7 @@ export function CustomizeGuestSplitModal({
               return nextOverflow.requiredExtraBeds <= maxExtraBeds;
             })();
 
-            const canAddChild = (() => {
+            const roomCanFitAnotherChild = (() => {
               if (validation.maxTotalGuests !== null && roomGuests >= validation.maxTotalGuests) {
                 return false;
               }
@@ -170,6 +194,21 @@ export function CustomizeGuestSplitModal({
               });
               return nextOverflow.requiredExtraBeds <= maxExtraBeds;
             })();
+
+            const canAddAdult = roomCanFitAnotherAdult && remainingAdults > 0;
+            const canAddChild = roomCanFitAnotherChild && remainingChildren > 0;
+
+            const addAdultTitle = !roomCanFitAnotherAdult
+              ? `Room ${index + 1} is at max capacity (${validation.effectiveMax})`
+              : remainingAdults <= 0
+                ? "All adults are assigned — reduce another room first"
+                : `Increase adults in Room ${index + 1}`;
+
+            const addChildTitle = !roomCanFitAnotherChild
+              ? `Room ${index + 1} is at max capacity (${validation.effectiveMax})`
+              : remainingChildren <= 0
+                ? "All children are assigned — reduce another room first"
+                : `Increase children in Room ${index + 1}`;
 
             return (
               <div
@@ -211,7 +250,7 @@ export function CustomizeGuestSplitModal({
                         aria-label={`Decrease adults in Room ${index + 1}`}
                         disabled={room.numAdults <= 1}
                         onClick={() => updateRoomDraft(index, { numAdults: room.numAdults - 1 })}
-                        className="flex h-9 w-9 items-center justify-center rounded-lg bg-gray-100 text-gray-700 transition hover:bg-gray-200 disabled:cursor-not-allowed disabled:opacity-40"
+                        className="flex h-9 w-9 items-center justify-center rounded-lg bg-gray-100 text-gray-700 transition hover:bg-gray-200 disabled:cursor-not-allowed disabled:opacity-35"
                       >
                         <Minus size={14} />
                       </button>
@@ -221,9 +260,10 @@ export function CustomizeGuestSplitModal({
                       <button
                         type="button"
                         aria-label={`Increase adults in Room ${index + 1}`}
+                        title={addAdultTitle}
                         disabled={!canAddAdult}
                         onClick={() => updateRoomDraft(index, { numAdults: room.numAdults + 1 })}
-                        className="flex h-9 w-9 items-center justify-center rounded-lg bg-gray-100 text-gray-700 transition hover:bg-gray-200 disabled:cursor-not-allowed disabled:opacity-40"
+                        className="flex h-9 w-9 items-center justify-center rounded-lg bg-gray-100 text-gray-700 transition hover:bg-gray-200 disabled:cursor-not-allowed disabled:opacity-35"
                       >
                         <Plus size={14} />
                       </button>
@@ -238,7 +278,7 @@ export function CustomizeGuestSplitModal({
                         aria-label={`Decrease children in Room ${index + 1}`}
                         disabled={room.numChildren <= 0}
                         onClick={() => updateRoomDraft(index, { numChildren: room.numChildren - 1 })}
-                        className="flex h-9 w-9 items-center justify-center rounded-lg bg-gray-100 text-gray-700 transition hover:bg-gray-200 disabled:cursor-not-allowed disabled:opacity-40"
+                        className="flex h-9 w-9 items-center justify-center rounded-lg bg-gray-100 text-gray-700 transition hover:bg-gray-200 disabled:cursor-not-allowed disabled:opacity-35"
                       >
                         <Minus size={14} />
                       </button>
@@ -248,9 +288,10 @@ export function CustomizeGuestSplitModal({
                       <button
                         type="button"
                         aria-label={`Increase children in Room ${index + 1}`}
+                        title={addChildTitle}
                         disabled={!canAddChild}
                         onClick={() => updateRoomDraft(index, { numChildren: room.numChildren + 1 })}
-                        className="flex h-9 w-9 items-center justify-center rounded-lg bg-gray-100 text-gray-700 transition hover:bg-gray-200 disabled:cursor-not-allowed disabled:opacity-40"
+                        className="flex h-9 w-9 items-center justify-center rounded-lg bg-gray-100 text-gray-700 transition hover:bg-gray-200 disabled:cursor-not-allowed disabled:opacity-35"
                       >
                         <Plus size={14} />
                       </button>
@@ -272,7 +313,7 @@ export function CustomizeGuestSplitModal({
 
                 {isAtMax && !validation.error && (
                   <p className="mt-2 text-[11px] font-medium text-amber-700">
-                    Maximum capacity reached ({validation.effectiveMax} guest{validation.effectiveMax === 1 ? "" : "s"} max in this room).
+                    Room is at max capacity ({roomGuests}/{validation.effectiveMax}) — reduce a guest here to swap, or assign to another room.
                   </p>
                 )}
 
@@ -309,9 +350,9 @@ export function CustomizeGuestSplitModal({
             </button>
             <button
               type="button"
-              disabled={!allRoomsValid}
+              disabled={!canSave}
               onClick={() => {
-                if (!allRoomsValid) return;
+                if (!canSave) return;
                 onSave(draft);
                 onClose();
               }}
