@@ -50,13 +50,15 @@ import { computeBreakfastCutoffState } from "@spark-inn/shared";
 // contract (0-based guest index). The guest page builds every
 // slot key through these helpers, so a meal the desk adds for a
 // guest is visible on this page.
-import { buildBreakfastSlotId, buildBreakfastSlotKey } from "@spark-inn/shared";
+import { applyComplimentaryBreakfastQuota, buildBreakfastSlotId, buildBreakfastSlotKey } from "@spark-inn/shared";
 import { formatPrice } from "../utils/format";
 import { Navbar } from "../components/Navbar";
 import { Footer } from "../components/Footer";
 
 interface ManagePayload {
   readOnly: boolean;
+  /** Per Addendum No. 1 (#6, 2026-12): complimentary breakfast quota per morning for this room. */
+  includedBreakfastQuota?: number;
   booking: {
     id: string;
     bookingRef: string;
@@ -84,6 +86,8 @@ interface BreakfastSelectionEntry {
   mealId: string;
   mealName: string;
   price: number;
+  isComplimentary?: boolean;
+  originalPrice?: number;
   addedAt: any;
   addedBy: string;
   lastModifiedAt: any;
@@ -556,6 +560,19 @@ export default function ManageBreakfastPage() {
     return { ...result, dirty };
   }, [payload, allSlotKeys, edits]);
 
+  const includedQuota = Number(payload?.includedBreakfastQuota || 0);
+  const pricedDraftSelections = useMemo(() => {
+    const active: Record<string, BreakfastSelectionEntry> = {};
+    for (const slotKey of allSlotKeys) {
+      const prior = (payload?.breakfastSelections && payload.breakfastSelections[slotKey]) || null;
+      const current = Object.prototype.hasOwnProperty.call(edits, slotKey) ? edits[slotKey] : prior;
+      if (current && (current.removedAt === null || current.removedAt === undefined)) {
+        active[slotKey] = current;
+      }
+    }
+    return includedQuota > 0 ? applyComplimentaryBreakfastQuota(active, includedQuota) : active;
+  }, [allSlotKeys, edits, payload, includedQuota]);
+
   // -- Refund-due banner math --
   //
   // When the user marks a paid meal for removal, the
@@ -973,11 +990,21 @@ export default function ManageBreakfastPage() {
                               </option>
                             ))}
                           </select>
-                          {current && (
-                            <p className="mt-1 text-xs text-gray-500">
-                              {current.mealName} · {formatPrice(current.price)}
-                            </p>
-                          )}
+                          {current && (() => {
+                            const pricedEntry = pricedDraftSelections[slotKey] || current;
+                            return (
+                              <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-gray-500">
+                                <span>
+                                  {current.mealName} · {pricedEntry.isComplimentary ? "₱0" : formatPrice(pricedEntry.price)}
+                                </span>
+                                {pricedEntry.isComplimentary && (
+                                  <span className="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-emerald-200">
+                                    Included (₱0)
+                                  </span>
+                                )}
+                              </p>
+                            );
+                          })()}
                           {served && (
                             <p className="mt-1 inline-flex items-center gap-1 rounded-full bg-green-50 px-2 py-0.5 text-xs font-semibold text-green-700">
                               <CheckCircle2 size={12} aria-hidden="true" /> Served at{" "}

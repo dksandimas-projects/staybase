@@ -18,6 +18,7 @@
 // normalization point.
 
 import type { RoomTypeEntry } from "../constants";
+import { normalizeRoomTypeIncludedBreakfastOverride } from "./breakfastConfig";
 
 // Per CHD-02 (2026-08-01, per decision #144): the seed
 // `maxChildren` is keyed on the room type's `maxCapacity` so
@@ -166,6 +167,7 @@ export function applyRoomTypeDefaults(raw: unknown): RoomTypeEntry {
       maxCapacity: 0,
       maxChildren: 0,
       maxTotalGuests: null,
+      includedBreakfastGuestsPerRoom: null,
       pricePerNight: 0,
       weekendRate: 0,
       corporateRate: 0,
@@ -186,6 +188,9 @@ export function applyRoomTypeDefaults(raw: unknown): RoomTypeEntry {
     maxCapacity,
     maxChildren: normalizeMaxChildren(r.maxChildren, maxCapacity),
     maxTotalGuests: normalizeMaxTotalGuests(r.maxTotalGuests),
+    includedBreakfastGuestsPerRoom: normalizeRoomTypeIncludedBreakfastOverride(
+      r.includedBreakfastGuestsPerRoom
+    ),
     pricePerNight: Number(r.pricePerNight) || 0,
     weekendRate: Number(r.weekendRate) || 0,
     corporateRate: Number(r.corporateRate) || 0,

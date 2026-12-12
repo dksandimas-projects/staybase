@@ -70,6 +70,7 @@ import {
 // (which requires `calculateExtraBedAddOn` + `requiredExtraBedsFor`
 // to be adjacent in the same import) intact.
 import { deriveRoomTypeCapacityFit, checkRoomTotalOccupancy, normalizeMaxTotalGuests, computeBreakfastCutoffState, recomputeBreakfastTotal, buildBreakfastRateBreakdownLines, type BreakfastSelectionEntry } from "@spark-inn/shared";
+import { applyComplimentaryBreakfastQuota, resolveIncludedBreakfastQuota } from "@spark-inn/shared";
 import { BookingMaintenanceCard } from "../components/BookingMaintenanceCard";
 import { CustomizeGuestSplitModal } from "../components/CustomizeGuestSplitModal";
 // Per BR-07-P1 (2026-10-22): the CANONICAL breakfast slot-key
@@ -1292,9 +1293,23 @@ export function BookingPage() {
   // snapshot at capture time, so a later meal-name / price
   // change in the admin Settings catalog never rewrites an
   // in-flight booking.
+  const includedBreakfastQuotaPerMorning = useMemo(() => {
+    const hotelDefault = (breakfastConfig as any)?.defaultIncludedBreakfastGuestsPerRoom ?? 0;
+    return distributedRoomCart.reduce((sum, room) => {
+      const type = roomTypes.find((entry) => entry.value === room.roomType);
+      return sum + resolveIncludedBreakfastQuota(type?.includedBreakfastGuestsPerRoom, hotelDefault);
+    }, 0);
+  }, [distributedRoomCart, roomTypes, (breakfastConfig as any)?.defaultIncludedBreakfastGuestsPerRoom]);
+  const effectiveBreakfastSelections = useMemo(
+    () =>
+      includedBreakfastQuotaPerMorning > 0
+        ? applyComplimentaryBreakfastQuota(breakfastSelections, includedBreakfastQuotaPerMorning)
+        : breakfastSelections,
+    [breakfastSelections, includedBreakfastQuotaPerMorning]
+  );
   const breakfastTotal = useMemo(
-    () => calculateBreakfastMealsTotal(breakfastSelections),
-    [breakfastSelections]
+    () => calculateBreakfastMealsTotal(effectiveBreakfastSelections),
+    [effectiveBreakfastSelections]
   );
   // Per BR-08: the effective breakfast occupancy is
   // `breakfastSelections` count ÷ nights — every entry is
@@ -2776,6 +2791,17 @@ const addOnsTotal = breakfastTotal + otherAddOnTotal;
               demoted below the fold of this card — on a phone it was
               pushing the first date card out of view. */}
           <p className="mt-1 text-sm text-gray-600">Choose breakfast for each guest.</p>
+          {includedBreakfastQuotaPerMorning > 0 ? (
+            <div
+              data-testid="complimentary-breakfast-banner"
+              className="mt-2.5 inline-flex flex-wrap items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-900"
+            >
+              <span className="font-bold">Included with your stay:</span>
+              <span>
+                Complimentary breakfast for up to {includedBreakfastQuotaPerMorning} guest{includedBreakfastQuotaPerMorning === 1 ? "" : "s"} per morning (first {includedBreakfastQuotaPerMorning} ordered meal{includedBreakfastQuotaPerMorning === 1 ? "" : "s"} each morning are ₱0).
+              </span>
+            </div>
+          ) : null}
           {breakfastConfig.defaultMealInstructions ? (
             <details className="mt-2 group">
               <summary className="min-h-11 cursor-pointer text-xs font-semibold text-primary">
@@ -3037,6 +3063,7 @@ const addOnsTotal = breakfastTotal + otherAddOnTotal;
                     {slots.map((slot) => {
                       const key = buildBreakfastSlotKey(date, slot.index);
                       const selected = breakfastSelections[key]?.mealId || "";
+                      const isComplimentarySlot = Boolean(effectiveBreakfastSelections[key]?.isComplimentary);
                       // Per MBUX-05: the pre-MBUX-05 row was a fixed
                       // `min-w-[160px]` label beside a `flex-1` select. At
                       // 360px that left the native select roughly 150px
@@ -3046,8 +3073,16 @@ const addOnsTotal = breakfastTotal + otherAddOnTotal;
                       // `sm:` up, where there is room for the old shape.
                       return (
                         <div key={key} className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-3">
-                          <label className="text-sm text-gray-700 sm:min-w-[160px]" htmlFor={`bf-${key}`}>
-                            {slot.label}
+                          <label className="flex items-center gap-2 text-sm text-gray-700 sm:min-w-[160px]" htmlFor={`bf-${key}`}>
+                            <span>{slot.label}</span>
+                            {isComplimentarySlot && (
+                              <span
+                                data-testid={`breakfast-complimentary-badge-${key}`}
+                                className="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-emerald-200"
+                              >
+                                Included (₱0)
+                              </span>
+                            )}
                           </label>
                           <select
                             id={`bf-${key}`}
@@ -3346,6 +3381,7 @@ const addOnsTotal = breakfastTotal + otherAddOnTotal;
             // cart state, so the per-date breakdown
             // is identical.
             breakfastSelections={breakfastSelections}
+            includedBreakfastQuota={includedBreakfastQuotaPerMorning}
             // Per OCT-H9 (2026-10-20, decision #283): gate the
             // guest-side VAT lines on the admin's Tax toggle.
             vatEnabled={vatEnabled}
@@ -3685,6 +3721,7 @@ const addOnsTotal = breakfastTotal + otherAddOnTotal;
             // cart state (separate call site below),
             // so both sidebars render the same shape.
             breakfastSelections={breakfastSelections}
+            includedBreakfastQuota={includedBreakfastQuotaPerMorning}
             // Per OCT-H9 (2026-10-20, decision #283): gate the
             // guest-side VAT lines on the admin's Tax toggle.
             vatEnabled={vatEnabled}
@@ -4551,6 +4588,7 @@ const addOnsTotal = breakfastTotal + otherAddOnTotal;
             // cart state, so the per-date breakdown
             // is identical.
             breakfastSelections={breakfastSelections}
+            includedBreakfastQuota={includedBreakfastQuotaPerMorning}
             // Per OCT-H9 (2026-10-20, decision #283): gate the
             // guest-side VAT lines on the admin's Tax toggle.
             vatEnabled={vatEnabled}
@@ -6107,6 +6145,7 @@ interface BookingReviewAsideProps {
   // entry's `price` snapshot at capture time.
   // plan).
   breakfastSelections?: Record<string, BreakfastSelectionEntry> | null;
+  includedBreakfastQuota?: number;
   // Per OCT-H9 (2026-10-20, decision #283): whether the
   // admin's Tax (VAT) toggle is ON. Threaded down from
   // `BookingPage` (which owns the `usePublicSiteContent`
@@ -6148,6 +6187,7 @@ function BookingReviewAside({
   // `breakfastIncludesChildren: boolean` props are deleted;
   // the sidebar reads the new shape only.
   breakfastSelections = null,
+  includedBreakfastQuota = 0,
   // Per OCT-H9 (2026-10-20, decision #283).
   vatEnabled = true
 }: BookingReviewAsideProps) {
@@ -6172,6 +6212,9 @@ function BookingReviewAside({
   // the single source of truth. A booking with no breakfast
   // selections reads as `breakfastTotal: 0` and renders no
   // per-date lines.
+  if (breakfastSelections && includedBreakfastQuota > 0) {
+    breakfastSelections = applyComplimentaryBreakfastQuota(breakfastSelections, includedBreakfastQuota);
+  }
   const perDateBreakfastLines = breakfastSelections
     ? buildBreakfastRateBreakdownLines(breakfastSelections)
     : [];

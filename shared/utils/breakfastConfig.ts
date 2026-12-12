@@ -25,6 +25,8 @@ export interface PublicBreakfastConfig {
   cutoffTime: string;
   cutoffTimezone: string;
   defaultMealInstructions: string;
+  /** Per Addendum No. 1 (#6, 2026-12): hotel-wide default complimentary breakfast guests per room per morning (0..20, default 0). */
+  defaultIncludedBreakfastGuestsPerRoom?: number;
   meals: PublicBreakfastMeal[];
 }
 
@@ -70,6 +72,29 @@ function safeString(value: unknown, fallback: string): string {
 
 function safeBool(value: unknown, fallback: boolean): boolean {
   return typeof value === "boolean" ? value : fallback;
+}
+
+/**
+ * Per Addendum No. 1 (#6, 2026-12): normalize hotel-wide default
+ * complimentary breakfast guests per room per morning (0..20, default 0).
+ */
+export function normalizeIncludedBreakfastGuestsPerRoom(raw: unknown): number {
+  const numeric = Number(raw);
+  if (!Number.isFinite(numeric) || numeric <= 0) return 0;
+  return Math.min(20, Math.floor(numeric));
+}
+
+/**
+ * Per Addendum No. 1 (#6, 2026-12): normalize optional per-room-type
+ * complimentary breakfast override. Returns `null` when absent/empty
+ * (meaning inherit hotel default), or integer `0..20` when set
+ * (`0` explicitly disables free breakfast for this room type).
+ */
+export function normalizeRoomTypeIncludedBreakfastOverride(raw: unknown): number | null {
+  if (raw === undefined || raw === null || raw === "") return null;
+  const numeric = Number(raw);
+  if (!Number.isFinite(numeric) || numeric < 0) return null;
+  return Math.min(20, Math.floor(numeric));
 }
 
 /**
@@ -138,6 +163,9 @@ export function normalizeBreakfastConfig(source: unknown): PublicBreakfastConfig
     cutoffTime: safeString(raw.cutoffTime, "20:00"),
     cutoffTimezone: safeString(raw.cutoffTimezone, "Asia/Manila"),
     defaultMealInstructions: safeString(raw.defaultMealInstructions, ""),
+    defaultIncludedBreakfastGuestsPerRoom: normalizeIncludedBreakfastGuestsPerRoom(
+      raw.defaultIncludedBreakfastGuestsPerRoom
+    ),
     meals: safeMeals(raw.meals)
   };
 }

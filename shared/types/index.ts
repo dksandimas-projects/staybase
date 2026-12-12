@@ -1210,6 +1210,12 @@ export interface BreakfastConfig {
   servedGraceMinutes: number;
   /** Multi-line text shown to guests in Step 2 + Manage Booking + booking review. */
   defaultMealInstructions: string;
+  /**
+   * Per Addendum No. 1 (#6, 2026-12): hotel-wide default number of
+   * complimentary breakfast guests per room per morning (0..20, default 0).
+   * Room types may override this via `includedBreakfastGuestsPerRoom`.
+   */
+  defaultIncludedBreakfastGuestsPerRoom?: number;
   meals: BreakfastMeal[];
   updatedAt: Timestamp | string;
   /** Staff UID who last edited the config. */
@@ -1231,8 +1237,12 @@ export interface BreakfastSelectionEntry {
   mealId: string;
   /** Snapshotted name; views may append " (no longer offered)" when the catalog meal is now `isActive: false`. */
   mealName: string;
-  /** Snapshotted price (PHP). */
+  /** Snapshotted price (PHP). `0` when covered by a complimentary breakfast slot. */
   price: number;
+  /** Per Addendum No. 1 (#6, 2026-12): true when covered by the room's complimentary breakfast quota. */
+  isComplimentary?: boolean;
+  /** Per Addendum No. 1 (#6, 2026-12): original catalog meal price before complimentary zeroing. */
+  originalPrice?: number;
   addedAt: Timestamp | string;
   /** Staff UID or the literal `"guest"`. */
   addedBy: string;

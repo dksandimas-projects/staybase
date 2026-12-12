@@ -49,6 +49,8 @@ export interface PublicRoomType {
   maxCapacity: number;
   maxChildren: number;
   maxTotalGuests?: number | null;
+  /** Per Addendum No. 1 (#6, 2026-12): optional per-room-type complimentary breakfast quota override. */
+  includedBreakfastGuestsPerRoom?: number | null;
   pricePerNight: number;
   weekendRate: number;
   maxExtraBeds: number;

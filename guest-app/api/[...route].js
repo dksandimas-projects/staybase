@@ -144094,7 +144094,7 @@ var VERSION2;
 var init_VERSION = __esm({
   "../shared/VERSION.ts"() {
     "use strict";
-    VERSION2 = "2.54.0";
+    VERSION2 = "2.55.0";
   }
 });
 
@@ -148905,6 +148905,8 @@ var init_booking = __esm({
        */
       servedGraceMinutes: external_exports.number().int().min(0).max(60).default(15),
       defaultMealInstructions: external_exports.string().max(2e3).default(""),
+      /** Per Addendum No. 1 (#6, 2026-12): hotel-wide default complimentary breakfast guests per room per morning (0..20). */
+      defaultIncludedBreakfastGuestsPerRoom: external_exports.number().int().min(0).max(20).optional().default(0),
       meals: external_exports.array(BreakfastMealSchema),
       updatedAt: external_exports.union([external_exports.string(), external_exports.any()]).optional(),
       updatedBy: external_exports.string().default("")
@@ -150113,6 +150115,84 @@ var init_bookingFolio = __esm({
   }
 });
 
+// ../shared/utils/breakfastConfig.ts
+function nonNegativeFinite(value) {
+  const numeric = Number(value);
+  return Number.isFinite(numeric) ? Math.max(numeric, 0) : 0;
+}
+function safeString(value, fallback) {
+  return typeof value === "string" && value.length > 0 ? value : fallback;
+}
+function safeBool(value, fallback) {
+  return typeof value === "boolean" ? value : fallback;
+}
+function normalizeIncludedBreakfastGuestsPerRoom(raw) {
+  const numeric = Number(raw);
+  if (!Number.isFinite(numeric) || numeric <= 0) return 0;
+  return Math.min(20, Math.floor(numeric));
+}
+function normalizeRoomTypeIncludedBreakfastOverride(raw) {
+  if (raw === void 0 || raw === null || raw === "") return null;
+  const numeric = Number(raw);
+  if (!Number.isFinite(numeric) || numeric < 0) return null;
+  return Math.min(20, Math.floor(numeric));
+}
+function safeImageUrl(value) {
+  if (typeof value !== "string" || value.length === 0) return void 0;
+  try {
+    const parsed = new URL(value);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return void 0;
+    return value;
+  } catch {
+    return void 0;
+  }
+}
+function safeMeals(meals) {
+  if (!Array.isArray(meals)) return [];
+  return meals.filter((entry) => Boolean(entry) && typeof entry === "object").filter((entry) => entry.isActive === true).map((entry) => ({
+    id: safeString(entry.id, ""),
+    name: safeString(entry.name, "Unnamed meal"),
+    description: safeString(entry.description, ""),
+    price: nonNegativeFinite(entry.price),
+    displayOrder: nonNegativeFinite(entry.displayOrder),
+    // `undefined` keys are dropped by JSON.stringify on the wire, so
+    // a meal without an image costs nothing in the public payload.
+    ...safeImageUrl(entry.imageUrl) ? { imageUrl: safeImageUrl(entry.imageUrl) } : {}
+  })).filter((entry) => entry.id.length > 0).sort((a, b3) => a.displayOrder - b3.displayOrder || a.name.localeCompare(b3.name));
+}
+function normalizeBreakfastConfig(source) {
+  const raw = source && typeof source === "object" ? source : {};
+  void ADMIN_ONLY_FIELDS;
+  return {
+    isEnabled: safeBool(raw.isEnabled, false),
+    // Per BR-10 (decision #244 reserved, 2026-10-14 — Phase 14):
+    // legacy / pre-BR-10 settings docs may not have a
+    // `cutoffsEnabled` field. Default to `true` (the
+    // pre-BR-10 behaviour — cut-offs always enforced).
+    // New writers always pass this explicitly.
+    cutoffsEnabled: safeBool(raw.cutoffsEnabled, true),
+    cutoffTime: safeString(raw.cutoffTime, "20:00"),
+    cutoffTimezone: safeString(raw.cutoffTimezone, "Asia/Manila"),
+    defaultMealInstructions: safeString(raw.defaultMealInstructions, ""),
+    defaultIncludedBreakfastGuestsPerRoom: normalizeIncludedBreakfastGuestsPerRoom(
+      raw.defaultIncludedBreakfastGuestsPerRoom
+    ),
+    meals: safeMeals(raw.meals)
+  };
+}
+var ADMIN_ONLY_FIELDS;
+var init_breakfastConfig = __esm({
+  "../shared/utils/breakfastConfig.ts"() {
+    "use strict";
+    ADMIN_ONLY_FIELDS = /* @__PURE__ */ new Set([
+      "frontDeskOverrideEnabled",
+      "servedGraceMinutes",
+      "updatedBy",
+      "updatedAt"
+    ]);
+  }
+});
+
 // ../shared/utils/breakfastTotal.ts
 function isBreakfastRateLine(label) {
   const text = String(label ?? "");
@@ -150128,6 +150208,70 @@ function sumBreakfastRateLines(breakdown) {
     total += amount;
   }
   return Math.round(total * 100) / 100;
+}
+function resolveIncludedBreakfastQuota(roomTypeOverride, hotelDefault) {
+  const override = normalizeRoomTypeIncludedBreakfastOverride(roomTypeOverride);
+  if (override !== null) return override;
+  return normalizeIncludedBreakfastGuestsPerRoom(hotelDefault);
+}
+function slotSortRank(slotKey) {
+  const match = /^\d{4}-\d{2}-\d{2}-(.*)$/.exec(slotKey);
+  const slotId = match ? match[1] : slotKey;
+  const numMatch = /(\d+)$/.exec(slotId);
+  const index = numMatch ? parseInt(numMatch[1], 10) : 999;
+  if (slotId.startsWith("adult")) return [0, index, slotId];
+  if (slotId.startsWith("child")) return [1, index, slotId];
+  if (slotId.startsWith("extra")) return [2, index, slotId];
+  return [3, index, slotId];
+}
+function applyComplimentaryBreakfastQuota(selections, includedQuotaPerMorning) {
+  if (!selections || typeof selections !== "object") return {};
+  const quota = normalizeIncludedBreakfastGuestsPerRoom(includedQuotaPerMorning);
+  const result = {};
+  const activeByDate = /* @__PURE__ */ new Map();
+  for (const key of Object.keys(selections)) {
+    const entry = selections[key];
+    if (!entry) continue;
+    const isRemoved = entry.removedAt !== null && entry.removedAt !== void 0;
+    if (isRemoved) {
+      result[key] = { ...entry };
+      continue;
+    }
+    const match = /^(\d{4}-\d{2}-\d{2})-/.exec(key);
+    const dateKey2 = match ? match[1] : "";
+    const list = activeByDate.get(dateKey2) ?? [];
+    list.push(key);
+    activeByDate.set(dateKey2, list);
+  }
+  for (const [, keys] of activeByDate.entries()) {
+    keys.sort((a, b3) => {
+      const [ra3, ia3, sa3] = slotSortRank(a);
+      const [rb, ib, sb] = slotSortRank(b3);
+      if (ra3 !== rb) return ra3 - rb;
+      if (ia3 !== ib) return ia3 - ib;
+      return sa3.localeCompare(sb);
+    });
+    keys.forEach((key, idx) => {
+      const entry = selections[key];
+      const basePrice = typeof entry.originalPrice === "number" && Number.isFinite(entry.originalPrice) && entry.originalPrice >= 0 ? entry.originalPrice : Math.max(0, Number(entry.price) || 0);
+      if (idx < quota) {
+        result[key] = {
+          ...entry,
+          originalPrice: basePrice,
+          price: 0,
+          isComplimentary: true
+        };
+      } else {
+        result[key] = {
+          ...entry,
+          originalPrice: basePrice,
+          price: basePrice,
+          isComplimentary: false
+        };
+      }
+    });
+  }
+  return result;
 }
 function computeBreakfastAdjustedTotalPrice(input) {
   const totalPrice = Number(input.totalPrice) || 0;
@@ -150194,6 +150338,7 @@ var BREAKFAST_RATE_LINE_LABEL, BREAKFAST_RATE_LINE_PREFIX;
 var init_breakfastTotal = __esm({
   "../shared/utils/breakfastTotal.ts"() {
     "use strict";
+    init_breakfastConfig();
     BREAKFAST_RATE_LINE_LABEL = "Breakfast add-on";
     BREAKFAST_RATE_LINE_PREFIX = "Breakfast (";
   }
@@ -151466,6 +151611,7 @@ function applyRoomTypeDefaults(raw) {
       maxCapacity: 0,
       maxChildren: 0,
       maxTotalGuests: null,
+      includedBreakfastGuestsPerRoom: null,
       pricePerNight: 0,
       weekendRate: 0,
       corporateRate: 0,
@@ -151486,6 +151632,9 @@ function applyRoomTypeDefaults(raw) {
     maxCapacity,
     maxChildren: normalizeMaxChildren(r4.maxChildren, maxCapacity),
     maxTotalGuests: normalizeMaxTotalGuests(r4.maxTotalGuests),
+    includedBreakfastGuestsPerRoom: normalizeRoomTypeIncludedBreakfastOverride(
+      r4.includedBreakfastGuestsPerRoom
+    ),
     pricePerNight: Number(r4.pricePerNight) || 0,
     weekendRate: Number(r4.weekendRate) || 0,
     corporateRate: Number(r4.corporateRate) || 0,
@@ -151544,6 +151693,7 @@ var DEFAULT_MAX_CHILDREN_BY_ADULT_CAPACITY, FALLBACK_MAX_CHILDREN;
 var init_roomTypes = __esm({
   "../shared/utils/roomTypes.ts"() {
     "use strict";
+    init_breakfastConfig();
     DEFAULT_MAX_CHILDREN_BY_ADULT_CAPACITY = {
       1: 0,
       2: 1,
@@ -153459,70 +153609,6 @@ var init_firestorePayload = __esm({
   }
 });
 
-// ../shared/utils/breakfastConfig.ts
-function nonNegativeFinite(value) {
-  const numeric = Number(value);
-  return Number.isFinite(numeric) ? Math.max(numeric, 0) : 0;
-}
-function safeString(value, fallback) {
-  return typeof value === "string" && value.length > 0 ? value : fallback;
-}
-function safeBool(value, fallback) {
-  return typeof value === "boolean" ? value : fallback;
-}
-function safeImageUrl(value) {
-  if (typeof value !== "string" || value.length === 0) return void 0;
-  try {
-    const parsed = new URL(value);
-    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return void 0;
-    return value;
-  } catch {
-    return void 0;
-  }
-}
-function safeMeals(meals) {
-  if (!Array.isArray(meals)) return [];
-  return meals.filter((entry) => Boolean(entry) && typeof entry === "object").filter((entry) => entry.isActive === true).map((entry) => ({
-    id: safeString(entry.id, ""),
-    name: safeString(entry.name, "Unnamed meal"),
-    description: safeString(entry.description, ""),
-    price: nonNegativeFinite(entry.price),
-    displayOrder: nonNegativeFinite(entry.displayOrder),
-    // `undefined` keys are dropped by JSON.stringify on the wire, so
-    // a meal without an image costs nothing in the public payload.
-    ...safeImageUrl(entry.imageUrl) ? { imageUrl: safeImageUrl(entry.imageUrl) } : {}
-  })).filter((entry) => entry.id.length > 0).sort((a, b3) => a.displayOrder - b3.displayOrder || a.name.localeCompare(b3.name));
-}
-function normalizeBreakfastConfig(source) {
-  const raw = source && typeof source === "object" ? source : {};
-  void ADMIN_ONLY_FIELDS;
-  return {
-    isEnabled: safeBool(raw.isEnabled, false),
-    // Per BR-10 (decision #244 reserved, 2026-10-14 — Phase 14):
-    // legacy / pre-BR-10 settings docs may not have a
-    // `cutoffsEnabled` field. Default to `true` (the
-    // pre-BR-10 behaviour — cut-offs always enforced).
-    // New writers always pass this explicitly.
-    cutoffsEnabled: safeBool(raw.cutoffsEnabled, true),
-    cutoffTime: safeString(raw.cutoffTime, "20:00"),
-    cutoffTimezone: safeString(raw.cutoffTimezone, "Asia/Manila"),
-    defaultMealInstructions: safeString(raw.defaultMealInstructions, ""),
-    meals: safeMeals(raw.meals)
-  };
-}
-var ADMIN_ONLY_FIELDS;
-var init_breakfastConfig = __esm({
-  "../shared/utils/breakfastConfig.ts"() {
-    "use strict";
-    ADMIN_ONLY_FIELDS = /* @__PURE__ */ new Set([
-      "frontDeskOverrideEnabled",
-      "servedGraceMinutes",
-      "updatedBy",
-      "updatedAt"
-    ]);
-  }
-});
-
 // ../shared/utils/otherAddOnCutoff.ts
 function computeOtherAddOnCutoffState(input) {
   const { checkInDate, addOn, now = /* @__PURE__ */ new Date() } = input;
@@ -154123,6 +154209,7 @@ __export(shared_exports, {
   WebsiteContentSchema: () => WebsiteContentSchema,
   __test__: () => __test__,
   addDaysToIsoDate: () => addDaysToIsoDate,
+  applyComplimentaryBreakfastQuota: () => applyComplimentaryBreakfastQuota,
   applyRoomTypeDefaults: () => applyRoomTypeDefaults,
   applyVoucherDiscount: () => applyVoucherDiscount,
   assertBookingFinanceInvariant: () => assertBookingFinanceInvariant,
@@ -154271,6 +154358,7 @@ __export(shared_exports, {
   normalizeDiscountScope: () => normalizeDiscountScope,
   normalizeGuestCancellationEnabled: () => normalizeGuestCancellationEnabled,
   normalizeInFlowHoldMinutes: () => normalizeInFlowHoldMinutes,
+  normalizeIncludedBreakfastGuestsPerRoom: () => normalizeIncludedBreakfastGuestsPerRoom,
   normalizeIntercomCallsEnabled: () => normalizeIntercomCallsEnabled,
   normalizeIntercomChatEnabled: () => normalizeIntercomChatEnabled,
   normalizeMaxChildren: () => normalizeMaxChildren,
@@ -154280,6 +154368,7 @@ __export(shared_exports, {
   normalizeOtherAddOnsEnabled: () => normalizeOtherAddOnsEnabled,
   normalizePaymentHoldWindowHours: () => normalizePaymentHoldWindowHours,
   normalizePaymentMethodKey: () => normalizePaymentMethodKey,
+  normalizeRoomTypeIncludedBreakfastOverride: () => normalizeRoomTypeIncludedBreakfastOverride,
   normalizeSeasonalRateOverride: () => normalizeSeasonalRateOverride,
   normalizeSeasonalRateOverrides: () => normalizeSeasonalRateOverrides,
   normalizeStayRange: () => normalizeStayRange,
@@ -154317,6 +154406,7 @@ __export(shared_exports, {
   resolveHotelContact: () => resolveHotelContact,
   resolveHotelTimes: () => resolveHotelTimes,
   resolveInRoomChatTabSurface: () => resolveInRoomChatTabSurface,
+  resolveIncludedBreakfastQuota: () => resolveIncludedBreakfastQuota,
   resolveKitchenGuestName: () => resolveKitchenGuestName,
   resolveMaxStayNights: () => resolveMaxStayNights,
   resolveOnlineBookingDisabledMessage: () => resolveOnlineBookingDisabledMessage,
@@ -232787,9 +232877,10 @@ function validateBreakfastSelections(input) {
       overrideReason: entry.overrideReason ?? null
     };
   }
-  const total = recomputeBreakfastTotal(validatedEntries);
-  const hasAny = Object.keys(validatedEntries).length > 0;
-  return { entries: validatedEntries, total, hasAny };
+  const finalEntries = typeof input.includedQuotaPerMorning === "number" && input.includedQuotaPerMorning > 0 ? applyComplimentaryBreakfastQuota(validatedEntries, input.includedQuotaPerMorning) : validatedEntries;
+  const total = recomputeBreakfastTotal(finalEntries);
+  const hasAny = Object.keys(finalEntries).length > 0;
+  return { entries: finalEntries, total, hasAny };
 }
 var BREAKFAST_OP_ERROR = {
   MEAL_NOT_AVAILABLE: "MEAL_NOT_AVAILABLE",
@@ -234663,10 +234754,19 @@ async function handleCreateBooking(req, res) {
       const breakfastConfig = breakfastConfigDoc.exists ? breakfastConfigDoc.data() : { isEnabled: false, ratePerPersonPerNight: 0 };
       const actualBreakfastRate = 0;
       const breakfastIncludesChildrenDefault = true;
+      const includedBreakfastQuotaPerMorning = assignedRooms.reduce((sum, assigned) => {
+        const rtName = String(assigned.selection?.roomType || assigned.data?.type || "");
+        const matchedRt = roomTypesArr.find((rt3) => rt3?.value === rtName);
+        return sum + resolveIncludedBreakfastQuota(
+          matchedRt?.includedBreakfastGuestsPerRoom,
+          breakfastConfig.defaultIncludedBreakfastGuestsPerRoom
+        );
+      }, 0);
       const validatedBreakfastSelections = validateBreakfastSelections({
         selections: body.breakfastSelections,
         breakfastConfig,
-        now
+        now,
+        includedQuotaPerMorning: includedBreakfastQuotaPerMorning
       });
       const rawOtherAddOns = body.otherAddOnSelections;
       let validatedOtherAddOnSelections = null;
@@ -236532,11 +236632,19 @@ async function handleCreateWalkin(req, res) {
       const actualBreakfastRate = 0;
       const breakfastIncludesChildrenDefault = true;
       const breakfastIncludesChildren = breakfastIncludesChildrenDefault;
+      const walkinIncludedBreakfastQuotaPerMorning = walkinAssignedRooms.reduce((sum, assigned) => {
+        const matchedRt = roomTypesArr.find((rt3) => rt3?.value === assigned.data?.type);
+        return sum + resolveIncludedBreakfastQuota(
+          matchedRt?.includedBreakfastGuestsPerRoom,
+          breakfastConfig.defaultIncludedBreakfastGuestsPerRoom
+        );
+      }, 0);
       const validatedWalkinBreakfast = validateBreakfastSelections({
         selections: requestedBreakfastSelections,
         breakfastConfig,
         now,
-        staffCreated: true
+        staffCreated: true,
+        includedQuotaPerMorning: walkinIncludedBreakfastQuotaPerMorning
       });
       const walkinBreakfastTotal = validatedWalkinBreakfast?.total ?? 0;
       const rawWalkinOtherAddOns = requestedOtherAddOnSelections;
@@ -247219,10 +247327,27 @@ async function handleGetBreakfastManage(req, res) {
   );
   const served = booking.breakfastServed && typeof booking.breakfastServed === "object" ? booking.breakfastServed : {};
   const refunds = await loadPendingBreakfastRefunds(booking.id);
+  let includedBreakfastQuota = resolveIncludedBreakfastQuota(
+    null,
+    breakfastConfig.defaultIncludedBreakfastGuestsPerRoom
+  );
+  try {
+    const hotelConfigDoc = await adminDb.collection("settings").doc("hotelConfig").get();
+    if (hotelConfigDoc.exists) {
+      const roomTypesArr = Array.isArray(hotelConfigDoc.data()?.roomTypes) ? hotelConfigDoc.data().roomTypes : [];
+      const matchedRt = roomTypesArr.find((rt3) => rt3?.value === booking.roomType);
+      includedBreakfastQuota = resolveIncludedBreakfastQuota(
+        matchedRt?.includedBreakfastGuestsPerRoom,
+        breakfastConfig.defaultIncludedBreakfastGuestsPerRoom
+      );
+    }
+  } catch {
+  }
   return res.status(200).json({
     success: true,
     data: {
       readOnly,
+      includedBreakfastQuota,
       // Strip PII: no `guestName`, no `guestEmail`. The
       // booking ref is the only identifier the page
       // surfaces (the lookupToken is NOT echoed back, same
@@ -247280,6 +247405,15 @@ async function handleUpdateBreakfast(req, res) {
     if (meal?.id) mealById.set(meal.id, meal);
   }
   const serverNow = /* @__PURE__ */ new Date();
+  let roomTypesForQuota = [];
+  try {
+    const hotelConfigDoc = await adminDb.collection("settings").doc("hotelConfig").get();
+    if (hotelConfigDoc.exists && Array.isArray(hotelConfigDoc.data()?.roomTypes)) {
+      roomTypesForQuota = hotelConfigDoc.data().roomTypes;
+    }
+  } catch {
+    roomTypesForQuota = [];
+  }
   const resultSummary = {
     newBalance: 0,
     refundLiabilityCreated: 0,
@@ -247319,7 +247453,7 @@ async function handleUpdateBreakfast(req, res) {
       const cutoffsEnabled = breakfastConfig.cutoffsEnabled !== false;
       const existingSelections = booking.breakfastSelections && typeof booking.breakfastSelections === "object" ? booking.breakfastSelections : {};
       const existingServed = booking.breakfastServed && typeof booking.breakfastServed === "object" ? booking.breakfastServed : {};
-      const nextSelections = { ...existingSelections };
+      let nextSelections = { ...existingSelections };
       let opsApplied = 0;
       let auditEntriesWritten = 0;
       let refundLiabilityCreated = 0;
@@ -247481,6 +247615,16 @@ async function handleUpdateBreakfast(req, res) {
           actorRole: "guest",
           reasonOrCutoff: reason
         });
+      }
+      const matchedRoomTypeForQuota = roomTypesForQuota.find(
+        (rt3) => rt3?.value === booking.roomType
+      );
+      const roomIncludedQuota = resolveIncludedBreakfastQuota(
+        matchedRoomTypeForQuota?.includedBreakfastGuestsPerRoom,
+        breakfastConfig.defaultIncludedBreakfastGuestsPerRoom
+      );
+      if (roomIncludedQuota > 0) {
+        nextSelections = applyComplimentaryBreakfastQuota(nextSelections, roomIncludedQuota);
       }
       const newBreakfastTotal = recomputeBreakfastTotal(nextSelections);
       const totalPriceNum = Number(booking.totalPrice || 0);
@@ -247739,6 +247883,15 @@ async function handleStaffUpdateBreakfast(req, res) {
     auditEntriesWritten: 0
   };
   let priorResult = null;
+  let roomTypesForQuota = [];
+  try {
+    const hotelConfigDoc = await adminDb.collection("settings").doc("hotelConfig").get();
+    if (hotelConfigDoc.exists && Array.isArray(hotelConfigDoc.data()?.roomTypes)) {
+      roomTypesForQuota = hotelConfigDoc.data().roomTypes;
+    }
+  } catch {
+    roomTypesForQuota = [];
+  }
   try {
     await adminDb.runTransaction(async (transaction) => {
       if (clientBatchId) {
@@ -247944,7 +248097,15 @@ async function handleStaffUpdateBreakfast(req, res) {
       for (const op of add) applyAddOrChange(op, "add");
       for (const op of change) applyAddOrChange(op, "change");
       for (const op of remove) applyRemove(op);
-      const newBreakfastTotal = recomputeBreakfastTotal(nextSelections);
+      const matchedRtForQuota = roomTypesForQuota.find(
+        (rt3) => rt3?.value === booking.roomType
+      );
+      const staffRoomIncludedQuota = resolveIncludedBreakfastQuota(
+        matchedRtForQuota?.includedBreakfastGuestsPerRoom,
+        breakfastConfigAny?.defaultIncludedBreakfastGuestsPerRoom
+      );
+      const pricedSelections = staffRoomIncludedQuota > 0 ? applyComplimentaryBreakfastQuota(nextSelections, staffRoomIncludedQuota) : nextSelections;
+      const newBreakfastTotal = recomputeBreakfastTotal(pricedSelections);
       const totalPriceNum = Number(booking.totalPrice || 0);
       const paidAmountNum = Number(booking.paidAmount || 0);
       const breakfastInTotalPrice = sumBreakfastRateLines(
@@ -247957,7 +248118,7 @@ async function handleStaffUpdateBreakfast(req, res) {
       });
       const newBalance = Math.max(0, currentTotalPrice - paidAmountNum);
       transaction.update(bookingRef2, {
-        breakfastSelections: nextSelections,
+        breakfastSelections: pricedSelections,
         breakfastTotal: newBreakfastTotal,
         updatedAt: Timestamp.now(),
         updatedBy: staff.uid
@@ -251004,6 +251165,7 @@ function buildRoomTypes(raw) {
       maxCapacity: asNumber2(type.maxCapacity, 1),
       maxChildren: asNumber2(type.maxChildren, 0),
       maxTotalGuests: normalizeMaxTotalGuests(type.maxTotalGuests),
+      includedBreakfastGuestsPerRoom: normalizeRoomTypeIncludedBreakfastOverride(type.includedBreakfastGuestsPerRoom),
       pricePerNight: asNumber2(type.pricePerNight, 0),
       weekendRate: asNumber2(type.weekendRate, 0),
       maxExtraBeds: asNumber2(type.maxExtraBeds, 0),
