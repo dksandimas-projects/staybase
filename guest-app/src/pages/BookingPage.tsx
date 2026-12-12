@@ -5412,12 +5412,29 @@ const addOnsTotal = breakfastTotal + otherAddOnTotal;
                           // type's `maxExtraBeds` is below this,
                           // the type cannot satisfy the group
                           // and the warning fires.
-                          const perTypeOverflow = requiredExtraBedsFor({
-                            numAdults,
-                            numChildren,
-                            maxCapacity: Number(type.maxCapacity) || 0,
-                            maxChildren: Number(type.maxChildren) || 0
-                          });
+                          const isMultiRoomCart =
+                            distributedRoomCart.length > 1 && selectedTypeRooms.length > 0;
+                          const perTypeOverflow = isMultiRoomCart
+                            ? selectedTypeRooms.reduce(
+                                (worst, room) => {
+                                  const candidate = requiredExtraBedsFor({
+                                    numAdults: room.numAdults || 0,
+                                    numChildren: room.numChildren || 0,
+                                    maxCapacity: Number(type.maxCapacity) || 0,
+                                    maxChildren: Number(type.maxChildren) || 0
+                                  });
+                                  return candidate.requiredExtraBeds > worst.requiredExtraBeds
+                                    ? candidate
+                                    : worst;
+                                },
+                                { overflowAdults: 0, overflowChildren: 0, requiredExtraBeds: 0 }
+                              )
+                            : requiredExtraBedsFor({
+                                numAdults,
+                                numChildren,
+                                maxCapacity: Number(type.maxCapacity) || 0,
+                                maxChildren: Number(type.maxChildren) || 0
+                              });
                           const softFloor = Math.max(0, perTypeOverflow.requiredExtraBeds);
                           const overCap = softFloor > typeMaxExtraBeds;
                           // Per EXB-11.4 (2026-08-06, per decision
