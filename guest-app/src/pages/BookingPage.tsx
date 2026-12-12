@@ -1121,12 +1121,44 @@ export function BookingPage() {
   //   3. unassigned adults remain → "...adults aren't assigned..."
   //   4. unassigned children remain → "...children aren't assigned..."
   //   5. legacy fallback (defensive; should not fire in normal use)
+  // Per Addendum No. 1 (#2): when the guest's cart hit a room type's
+  // hard `maxTotalGuests` cap (e.g. max 5 total guests per room),
+  // surface the exact cap instead of a generic distribution message.
+  const cartMaxTotalCapMessage = (() => {
+    if (distributedRoomCart.length === 0) return null;
+    if (cartDistribution.unassignedAdults + cartDistribution.unassignedChildren <= 0) return null;
+    let totalHardCap = 0;
+    let allRoomsHaveHardCap = true;
+    const labels = new Set<string>();
+    let singleRoomCap: number | null = null;
+    for (const room of distributedRoomCart) {
+      const type = roomTypes.find((t) => t.value === room.roomType);
+      const cap = normalizeMaxTotalGuests(type?.maxTotalGuests);
+      if (cap === null) {
+        allRoomsHaveHardCap = false;
+        break;
+      }
+      totalHardCap += cap;
+      singleRoomCap = cap;
+      labels.add(type?.label || room.roomType);
+    }
+    if (!allRoomsHaveHardCap || guests <= totalHardCap) return null;
+    if (distributedRoomCart.length === 1 && singleRoomCap !== null) {
+      const roomLabel = Array.from(labels)[0];
+      return `${roomLabel} allows a maximum of ${singleRoomCap} total guest${singleRoomCap === 1 ? "" : "s"} per room (${guests} selected). Add another room or reduce your group to ${singleRoomCap}.`;
+    }
+    return `Your selected rooms allow a maximum of ${totalHardCap} total guests (${guests} selected). Add another room or reduce your group.`;
+  })();
+
   const cartDistributionErrorMessage = (() => {
     if (distributedRoomCart.length === 0) {
       return "Pick at least one room to start your stay.";
     }
     if (distributedRoomCart.length > guests) {
       return `You have ${distributedRoomCart.length} rooms but only ${guests} ${guests === 1 ? "guest" : "guests"} — each room needs at least one adult. Remove a room or add another guest.`;
+    }
+    if (cartMaxTotalCapMessage) {
+      return cartMaxTotalCapMessage;
     }
     if (cartDistribution.unassignedAdults > 0) {
       const n = cartDistribution.unassignedAdults;
@@ -4817,7 +4849,10 @@ const addOnsTotal = breakfastTotal + otherAddOnTotal;
                 />
                 {!cartDistributionComplete ? (
                   <p className="mt-3 text-xs font-medium text-amber-700" role="status" aria-live="polite">
-                    Add enough rooms to place every guest. Each room must include at least one adult.
+                    {cartMaxTotalCapMessage
+                      || (cartDistribution.unassignedAdults > 0 || cartDistribution.unassignedChildren > 0
+                        ? cartDistributionErrorMessage
+                        : "Add enough rooms to place every guest. Each room must include at least one adult.")}
                   </p>
                 ) : null}
               </div>
@@ -4975,6 +5010,11 @@ const addOnsTotal = breakfastTotal + otherAddOnTotal;
 	                              Up to {type.maxExtraBeds} extra person{Number(type.maxExtraBeds) === 1 ? "" : "s"}
 	                            </span>
 	                          ) : null}
+                          {normalizeMaxTotalGuests(type.maxTotalGuests) !== null ? (
+                            <span className="inline-flex items-center rounded-full bg-gray-100 px-2.5 py-0.5 text-xs font-semibold text-gray-700">
+                              Max {normalizeMaxTotalGuests(type.maxTotalGuests)} guests total
+                            </span>
+                          ) : null}
                           <span className="flex items-center gap-2">
                             <CalendarDays size={16} className="text-primary" />
                             {nights} {nights === 1 ? "night" : "nights"}
@@ -5032,11 +5072,20 @@ const addOnsTotal = breakfastTotal + otherAddOnTotal;
                               : fit.state === "tight"
                                 ? <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-700" data-testid={`room-type-fit-${type.value}`}>Tight — at the cap</span>
                                 : <span className="inline-flex items-center gap-1 rounded-full bg-red-100 px-2.5 py-1 text-xs font-semibold text-red-700" data-testid={`room-type-fit-${type.value}`}>Doesn't fit your group</span>;
+                          const typeMaxTotalGuests = normalizeMaxTotalGuests(type.maxTotalGuests);
+                          const exceedsHardTotalCap =
+                            typeMaxTotalGuests !== null
+                            && typeQuantity > 0
+                            && numAdults + numChildren > typeQuantity * typeMaxTotalGuests;
                           const needMore = fit.roomsNeeded > typeQuantity;
                           return (
                             <div className="mt-3 flex flex-wrap items-center gap-2" aria-live="polite">
                               {chip}
-                              {needMore ? (
+                              {exceedsHardTotalCap ? (
+                                <span className="text-xs font-medium text-red-700" data-testid={`room-type-rooms-needed-${type.value}`}>
+                                  Maximum of {typeMaxTotalGuests} total guest{typeMaxTotalGuests === 1 ? "" : "s"} per {type.label}. You&apos;d need {fit.roomsNeeded} of {type.label} for your group.
+                                </span>
+                              ) : needMore ? (
                                 <span className="text-xs font-medium text-amber-700" data-testid={`room-type-rooms-needed-${type.value}`}>
                                   You&apos;d need {fit.roomsNeeded} of {type.label} for your group.
                                 </span>
