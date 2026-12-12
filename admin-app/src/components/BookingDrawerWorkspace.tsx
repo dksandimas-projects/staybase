@@ -454,18 +454,18 @@ export function BookingDrawerWorkspaceHeader({
                   <Users size={13} className="text-primary" aria-hidden="true" />
                   Guest breakdown
                 </p>
-                <div className="mt-1.5 grid grid-cols-3 gap-2">
+                <div className="mt-2 grid grid-cols-3 gap-2">
                   <div>
-                    <span className="text-[11px] font-medium text-gray-500">Adults</span>
-                    <p data-testid="breakdown-adults" className="text-sm font-bold text-gray-900">{adults}</p>
+                    <span className="block text-[11px] font-bold uppercase tracking-wide text-gray-500">Adults</span>
+                    <p data-testid="breakdown-adults" className="mt-1 text-[15px] font-bold text-gray-900">{adults}</p>
                   </div>
                   <div>
-                    <span className="text-[11px] font-medium text-gray-500">Children</span>
-                    <p data-testid="breakdown-children" className="text-sm font-bold text-gray-900">{children}</p>
+                    <span className="block text-[11px] font-bold uppercase tracking-wide text-gray-500">Children</span>
+                    <p data-testid="breakdown-children" className="mt-1 text-[15px] font-bold text-gray-900">{children}</p>
                   </div>
                   <div>
-                    <span className="text-[11px] font-medium text-gray-500">Extra</span>
-                    <p data-testid="breakdown-extra" className="text-sm font-bold text-gray-900">{extraPersons}</p>
+                    <span className="block text-[11px] font-bold uppercase tracking-wide text-gray-500">Extra</span>
+                    <p data-testid="breakdown-extra" className="mt-1 text-[15px] font-bold text-gray-900">{extraPersons}</p>
                   </div>
                 </div>
               </div>
@@ -1068,7 +1068,7 @@ export function BookingDrawerActionFooter({ primaryAction, onMoreActions, moreAc
 
 function SummaryMetric({ label, value, tone = "default" }: { label: string; value: string; tone?: "default" | "danger" | "success" }) {
   return (
-    <div className="rounded-lg bg-gray-50 px-3 py-2">
+    <div className="min-w-0">
       <p className="text-[11px] font-bold uppercase tracking-wide text-gray-500">{label}</p>
       <p className={cn(
         "mt-1 truncate text-[15px] font-bold",
