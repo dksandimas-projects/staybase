@@ -38,17 +38,32 @@ export function CustomizeGuestSplitModal({
 
   useEffect(() => {
     if (!open) return;
-    // Seed draft from the current distributed rooms, ensuring every room
-    // has at least 1 adult as a clean starting point.
+    // Seed draft from the current distributed rooms, deriving each room's
+    // `extraBedCount` directly from its occupancy overflow so stale or
+    // unnecessary extra-person counts never carry over.
     setDraft(
-      rooms.map((room) => ({
-        ...room,
-        numAdults: Math.max(1, room.numAdults),
-        numChildren: Math.max(0, room.numChildren),
-        extraBedCount: Math.max(0, room.extraBedCount)
-      }))
+      rooms.map((room) => {
+        const type = roomTypes.find((t) => t.value === room.roomType);
+        const maxCapacity = Math.max(0, Number(type?.maxCapacity) || 0);
+        const maxChildren = Math.max(0, Number(type?.maxChildren) || 0);
+        const maxExtraBeds = Math.max(0, Number(type?.maxExtraBeds) || 0);
+        const safeAdults = Math.max(1, room.numAdults);
+        const safeChildren = Math.max(0, room.numChildren);
+        const overflow = requiredExtraBedsFor({
+          numAdults: safeAdults,
+          numChildren: safeChildren,
+          maxCapacity,
+          maxChildren
+        });
+        return {
+          ...room,
+          numAdults: safeAdults,
+          numChildren: safeChildren,
+          extraBedCount: Math.min(overflow.requiredExtraBeds, maxExtraBeds)
+        };
+      })
     );
-  }, [open, rooms]);
+  }, [open, rooms, roomTypes]);
 
   const validations = draft.map((room) =>
     validateCustomRoomSplit(room, roomTypes.find((t) => t.value === room.roomType))
@@ -64,8 +79,7 @@ export function CustomizeGuestSplitModal({
 
   function updateRoomDraft(
     index: number,
-    patch: Partial<Pick<BookingRoomCartItem, "numAdults" | "numChildren" | "extraBedCount">>,
-    autoSyncExtraBeds = false
+    patch: Partial<Pick<BookingRoomCartItem, "numAdults" | "numChildren">>
   ) {
     setDraft((current) =>
       current.map((room, idx) => {
@@ -76,25 +90,17 @@ export function CustomizeGuestSplitModal({
         const maxExtraBeds = Math.max(0, Number(type?.maxExtraBeds) || 0);
         const nextAdults = Math.max(1, patch.numAdults ?? room.numAdults);
         const nextChildren = Math.max(0, patch.numChildren ?? room.numChildren);
-        let nextExtraBeds = Math.max(0, Math.min(patch.extraBedCount ?? room.extraBedCount, maxExtraBeds));
-
-        if (autoSyncExtraBeds) {
-          const overflow = requiredExtraBedsFor({
-            numAdults: nextAdults,
-            numChildren: nextChildren,
-            maxCapacity,
-            maxChildren
-          });
-          // Automatically match required extra beds when incrementing/decrementing
-          // adults or children so guests don't get stuck on a two-step dance.
-          nextExtraBeds = Math.min(overflow.requiredExtraBeds, maxExtraBeds);
-        }
-
+        const overflow = requiredExtraBedsFor({
+          numAdults: nextAdults,
+          numChildren: nextChildren,
+          maxCapacity,
+          maxChildren
+        });
         return {
           ...room,
           numAdults: nextAdults,
           numChildren: nextChildren,
-          extraBedCount: nextExtraBeds
+          extraBedCount: Math.min(overflow.requiredExtraBeds, maxExtraBeds)
         };
       })
     );
@@ -137,6 +143,7 @@ export function CustomizeGuestSplitModal({
             const maxChildren = Math.max(0, Number(type?.maxChildren) || 0);
             const maxExtraBeds = Math.max(0, Number(type?.maxExtraBeds) || 0);
             const extraBedRate = Math.max(0, Number(type?.extraBedRate) || 0);
+            const isAtMax = validation.effectiveMax > 0 && roomGuests >= validation.effectiveMax;
 
             const canAddAdult = (() => {
               if (validation.maxTotalGuests !== null && roomGuests >= validation.maxTotalGuests) {
@@ -183,8 +190,15 @@ export function CustomizeGuestSplitModal({
                         : ""}
                     </p>
                   </div>
-                  <span className="rounded-full bg-gray-100 px-2.5 py-0.5 text-[11px] font-semibold text-gray-700">
-                    {roomGuests} guest{roomGuests === 1 ? "" : "s"}
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                      isAtMax
+                        ? "bg-amber-100 text-amber-800"
+                        : "bg-gray-100 text-gray-700"
+                    }`}
+                  >
+                    {roomGuests} / {validation.effectiveMax} guest{validation.effectiveMax === 1 ? "" : "s"}
+                    {isAtMax ? " · Max" : ""}
                   </span>
                 </div>
 
@@ -196,7 +210,7 @@ export function CustomizeGuestSplitModal({
                         type="button"
                         aria-label={`Decrease adults in Room ${index + 1}`}
                         disabled={room.numAdults <= 1}
-                        onClick={() => updateRoomDraft(index, { numAdults: room.numAdults - 1 }, true)}
+                        onClick={() => updateRoomDraft(index, { numAdults: room.numAdults - 1 })}
                         className="flex h-9 w-9 items-center justify-center rounded-lg bg-gray-100 text-gray-700 transition hover:bg-gray-200 disabled:cursor-not-allowed disabled:opacity-40"
                       >
                         <Minus size={14} />
@@ -208,7 +222,7 @@ export function CustomizeGuestSplitModal({
                         type="button"
                         aria-label={`Increase adults in Room ${index + 1}`}
                         disabled={!canAddAdult}
-                        onClick={() => updateRoomDraft(index, { numAdults: room.numAdults + 1 }, true)}
+                        onClick={() => updateRoomDraft(index, { numAdults: room.numAdults + 1 })}
                         className="flex h-9 w-9 items-center justify-center rounded-lg bg-gray-100 text-gray-700 transition hover:bg-gray-200 disabled:cursor-not-allowed disabled:opacity-40"
                       >
                         <Plus size={14} />
@@ -223,7 +237,7 @@ export function CustomizeGuestSplitModal({
                         type="button"
                         aria-label={`Decrease children in Room ${index + 1}`}
                         disabled={room.numChildren <= 0}
-                        onClick={() => updateRoomDraft(index, { numChildren: room.numChildren - 1 }, true)}
+                        onClick={() => updateRoomDraft(index, { numChildren: room.numChildren - 1 })}
                         className="flex h-9 w-9 items-center justify-center rounded-lg bg-gray-100 text-gray-700 transition hover:bg-gray-200 disabled:cursor-not-allowed disabled:opacity-40"
                       >
                         <Minus size={14} />
@@ -235,7 +249,7 @@ export function CustomizeGuestSplitModal({
                         type="button"
                         aria-label={`Increase children in Room ${index + 1}`}
                         disabled={!canAddChild}
-                        onClick={() => updateRoomDraft(index, { numChildren: room.numChildren + 1 }, true)}
+                        onClick={() => updateRoomDraft(index, { numChildren: room.numChildren + 1 })}
                         className="flex h-9 w-9 items-center justify-center rounded-lg bg-gray-100 text-gray-700 transition hover:bg-gray-200 disabled:cursor-not-allowed disabled:opacity-40"
                       >
                         <Plus size={14} />
@@ -244,41 +258,22 @@ export function CustomizeGuestSplitModal({
                   </div>
                 </div>
 
-                {maxExtraBeds > 0 && (
-                  <div className="mt-2.5 flex min-h-[44px] items-center justify-between rounded-lg border border-gray-200 bg-gray-50/70 px-3 py-1.5">
-                    <div>
-                      <span className="block text-xs font-medium text-gray-700">Extra persons</span>
-                      <span className="block text-[10px] text-gray-500">
-                        {formatPrice(extraBedRate)} / person / night
-                        {validation.requiredExtraBeds > 0
-                          ? ` · ${validation.requiredExtraBeds} needed for current split`
-                          : ""}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        aria-label={`Decrease extra persons in Room ${index + 1}`}
-                        disabled={room.extraBedCount <= validation.requiredExtraBeds}
-                        onClick={() => updateRoomDraft(index, { extraBedCount: room.extraBedCount - 1 }, false)}
-                        className="flex h-9 w-9 items-center justify-center rounded-lg bg-white text-gray-700 ring-1 ring-gray-200 transition hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-40"
-                      >
-                        <Minus size={14} />
-                      </button>
-                      <span className="w-6 text-center text-sm font-semibold tabular-nums text-gray-950">
-                        {room.extraBedCount}
-                      </span>
-                      <button
-                        type="button"
-                        aria-label={`Increase extra persons in Room ${index + 1}`}
-                        disabled={room.extraBedCount >= maxExtraBeds}
-                        onClick={() => updateRoomDraft(index, { extraBedCount: room.extraBedCount + 1 }, false)}
-                        className="flex h-9 w-9 items-center justify-center rounded-lg bg-white text-gray-700 ring-1 ring-gray-200 transition hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-40"
-                      >
-                        <Plus size={14} />
-                      </button>
-                    </div>
+                {/* Auto-derived extra person surcharge summary (read-only) */}
+                {room.extraBedCount > 0 && (
+                  <div className="mt-2.5 flex items-center justify-between rounded-lg border border-amber-200/80 bg-amber-50/70 px-3 py-2 text-xs text-amber-900">
+                    <span className="font-medium">
+                      +{room.extraBedCount} extra person{room.extraBedCount === 1 ? "" : "s"} applied
+                    </span>
+                    <span className="font-semibold">
+                      +{formatPrice(room.extraBedCount * extraBedRate)} / night
+                    </span>
                   </div>
+                )}
+
+                {isAtMax && !validation.error && (
+                  <p className="mt-2 text-[11px] font-medium text-amber-700">
+                    Maximum capacity reached ({validation.effectiveMax} guest{validation.effectiveMax === 1 ? "" : "s"} max in this room).
+                  </p>
                 )}
 
                 {validation.error && (
