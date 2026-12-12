@@ -63,7 +63,13 @@ export type BookingHistoryEventKind =
   | "payment-recorded"
   | "payment-voided"
   | "payment-corrected"
+  | "payment-correction-requested"
+  | "payment-correction-rejected"
+  | "payment-correction-withdrawn"
   | "booking-edited"
+  | "booking-edit-requested"
+  | "booking-edit-rejected"
+  | "booking-edit-withdrawn"
   | "refund-recorded"
   | "store-order"
   | "early-checkin"
@@ -891,6 +897,166 @@ export function editHistoryEvents(booking: unknown): BookingHistoryEvent[] {
 }
 
 /**
+ * Format a concise human-readable summary of changed booking fields.
+ */
+export function formatBookingEditDiffSummary(
+  before: Record<string, unknown> | null | undefined,
+  after: Record<string, unknown> | null | undefined
+): string {
+  if (!before || !after) return "Booking details updated";
+  const parts: string[] = [];
+  if (before.guestName !== after.guestName) parts.push(`Guest: ${asText(after.guestName)}`);
+  if (before.guestEmail !== after.guestEmail) parts.push(`Email: ${asText(after.guestEmail)}`);
+  if (before.guestPhone !== after.guestPhone) parts.push(`Phone: ${asText(after.guestPhone)}`);
+  if (before.checkIn !== after.checkIn || before.checkOut !== after.checkOut) {
+    parts.push(`Dates: ${asText(after.checkIn)} → ${asText(after.checkOut)}`);
+  }
+  if (before.roomNumber !== after.roomNumber) {
+    parts.push(`Room ${asText(before.roomNumber) || "?"} → ${asText(after.roomNumber) || "?"}`);
+  }
+  if (
+    before.numAdults !== after.numAdults ||
+    before.numChildren !== after.numChildren ||
+    before.extraBedCount !== after.extraBedCount
+  ) {
+    parts.push(
+      `Guests: ${asNumber(after.numAdults) ?? 0}A/${asNumber(after.numChildren) ?? 0}C/${asNumber(after.extraBedCount) ?? 0}EB`
+    );
+  }
+  if (before.totalPrice !== after.totalPrice) {
+    parts.push(
+      `Total: ₱${Number(before.totalPrice || 0).toLocaleString()} → ₱${Number(after.totalPrice || 0).toLocaleString()}`
+    );
+  }
+  return parts.join(" · ") || "Booking details updated";
+}
+
+/**
+ * Convert a `bookingEditRequests` document into 1–2 timeline events
+ * (request submitted, plus resolution if approved/rejected/withdrawn).
+ * Approved requests can be deduped against `booking.editHistory[]` by `requestId`.
+ */
+export function bookingEditRequestEvents(
+  request: unknown,
+  options?: { skipApprovedIfInHistoryIds?: Set<string> }
+): BookingHistoryEvent[] {
+  if (!request || typeof request !== "object") return [];
+  const req = request as Record<string, unknown>;
+  const id = asText(req.id);
+  if (!id) return [];
+
+  const isPayment = asText(req.kind) === "payment-correction";
+  const status = asText(req.status) || "pending";
+  const reason = asText(req.reason) || null;
+  const delta = asNumber(req.priceDelta);
+  const amount = delta !== null && delta !== 0 ? delta : null;
+
+  const before = (req.before && typeof req.before === "object"
+    ? req.before
+    : null) as Record<string, unknown> | null;
+  const after = (req.after && typeof req.after === "object"
+    ? req.after
+    : null) as Record<string, unknown> | null;
+
+  const subject = isPayment
+    ? before && after
+      ? `₱${Number(before.amount || 0).toLocaleString()} (${asText(before.method)}) → ₱${Number(after.amount || 0).toLocaleString()} (${asText(after.method)})`
+      : null
+    : formatBookingEditDiffSummary(before, after);
+
+  const events: BookingHistoryEvent[] = [];
+  const requestedAt = toIsoTimestamp(req.requestedAt);
+  const resolvedAt = toIsoTimestamp(req.resolvedAt);
+  const requestedBy = staffUidFrom(asText(req.requestedBy));
+  const requestedByName = asText(req.requestedByName) || null;
+  const resolvedBy = staffUidFrom(asText(req.resolvedBy));
+  const resolvedByName = asText(req.resolvedByName) || null;
+
+  const appliedImmediately =
+    status === "approved" && requestedBy && resolvedBy && requestedBy === resolvedBy && requestedAt === resolvedAt;
+
+  if (requestedAt && !appliedImmediately) {
+    events.push({
+      id: `edit-req:${id}:requested`,
+      kind: isPayment ? "payment-correction-requested" : "booking-edit-requested",
+      at: requestedAt,
+      actorUid: requestedBy,
+      actorRole: null,
+      actorName: requestedByName,
+      summary: isPayment ? "Requested payment correction" : "Requested booking edit",
+      subject,
+      serviceDate: null,
+      guestIndex: null,
+      reason,
+      note: null,
+      amount,
+      quantity: null,
+      lateChange: false,
+    });
+  }
+
+  if (status === "approved" && resolvedAt) {
+    if (!options?.skipApprovedIfInHistoryIds?.has(id)) {
+      events.push({
+        id: `edit:${id}`,
+        kind: isPayment ? "payment-corrected" : "booking-edited",
+        at: resolvedAt,
+        actorUid: resolvedBy || requestedBy,
+        actorRole: resolvedBy ? "admin" : null,
+        actorName: resolvedByName || requestedByName,
+        summary: isPayment ? "Corrected payment" : "Edited booking",
+        subject,
+        serviceDate: null,
+        guestIndex: null,
+        reason,
+        note: null,
+        amount,
+        quantity: null,
+        lateChange: false,
+      });
+    }
+  } else if (status === "rejected" && resolvedAt) {
+    events.push({
+      id: `edit-req:${id}:rejected`,
+      kind: isPayment ? "payment-correction-rejected" : "booking-edit-rejected",
+      at: resolvedAt,
+      actorUid: resolvedBy,
+      actorRole: "admin",
+      actorName: resolvedByName,
+      summary: isPayment ? "Rejected payment correction" : "Rejected booking edit",
+      subject,
+      serviceDate: null,
+      guestIndex: null,
+      reason: asText(req.rejectionReason) || reason,
+      note: null,
+      amount: null,
+      quantity: null,
+      lateChange: false,
+    });
+  } else if (status === "withdrawn" && resolvedAt) {
+    events.push({
+      id: `edit-req:${id}:withdrawn`,
+      kind: isPayment ? "payment-correction-withdrawn" : "booking-edit-withdrawn",
+      at: resolvedAt,
+      actorUid: resolvedBy || requestedBy,
+      actorRole: null,
+      actorName: resolvedByName || requestedByName,
+      summary: isPayment ? "Withdrew payment correction" : "Withdrew booking edit",
+      subject,
+      serviceDate: null,
+      guestIndex: null,
+      reason,
+      note: null,
+      amount: null,
+      quantity: null,
+      lateChange: false,
+    });
+  }
+
+  return events;
+}
+
+/**
  * A Spark Essentials store order linked to this booking → 1–3 timeline events
  * (placed, delivered, billed to folio).
  *
@@ -984,6 +1150,10 @@ export function storeOrderHistoryEvents(order: unknown): BookingHistoryEvent[] {
 
   return events;
 }
+
+/**
+ * Format a concise human-readable summary of changed booking fields.
+ */
 
 /**
  * Merge several event groups into ONE reverse-chronological timeline.

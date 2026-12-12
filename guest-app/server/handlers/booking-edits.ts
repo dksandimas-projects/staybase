@@ -8,6 +8,7 @@ import {
   RejectBookingEditRequestSchema,
   WithdrawBookingEditRequestSchema,
   computeReservationActualDateRange,
+  formatBookingEditDiffSummary,
   redateBreakfastSelections,
   redateOtherAddOnSelections,
   roundToTwoDecimals,
@@ -1150,18 +1151,10 @@ export async function handleRejectBookingEditRequest(req: any, res: any) {
 }
 
 function buildEditSummary(before: BookingEditSnapshot, after: BookingEditSnapshot): string {
-  const parts: string[] = [];
-  if (before.guestName !== after.guestName) parts.push(`Guest: ${after.guestName}`);
-  if (before.checkIn !== after.checkIn || before.checkOut !== after.checkOut) {
-    parts.push(`Dates: ${after.checkIn} → ${after.checkOut}`);
-  }
-  if (before.roomNumber !== after.roomNumber) {
-    parts.push(`Room ${before.roomNumber || "?"} → ${after.roomNumber || "?"}`);
-  }
-  if (before.totalPrice !== after.totalPrice) {
-    parts.push(`Total: ₱${(before.totalPrice ?? 0).toLocaleString()} → ₱${(after.totalPrice ?? 0).toLocaleString()}`);
-  }
-  return parts.join(" · ") || "Booking details updated";
+  return formatBookingEditDiffSummary(
+    before as unknown as Record<string, unknown>,
+    after as unknown as Record<string, unknown>
+  );
 }
 
 async function sendOptionalEditGuestEmail(

@@ -57,6 +57,7 @@ import {
   type StoreOrder
 } from "../context/AdminContext";
 import {
+  bookingEditRequestEvents,
   bookingHistoryActorLabel,
   bookingMilestoneEvents,
   buildStaffNameMap,
@@ -110,9 +111,15 @@ function EventIcon({ event }: { event: BookingHistoryEvent }) {
     case "payment-recorded":
     case "payment-voided":
     case "payment-corrected":
+    case "payment-correction-requested":
+    case "payment-correction-rejected":
+    case "payment-correction-withdrawn":
     case "refund-recorded":
       return <CreditCard size={14} className={className} aria-hidden="true" />;
     case "booking-edited":
+    case "booking-edit-requested":
+    case "booking-edit-rejected":
+    case "booking-edit-withdrawn":
     case "room-change":
       return <BedDouble size={14} className={className} aria-hidden="true" />;
     case "confirmed":
@@ -149,7 +156,7 @@ export function BookingHistoryTab({
   storeOrders = [],
   active
 }: BookingHistoryTabProps) {
-  const { staff } = useAdmin();
+  const { staff, bookingEditRequests } = useAdmin();
   const staffNameMap = useMemo(() => buildStaffNameMap(staff), [staff]);
   const isMultiRoom = Boolean(rooms && rooms.length > 1);
   const [roomFilter, setRoomFilter] = useState<string>("all");
@@ -232,23 +239,55 @@ export function BookingHistoryTab({
     [scopedRooms, isMultiRoom]
   );
 
-  const editEvents = useMemo(
-    () =>
+  const editEvents = useMemo(() => {
+    const historyEvents = scopedRooms.flatMap((room) =>
+      editHistoryEvents(room).map((event) =>
+        isMultiRoom
+          ? {
+              ...event,
+              id: `${room.id}:${event.id}`,
+              subject: event.subject
+                ? `Room ${room.roomNumber || "?"} · ${event.subject}`
+                : `Room ${room.roomNumber || "?"}`,
+            }
+          : event
+      )
+    );
+
+    const historyRequestIds = new Set(
       scopedRooms.flatMap((room) =>
-        editHistoryEvents(room).map((event) =>
+        Array.isArray((room as any).editHistory)
+          ? (room as any).editHistory
+              .map((entry: any) => String(entry?.requestId || ""))
+              .filter(Boolean)
+          : []
+      )
+    );
+
+    const scopedRoomIds = new Set(scopedRooms.map((r) => r.id));
+    const roomById = new Map(scopedRooms.map((r) => [r.id, r]));
+
+    const requestEvents = (bookingEditRequests || [])
+      .filter((req) => scopedRoomIds.has(req.bookingId))
+      .flatMap((req) => {
+        const room = roomById.get(req.bookingId);
+        return bookingEditRequestEvents(req, {
+          skipApprovedIfInHistoryIds: historyRequestIds,
+        }).map((event) =>
           isMultiRoom
             ? {
                 ...event,
-                id: `${room.id}:${event.id}`,
+                id: `${req.bookingId}:${event.id}`,
                 subject: event.subject
-                  ? `Room ${room.roomNumber || "?"} · ${event.subject}`
-                  : `Room ${room.roomNumber || "?"}`,
+                  ? `Room ${room?.roomNumber || req.roomNumber || "?"} · ${event.subject}`
+                  : `Room ${room?.roomNumber || req.roomNumber || "?"}`,
               }
             : event
-        )
-      ),
-    [scopedRooms, isMultiRoom]
-  );
+        );
+      });
+
+    return [...historyEvents, ...requestEvents];
+  }, [scopedRooms, isMultiRoom, bookingEditRequests]);
 
   const timeline = useMemo(
     () =>

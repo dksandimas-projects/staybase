@@ -144094,7 +144094,7 @@ var VERSION2;
 var init_VERSION = __esm({
   "../shared/VERSION.ts"() {
     "use strict";
-    VERSION2 = "2.66.0";
+    VERSION2 = "2.67.1";
   }
 });
 
@@ -152393,6 +152393,129 @@ function editHistoryEvents(booking) {
   });
   return events;
 }
+function formatBookingEditDiffSummary(before, after) {
+  if (!before || !after) return "Booking details updated";
+  const parts = [];
+  if (before.guestName !== after.guestName) parts.push(`Guest: ${asText(after.guestName)}`);
+  if (before.guestEmail !== after.guestEmail) parts.push(`Email: ${asText(after.guestEmail)}`);
+  if (before.guestPhone !== after.guestPhone) parts.push(`Phone: ${asText(after.guestPhone)}`);
+  if (before.checkIn !== after.checkIn || before.checkOut !== after.checkOut) {
+    parts.push(`Dates: ${asText(after.checkIn)} \u2192 ${asText(after.checkOut)}`);
+  }
+  if (before.roomNumber !== after.roomNumber) {
+    parts.push(`Room ${asText(before.roomNumber) || "?"} \u2192 ${asText(after.roomNumber) || "?"}`);
+  }
+  if (before.numAdults !== after.numAdults || before.numChildren !== after.numChildren || before.extraBedCount !== after.extraBedCount) {
+    parts.push(
+      `Guests: ${asNumber(after.numAdults) ?? 0}A/${asNumber(after.numChildren) ?? 0}C/${asNumber(after.extraBedCount) ?? 0}EB`
+    );
+  }
+  if (before.totalPrice !== after.totalPrice) {
+    parts.push(
+      `Total: \u20B1${Number(before.totalPrice || 0).toLocaleString()} \u2192 \u20B1${Number(after.totalPrice || 0).toLocaleString()}`
+    );
+  }
+  return parts.join(" \xB7 ") || "Booking details updated";
+}
+function bookingEditRequestEvents(request, options) {
+  if (!request || typeof request !== "object") return [];
+  const req = request;
+  const id = asText(req.id);
+  if (!id) return [];
+  const isPayment = asText(req.kind) === "payment-correction";
+  const status = asText(req.status) || "pending";
+  const reason = asText(req.reason) || null;
+  const delta = asNumber(req.priceDelta);
+  const amount = delta !== null && delta !== 0 ? delta : null;
+  const before = req.before && typeof req.before === "object" ? req.before : null;
+  const after = req.after && typeof req.after === "object" ? req.after : null;
+  const subject = isPayment ? before && after ? `\u20B1${Number(before.amount || 0).toLocaleString()} (${asText(before.method)}) \u2192 \u20B1${Number(after.amount || 0).toLocaleString()} (${asText(after.method)})` : null : formatBookingEditDiffSummary(before, after);
+  const events = [];
+  const requestedAt = toIsoTimestamp(req.requestedAt);
+  const resolvedAt = toIsoTimestamp(req.resolvedAt);
+  const requestedBy = staffUidFrom(asText(req.requestedBy));
+  const requestedByName = asText(req.requestedByName) || null;
+  const resolvedBy = staffUidFrom(asText(req.resolvedBy));
+  const resolvedByName = asText(req.resolvedByName) || null;
+  const appliedImmediately = status === "approved" && requestedBy && resolvedBy && requestedBy === resolvedBy && requestedAt === resolvedAt;
+  if (requestedAt && !appliedImmediately) {
+    events.push({
+      id: `edit-req:${id}:requested`,
+      kind: isPayment ? "payment-correction-requested" : "booking-edit-requested",
+      at: requestedAt,
+      actorUid: requestedBy,
+      actorRole: null,
+      actorName: requestedByName,
+      summary: isPayment ? "Requested payment correction" : "Requested booking edit",
+      subject,
+      serviceDate: null,
+      guestIndex: null,
+      reason,
+      note: null,
+      amount,
+      quantity: null,
+      lateChange: false
+    });
+  }
+  if (status === "approved" && resolvedAt) {
+    if (!options?.skipApprovedIfInHistoryIds?.has(id)) {
+      events.push({
+        id: `edit:${id}`,
+        kind: isPayment ? "payment-corrected" : "booking-edited",
+        at: resolvedAt,
+        actorUid: resolvedBy || requestedBy,
+        actorRole: resolvedBy ? "admin" : null,
+        actorName: resolvedByName || requestedByName,
+        summary: isPayment ? "Corrected payment" : "Edited booking",
+        subject,
+        serviceDate: null,
+        guestIndex: null,
+        reason,
+        note: null,
+        amount,
+        quantity: null,
+        lateChange: false
+      });
+    }
+  } else if (status === "rejected" && resolvedAt) {
+    events.push({
+      id: `edit-req:${id}:rejected`,
+      kind: isPayment ? "payment-correction-rejected" : "booking-edit-rejected",
+      at: resolvedAt,
+      actorUid: resolvedBy,
+      actorRole: "admin",
+      actorName: resolvedByName,
+      summary: isPayment ? "Rejected payment correction" : "Rejected booking edit",
+      subject,
+      serviceDate: null,
+      guestIndex: null,
+      reason: asText(req.rejectionReason) || reason,
+      note: null,
+      amount: null,
+      quantity: null,
+      lateChange: false
+    });
+  } else if (status === "withdrawn" && resolvedAt) {
+    events.push({
+      id: `edit-req:${id}:withdrawn`,
+      kind: isPayment ? "payment-correction-withdrawn" : "booking-edit-withdrawn",
+      at: resolvedAt,
+      actorUid: resolvedBy || requestedBy,
+      actorRole: null,
+      actorName: resolvedByName || requestedByName,
+      summary: isPayment ? "Withdrew payment correction" : "Withdrew booking edit",
+      subject,
+      serviceDate: null,
+      guestIndex: null,
+      reason,
+      note: null,
+      amount: null,
+      quantity: null,
+      lateChange: false
+    });
+  }
+  return events;
+}
 function storeOrderHistoryEvents(order) {
   if (!order || typeof order !== "object") return [];
   const data = order;
@@ -154605,6 +154728,7 @@ __export(shared_exports, {
   assertBookingFinanceInvariant: () => assertBookingFinanceInvariant,
   assertBookingRevenueAllocationInvariant: () => assertBookingRevenueAllocationInvariant,
   assertRevenueFinanceInvariant: () => assertRevenueFinanceInvariant,
+  bookingEditRequestEvents: () => bookingEditRequestEvents,
   bookingHistoryActorLabel: () => bookingHistoryActorLabel,
   bookingMilestoneEvents: () => bookingMilestoneEvents,
   breakfastAuditEvent: () => breakfastAuditEvent,
@@ -154682,6 +154806,7 @@ __export(shared_exports, {
   everyInRoomFeatureIsOff: () => everyInRoomFeatureIsOff,
   fadeIn: () => fadeIn,
   fadeUp: () => fadeUp,
+  formatBookingEditDiffSummary: () => formatBookingEditDiffSummary,
   formatHotelAddress: () => formatHotelAddress,
   formatHotelTimeLabel: () => formatHotelTimeLabel,
   generateBookingRef: () => generateBookingRef,
@@ -244641,18 +244766,10 @@ async function handleRejectBookingEditRequest(req, res) {
   }
 }
 function buildEditSummary(before, after) {
-  const parts = [];
-  if (before.guestName !== after.guestName) parts.push(`Guest: ${after.guestName}`);
-  if (before.checkIn !== after.checkIn || before.checkOut !== after.checkOut) {
-    parts.push(`Dates: ${after.checkIn} \u2192 ${after.checkOut}`);
-  }
-  if (before.roomNumber !== after.roomNumber) {
-    parts.push(`Room ${before.roomNumber || "?"} \u2192 ${after.roomNumber || "?"}`);
-  }
-  if (before.totalPrice !== after.totalPrice) {
-    parts.push(`Total: \u20B1${(before.totalPrice ?? 0).toLocaleString()} \u2192 \u20B1${(after.totalPrice ?? 0).toLocaleString()}`);
-  }
-  return parts.join(" \xB7 ") || "Booking details updated";
+  return formatBookingEditDiffSummary(
+    before,
+    after
+  );
 }
 async function sendOptionalEditGuestEmail(bookingId, reservationId) {
   try {

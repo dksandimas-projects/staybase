@@ -566,6 +566,7 @@ export interface Booking {
   confirmedAt?: string | null;
   confirmedBy?: string | null;
   rescheduleHistory?: any[];
+  editHistory?: any[];
   reminderSentAt: string | null;
   guestIdPhotoUrl: string | null;
   handledBy: string;
@@ -2705,6 +2706,9 @@ export function AdminProvider({ children, idleTimeoutMs }: { children: ReactNode
             // change", never as `undefined`.
             rescheduleHistory: Array.isArray(data.rescheduleHistory)
               ? data.rescheduleHistory
+              : [],
+            editHistory: Array.isArray(data.editHistory)
+              ? data.editHistory
               : [],
             cancellationReason: data.cancellationReason || "",
             // Per CRL-02 (2026-08-02): hydrate the full

@@ -8,6 +8,8 @@ import {
   sumCollectedPayments,
   onsitePaymentEvent,
   editHistoryEvents,
+  bookingEditRequestEvents,
+  formatBookingEditDiffSummary,
 } from "../index";
 
 describe("Milestone D (#11) — Booking Edit & Payment Correction", () => {
@@ -121,5 +123,53 @@ describe("Milestone D (#11) — Booking Edit & Payment Correction", () => {
     expect(edits).toHaveLength(2);
     expect(edits[0].kind).toBe("booking-edited");
     expect(edits[1].kind).toBe("payment-corrected");
+
+    expect(
+      formatBookingEditDiffSummary(
+        { guestEmail: "a@b.com", numAdults: 2, numChildren: 0, extraBedCount: 0 },
+        { guestEmail: "c@d.com", numAdults: 2, numChildren: 1, extraBedCount: 0 }
+      )
+    ).toBe("Email: c@d.com · Guests: 2A/1C/0EB");
+
+    const rejectedEvents = bookingEditRequestEvents({
+      id: "req-3",
+      kind: "booking-edit",
+      status: "rejected",
+      reason: "Wrong rate",
+      rejectionReason: "Not approved",
+      priceDelta: -200,
+      before: { totalPrice: 2000 },
+      after: { totalPrice: 1800 },
+      requestedBy: "fd-uid",
+      requestedByName: "Front Desk",
+      requestedAt: "2026-12-12T10:00:00.000Z",
+      resolvedBy: "admin-uid",
+      resolvedByName: "Admin",
+      resolvedAt: "2026-12-12T10:05:00.000Z",
+    });
+    expect(rejectedEvents.map((e) => e.kind)).toEqual([
+      "booking-edit-requested",
+      "booking-edit-rejected",
+    ]);
+
+    const dedupedApproved = bookingEditRequestEvents(
+      {
+        id: "req-1",
+        kind: "booking-edit",
+        status: "approved",
+        reason: "Rate override",
+        priceDelta: -500,
+        before: { totalPrice: 3000 },
+        after: { totalPrice: 2500 },
+        requestedBy: "fd-uid",
+        requestedByName: "Front Desk",
+        requestedAt: "2026-12-11T11:55:00.000Z",
+        resolvedBy: "admin-uid",
+        resolvedByName: "Manager",
+        resolvedAt: "2026-12-11T12:00:00.000Z",
+      },
+      { skipApprovedIfInHistoryIds: new Set(["req-1"]) }
+    );
+    expect(dedupedApproved.map((e) => e.kind)).toEqual(["booking-edit-requested"]);
   });
 });
