@@ -5,7 +5,6 @@ import {
   CalendarClock,
   CalendarOff,
   ChevronRight,
-  Mail,
   MessageCircle,
   Phone
 } from "lucide-react";
@@ -20,7 +19,6 @@ export interface BookingMaintenanceCardProps {
   messengerUrl?: string | null;
   facebookUrl?: string | null;
   frontDeskPhone?: string | null;
-  supportEmail?: string | null;
 }
 
 /**
@@ -35,8 +33,7 @@ export function BookingMaintenanceCard({
   disabledMessage,
   messengerUrl,
   facebookUrl,
-  frontDeskPhone,
-  supportEmail
+  frontDeskPhone
 }: BookingMaintenanceCardProps) {
   const shouldReduceMotion = useReducedMotion();
   const message = resolveOnlineBookingDisabledMessage(disabledMessage);
@@ -46,18 +43,17 @@ export function BookingMaintenanceCard({
     || config.facebookUrl
     || "";
   const resolvedPhone = (frontDeskPhone || "").trim() || config.frontDeskPhone || "";
-  const resolvedEmail = (supportEmail || "").trim() || config.supportEmail || "";
   const telHref = resolvedPhone ? `tel:${resolvedPhone.replace(/[^+\d]/g, "")}` : "";
 
   const eyebrow =
     channel === "corporate"
-      ? "Corporate Stays · Temporarily Paused"
-      : "Direct Booking · Temporarily Paused";
+      ? "Corporate Stays · Taking a Breather"
+      : "Direct Booking · Taking a Breather";
 
   const heading =
     channel === "corporate"
-      ? "corporate booking is temporarily paused"
-      : "online booking is temporarily paused";
+      ? "our corporate desk is taking a quick breather"
+      : "our booking page is taking a quick power nap";
 
   return (
     <div className="flex min-h-screen flex-col bg-section-bg font-body text-gray-900">
@@ -118,19 +114,6 @@ export function BookingMaintenanceCard({
                 </a>
               )}
             </div>
-
-            {resolvedEmail && (
-              <p className="mt-4 text-center text-xs text-gray-500">
-                Prefer email? Write to us at{" "}
-                <a
-                  href={`mailto:${resolvedEmail}`}
-                  className="inline-flex items-center gap-1 font-semibold text-gray-700 underline decoration-gray-300 underline-offset-2 hover:text-primary"
-                >
-                  <Mail size={12} aria-hidden="true" />
-                  {resolvedEmail}
-                </a>
-              </p>
-            )}
 
             {/* Helpful quick-links strip */}
             <div className="mt-8 grid gap-3 border-t border-gray-100 pt-6 sm:grid-cols-2">
