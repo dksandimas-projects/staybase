@@ -9073,130 +9073,144 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                     Public description (shown on the guest rooms page)
                     <textarea
                       name="desc"
-                      rows={2}
+                      rows={3}
                       placeholder="Short marketing copy for the public rooms page."
-                      className="min-h-[64px] w-full rounded border border-gray-250 bg-white px-3 py-2 text-sm font-medium focus:bg-white"
+                      className="min-h-[76px] w-full rounded border border-gray-250 bg-white px-3 py-2 text-sm font-medium focus:bg-white"
                     />
                   </label>
 
-                  <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                    <label className="flex flex-col gap-2 text-xs font-semibold text-gray-700">
-                      Maximum adults (12+)
-                      <input
-                        name="cap"
-                        type="number"
-                        min={1}
-                        defaultValue={2}
-                        required
-                        className="min-h-[44px] w-full rounded border border-gray-250 bg-white px-3 text-sm font-medium focus:bg-white"
-                      />
-                    </label>
-                    <label className="flex flex-col gap-2 text-xs font-semibold text-gray-700">
-                      Maximum children (0–11)
-                      <input
-                        name="maxChildren"
-                        type="number"
-                        min={0}
-                        step={1}
-                        defaultValue={0}
-                        required
-                        aria-describedby="add-room-type-child-cap-help"
-                        className="min-h-[44px] w-full rounded border border-gray-250 bg-white px-3 text-sm font-medium focus:bg-white"
-                      />
-                      <span id="add-room-type-child-cap-help" className="text-[10px] font-normal leading-relaxed text-gray-500">
-                        Children are free of the room rate. Set 0 when this room type does not accommodate children.
+                  {/* Section: Occupancy & Extra Persons */}
+                  <div className="space-y-3 rounded-lg border border-gray-200 bg-gray-50/50 p-4">
+                    <h5 className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Occupancy &amp; Extra Persons</h5>
+                    <div className="grid gap-3 sm:grid-cols-3">
+                      <label className="flex flex-col gap-1.5 text-xs font-semibold text-gray-700">
+                        Max adults (12+)
+                        <input
+                          name="cap"
+                          type="number"
+                          min={1}
+                          defaultValue={2}
+                          required
+                          className="min-h-[44px] w-full rounded border border-gray-250 bg-white px-3 text-sm font-medium focus:bg-white"
+                        />
+                      </label>
+                      <label className="flex flex-col gap-1.5 text-xs font-semibold text-gray-700">
+                        Max children (0–11)
+                        <input
+                          name="maxChildren"
+                          type="number"
+                          min={0}
+                          step={1}
+                          defaultValue={0}
+                          required
+                          aria-describedby="add-room-type-child-cap-help"
+                          className="min-h-[44px] w-full rounded border border-gray-250 bg-white px-3 text-sm font-medium focus:bg-white"
+                        />
+                      </label>
+                      <label className="flex flex-col gap-1.5 text-xs font-semibold text-gray-700">
+                        Max total guests
+                        <input
+                          name="maxTotalGuests"
+                          type="number"
+                          min={1}
+                          step={1}
+                          placeholder="No hard cap"
+                          aria-describedby="add-room-type-total-cap-help"
+                          className="min-h-[44px] w-full rounded border border-gray-250 bg-white px-3 text-sm font-medium focus:bg-white"
+                        />
+                      </label>
+                    </div>
+                    {/* Per EXB-01 (2026-07-31): extra-bed allowance + rate. */}
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <label className="flex flex-col gap-1.5 text-xs font-semibold text-gray-700">
+                        Max extra persons (0 = not offered)
+                        <input
+                          name="maxExtraBeds"
+                          type="number"
+                          min={0}
+                          max={5}
+                          step={1}
+                          defaultValue={0}
+                          className="min-h-[44px] w-full rounded border border-gray-250 bg-white px-3 text-sm font-medium focus:bg-white"
+                        />
+                      </label>
+                      <label className="flex flex-col gap-1.5 text-xs font-semibold text-gray-700">
+                        Extra person rate ({config.currencySymbol} / night)
+                        <input
+                          name="extraBedRate"
+                          type="number"
+                          min={0}
+                          defaultValue={0}
+                          className="min-h-[44px] w-full rounded border border-gray-250 bg-white px-3 text-sm font-medium focus:bg-white"
+                        />
+                      </label>
+                    </div>
+                    <p id="add-room-type-child-cap-help" className="text-[11px] leading-relaxed text-gray-500">
+                      Children (0–11) stay free up to the child cap.{" "}
+                      <span id="add-room-type-total-cap-help">
+                        Max total guests caps adults + children combined (leave blank for no extra cap).
                       </span>
-                    </label>
-                    <label className="flex flex-col gap-2 text-xs font-semibold text-gray-700">
-                      Max total guests (hard cap)
-                      <input
-                        name="maxTotalGuests"
-                        type="number"
-                        min={1}
-                        step={1}
-                        placeholder="No hard cap"
-                        aria-describedby="add-room-type-total-cap-help"
-                        className="min-h-[44px] w-full rounded border border-gray-250 bg-white px-3 text-sm font-medium focus:bg-white"
-                      />
-                      <span id="add-room-type-total-cap-help" className="text-[10px] font-normal leading-relaxed text-gray-500">
-                        Hard limit on adults + children combined (e.g. 5 for Deluxe). Leave blank for no extra cap.
-                      </span>
-                    </label>
-                    <label className="flex flex-col gap-2 text-xs font-semibold text-gray-700">
-                      Complimentary breakfast override
-                      <input
-                        name="includedBreakfastGuestsPerRoom"
-                        type="number"
-                        min={0}
-                        max={20}
-                        step={1}
-                        placeholder="Use hotel default"
-                        className="min-h-[44px] w-full rounded border border-gray-250 bg-white px-3 text-sm font-medium focus:bg-white"
-                      />
-                      <span className="text-[10px] font-normal leading-relaxed text-gray-500">
-                        Optional override (guests/room/morning). Leave blank to inherit hotel default, or set 0 for none.
-                      </span>
-                    </label>
-                    <label className="flex flex-col gap-2 text-xs font-semibold text-gray-700">
-                      Base rate / night ({config.currencySymbol})
-                      <input
-                        name="baseRate"
-                        type="number"
-                        min={0}
-                        defaultValue={0}
-                        required
-                        className="min-h-[44px] w-full rounded border border-gray-250 bg-white px-3 text-sm font-medium focus:bg-white"
-                      />
-                    </label>
-                    <label className="flex flex-col gap-2 text-xs font-semibold text-gray-700">
-                      Weekend rate ({config.currencySymbol})
-                      <input
-                        name="weekendRate"
-                        type="number"
-                        min={0}
-                        defaultValue={0}
-                        className="min-h-[44px] w-full rounded border border-gray-250 bg-white px-3 text-sm font-medium focus:bg-white"
-                      />
-                    </label>
-                    <label className="flex flex-col gap-2 text-xs font-semibold text-gray-700">
-                      Corporate rate ({config.currencySymbol})
-                      <input
-                        name="corpRate"
-                        type="number"
-                        min={0}
-                        defaultValue={0}
-                        className="min-h-[44px] w-full rounded border border-gray-250 bg-white px-3 text-sm font-medium focus:bg-white"
-                      />
-                    </label>
-                    {/* Per EXB-01 (2026-07-31): extra-bed allowance
-                        + rate. The selector appears on the guest
-                        /book page only when `maxExtraBeds > 0`; the
-                        "no separate `allowsExtraBed` boolean" rule
-                        (per the spec) means the count itself is the
-                        gate. Leave at 0 to keep the type's offering
-                        unchanged. */}
-                    <label className="flex flex-col gap-2 text-xs font-semibold text-gray-700">
-                      Max extra persons (0 = not offered)
-                      <input
-                        name="maxExtraBeds"
-                        type="number"
-                        min={0}
-                        max={5}
-                        step={1}
-                        defaultValue={0}
-                        className="min-h-[44px] w-full rounded border border-gray-250 bg-white px-3 text-sm font-medium focus:bg-white"
-                      />
-                    </label>
-                    <label className="flex flex-col gap-2 text-xs font-semibold text-gray-700">
-                      Extra person rate ({config.currencySymbol} / person / night)
-                      <input
-                        name="extraBedRate"
-                        type="number"
-                        min={0}
-                        defaultValue={0}
-                        className="min-h-[44px] w-full rounded border border-gray-250 bg-white px-3 text-sm font-medium focus:bg-white"
-                      />
-                    </label>
+                    </p>
+                  </div>
+
+                  {/* Section: Nightly Rates */}
+                  <div className="space-y-3 rounded-lg border border-gray-200 bg-gray-50/50 p-4">
+                    <h5 className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Nightly Rates ({config.currencySymbol})</h5>
+                    <div className="grid gap-3 sm:grid-cols-3">
+                      <label className="flex flex-col gap-1.5 text-xs font-semibold text-gray-700">
+                        Base rate / night
+                        <input
+                          name="baseRate"
+                          type="number"
+                          min={0}
+                          defaultValue={0}
+                          required
+                          className="min-h-[44px] w-full rounded border border-gray-250 bg-white px-3 text-sm font-medium focus:bg-white"
+                        />
+                      </label>
+                      <label className="flex flex-col gap-1.5 text-xs font-semibold text-gray-700">
+                        Weekend rate
+                        <input
+                          name="weekendRate"
+                          type="number"
+                          min={0}
+                          defaultValue={0}
+                          className="min-h-[44px] w-full rounded border border-gray-250 bg-white px-3 text-sm font-medium focus:bg-white"
+                        />
+                      </label>
+                      <label className="flex flex-col gap-1.5 text-xs font-semibold text-gray-700">
+                        Corporate rate
+                        <input
+                          name="corpRate"
+                          type="number"
+                          min={0}
+                          defaultValue={0}
+                          className="min-h-[44px] w-full rounded border border-gray-250 bg-white px-3 text-sm font-medium focus:bg-white"
+                        />
+                      </label>
+                    </div>
+                  </div>
+
+                  {/* Section: Complimentary Breakfast */}
+                  <div className="space-y-2 rounded-lg border border-gray-200 bg-gray-50/50 p-4">
+                    <h5 className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Complimentary Breakfast</h5>
+                    <div className="grid gap-3 sm:grid-cols-2 sm:items-center">
+                      <label className="flex flex-col gap-1.5 text-xs font-semibold text-gray-700">
+                        Included guests / room / morning
+                        <input
+                          name="includedBreakfastGuestsPerRoom"
+                          type="number"
+                          min={0}
+                          max={20}
+                          step={1}
+                          placeholder={`Inherit hotel default (${normalizeIncludedBreakfastGuestsPerRoom((breakfastConfig as any).defaultIncludedBreakfastGuestsPerRoom)})`}
+                          className="min-h-[44px] w-full rounded border border-gray-250 bg-white px-3 text-sm font-medium focus:bg-white"
+                        />
+                      </label>
+                      <p className="text-[11px] leading-relaxed text-gray-500 sm:pt-5">
+                        Leave blank to inherit the hotel default, or enter <strong>0</strong> to disable complimentary breakfast for this room type.
+                      </p>
+                    </div>
                   </div>
 
                   <p className="text-[10px] leading-relaxed text-gray-500">
@@ -9409,129 +9423,147 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                   Public description (shown on the guest rooms page)
                   <textarea
                     name="desc"
-                    rows={3}
+                    rows={4}
                     defaultValue={editType.description}
                     placeholder="Short marketing copy for the public rooms page."
-                    className="min-h-[80px] w-full rounded border border-gray-250 bg-white px-3 py-2 text-sm font-medium focus:bg-white"
+                    className="min-h-[96px] w-full rounded border border-gray-250 bg-white px-3 py-2 text-sm font-medium focus:bg-white leading-relaxed"
                   />
                 </label>
 
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                  <label className="flex flex-col gap-2 text-xs font-semibold text-gray-700">
-                    Maximum adults (12+)
-                    <input
-                      name="cap"
-                      type="number"
-                      min={1}
-                      required
-                      defaultValue={editType.maxCapacity}
-                      className="min-h-[44px] w-full rounded border border-gray-250 bg-white px-3 text-sm font-medium focus:bg-white"
-                    />
-                  </label>
-                  <label className="flex flex-col gap-2 text-xs font-semibold text-gray-700">
-                    Maximum children (0–11)
-                    <input
-                      name="maxChildren"
-                      type="number"
-                      min={0}
-                      step={1}
-                      required
-                      defaultValue={editType.maxChildren ?? 0}
-                      aria-describedby="edit-room-type-child-cap-help"
-                      className="min-h-[44px] w-full rounded border border-gray-250 bg-white px-3 text-sm font-medium focus:bg-white"
-                    />
-                    <span id="edit-room-type-child-cap-help" className="text-[10px] font-normal leading-relaxed text-gray-500">
-                      Children are free of the room rate. Set 0 when this room type does not accommodate children.
+                {/* Section: Occupancy & Extra Persons */}
+                <div className="space-y-3 rounded-lg border border-gray-200 bg-gray-50/50 p-4">
+                  <h5 className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Occupancy &amp; Extra Persons</h5>
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <label className="flex flex-col gap-1.5 text-xs font-semibold text-gray-700">
+                      Max adults (12+)
+                      <input
+                        name="cap"
+                        type="number"
+                        min={1}
+                        required
+                        defaultValue={editType.maxCapacity}
+                        className="min-h-[44px] w-full rounded border border-gray-250 bg-white px-3 text-sm font-medium focus:bg-white"
+                      />
+                    </label>
+                    <label className="flex flex-col gap-1.5 text-xs font-semibold text-gray-700">
+                      Max children (0–11)
+                      <input
+                        name="maxChildren"
+                        type="number"
+                        min={0}
+                        step={1}
+                        required
+                        defaultValue={editType.maxChildren ?? 0}
+                        aria-describedby="edit-room-type-child-cap-help"
+                        className="min-h-[44px] w-full rounded border border-gray-250 bg-white px-3 text-sm font-medium focus:bg-white"
+                      />
+                    </label>
+                    <label className="flex flex-col gap-1.5 text-xs font-semibold text-gray-700">
+                      Max total guests
+                      <input
+                        name="maxTotalGuests"
+                        type="number"
+                        min={1}
+                        step={1}
+                        placeholder="No hard cap"
+                        defaultValue={normalizeMaxTotalGuests(editType.maxTotalGuests) ?? ""}
+                        aria-describedby="edit-room-type-total-cap-help"
+                        className="min-h-[44px] w-full rounded border border-gray-250 bg-white px-3 text-sm font-medium focus:bg-white"
+                      />
+                    </label>
+                  </div>
+                  {/* Per EXB-01 (2026-07-31): extra-bed allowance + rate. */}
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <label className="flex flex-col gap-1.5 text-xs font-semibold text-gray-700">
+                      Max extra persons (0 = not offered)
+                      <input
+                        name="maxExtraBeds"
+                        type="number"
+                        min={0}
+                        max={5}
+                        step={1}
+                        defaultValue={editType.maxExtraBeds ?? 0}
+                        className="min-h-[44px] w-full rounded border border-gray-250 bg-white px-3 text-sm font-medium focus:bg-white"
+                      />
+                    </label>
+                    <label className="flex flex-col gap-1.5 text-xs font-semibold text-gray-700">
+                      Extra person rate ({config.currencySymbol} / night)
+                      <input
+                        name="extraBedRate"
+                        type="number"
+                        min={0}
+                        defaultValue={editType.extraBedRate ?? 0}
+                        className="min-h-[44px] w-full rounded border border-gray-250 bg-white px-3 text-sm font-medium focus:bg-white"
+                      />
+                    </label>
+                  </div>
+                  <p id="edit-room-type-child-cap-help" className="text-[11px] leading-relaxed text-gray-500">
+                    Children (0–11) stay free up to the child cap.{" "}
+                    <span id="edit-room-type-total-cap-help">
+                      Max total guests caps adults + children combined (leave blank for no extra cap).
                     </span>
-                  </label>
-                  <label className="flex flex-col gap-2 text-xs font-semibold text-gray-700">
-                    Max total guests (hard cap)
-                    <input
-                      name="maxTotalGuests"
-                      type="number"
-                      min={1}
-                      step={1}
-                      placeholder="No hard cap"
-                      defaultValue={normalizeMaxTotalGuests(editType.maxTotalGuests) ?? ""}
-                      aria-describedby="edit-room-type-total-cap-help"
-                      className="min-h-[44px] w-full rounded border border-gray-250 bg-white px-3 text-sm font-medium focus:bg-white"
-                    />
-                    <span id="edit-room-type-total-cap-help" className="text-[10px] font-normal leading-relaxed text-gray-500">
-                      Hard limit on adults + children combined (e.g. 5 for Deluxe). Leave blank for no extra cap.
-                    </span>
-                  </label>
-                  <label className="flex flex-col gap-2 text-xs font-semibold text-gray-700">
-                    Complimentary breakfast override
-                    <input
-                      name="includedBreakfastGuestsPerRoom"
-                      type="number"
-                      min={0}
-                      max={20}
-                      step={1}
-                      placeholder="Use hotel default"
-                      defaultValue={normalizeRoomTypeIncludedBreakfastOverride(editType.includedBreakfastGuestsPerRoom) ?? ""}
-                      className="min-h-[44px] w-full rounded border border-gray-250 bg-white px-3 text-sm font-medium focus:bg-white"
-                    />
-                    <span className="text-[10px] font-normal leading-relaxed text-gray-500">
-                      Optional override (guests/room/morning). Leave blank to inherit hotel default, or set 0 for none.
-                    </span>
-                  </label>
-                  <label className="flex flex-col gap-2 text-xs font-semibold text-gray-700">
-                    Base rate / night ({config.currencySymbol})
-                    <input
-                      name="baseRate"
-                      type="number"
-                      min={0}
-                      required
-                      defaultValue={editType.pricePerNight}
-                      className="min-h-[44px] w-full rounded border border-gray-250 bg-white px-3 text-sm font-medium focus:bg-white"
-                    />
-                  </label>
-                  <label className="flex flex-col gap-2 text-xs font-semibold text-gray-700">
-                    Weekend rate ({config.currencySymbol})
-                    <input
-                      name="weekendRate"
-                      type="number"
-                      min={0}
-                      defaultValue={editType.weekendRate}
-                      className="min-h-[44px] w-full rounded border border-gray-250 bg-white px-3 text-sm font-medium focus:bg-white"
-                    />
-                  </label>
-                  <label className="flex flex-col gap-2 text-xs font-semibold text-gray-700">
-                    Corporate rate ({config.currencySymbol})
-                    <input
-                      name="corpRate"
-                      type="number"
-                      min={0}
-                      defaultValue={editType.corporateRate}
-                      className="min-h-[44px] w-full rounded border border-gray-250 bg-white px-3 text-sm font-medium focus:bg-white"
-                    />
-                  </label>
-                  {/* Per EXB-01 (2026-07-31): extra-bed allowance
-                      + rate. The selector appears on the guest
-                      /book page only when `maxExtraBeds > 0`. */}
-                  <label className="flex flex-col gap-2 text-xs font-semibold text-gray-700">
-                    Max extra persons (0 = not offered)
-                    <input
-                      name="maxExtraBeds"
-                      type="number"
-                      min={0}
-                      max={5}
-                      step={1}
-                      defaultValue={editType.maxExtraBeds ?? 0}
-                      className="min-h-[44px] w-full rounded border border-gray-250 bg-white px-3 text-sm font-medium focus:bg-white"
-                    />
-                  </label>
-                  <label className="flex flex-col gap-2 text-xs font-semibold text-gray-700">
-                    Extra person rate ({config.currencySymbol} / person / night)
-                    <input
-                      name="extraBedRate"
-                      type="number"
-                      min={0}
-                      defaultValue={editType.extraBedRate ?? 0}
-                      className="min-h-[44px] w-full rounded border border-gray-250 bg-white px-3 text-sm font-medium focus:bg-white"
-                    />
-                  </label>
+                  </p>
+                </div>
+
+                {/* Section: Nightly Rates */}
+                <div className="space-y-3 rounded-lg border border-gray-200 bg-gray-50/50 p-4">
+                  <h5 className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Nightly Rates ({config.currencySymbol})</h5>
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <label className="flex flex-col gap-1.5 text-xs font-semibold text-gray-700">
+                      Base rate / night
+                      <input
+                        name="baseRate"
+                        type="number"
+                        min={0}
+                        required
+                        defaultValue={editType.pricePerNight}
+                        className="min-h-[44px] w-full rounded border border-gray-250 bg-white px-3 text-sm font-medium focus:bg-white"
+                      />
+                    </label>
+                    <label className="flex flex-col gap-1.5 text-xs font-semibold text-gray-700">
+                      Weekend rate
+                      <input
+                        name="weekendRate"
+                        type="number"
+                        min={0}
+                        defaultValue={editType.weekendRate}
+                        className="min-h-[44px] w-full rounded border border-gray-250 bg-white px-3 text-sm font-medium focus:bg-white"
+                      />
+                    </label>
+                    <label className="flex flex-col gap-1.5 text-xs font-semibold text-gray-700">
+                      Corporate rate
+                      <input
+                        name="corpRate"
+                        type="number"
+                        min={0}
+                        defaultValue={editType.corporateRate}
+                        className="min-h-[44px] w-full rounded border border-gray-250 bg-white px-3 text-sm font-medium focus:bg-white"
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                {/* Section: Complimentary Breakfast */}
+                <div className="space-y-2 rounded-lg border border-gray-200 bg-gray-50/50 p-4">
+                  <h5 className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Complimentary Breakfast</h5>
+                  <div className="grid gap-3 sm:grid-cols-2 sm:items-center">
+                    <label className="flex flex-col gap-1.5 text-xs font-semibold text-gray-700">
+                      Included guests / room / morning
+                      <input
+                        name="includedBreakfastGuestsPerRoom"
+                        type="number"
+                        min={0}
+                        max={20}
+                        step={1}
+                        placeholder={`Inherit hotel default (${normalizeIncludedBreakfastGuestsPerRoom((breakfastConfig as any).defaultIncludedBreakfastGuestsPerRoom)})`}
+                        defaultValue={normalizeRoomTypeIncludedBreakfastOverride(editType.includedBreakfastGuestsPerRoom) ?? ""}
+                        className="min-h-[44px] w-full rounded border border-gray-250 bg-white px-3 text-sm font-medium focus:bg-white"
+                      />
+                    </label>
+                    <p className="text-[11px] leading-relaxed text-gray-500 sm:pt-5">
+                      Leave blank to inherit the hotel default, or enter <strong>0</strong> to disable complimentary breakfast for this room type.
+                    </p>
+                  </div>
                 </div>
 
                 {/* Per SR-01..05 (2026-10-12): the per-type
