@@ -1092,6 +1092,9 @@ export function BookingPage() {
       maxCapacity: Number(type.maxCapacity) || 0,
       maxChildren: Number(type.maxChildren) || 0
     });
+    if (customGuestSplit && overflow.requiredExtraBeds > (Number(room.extraBedCount) || 0)) {
+      return false;
+    }
     return overflow.requiredExtraBeds <= (Number(type.maxExtraBeds) || 0);
   });
   const firstFailingRoom = cartFitsGroup
@@ -1111,6 +1114,9 @@ export function BookingPage() {
         maxCapacity: Number(type.maxCapacity) || 0,
         maxChildren: Number(type.maxChildren) || 0
       });
+      if (customGuestSplit && overflow.requiredExtraBeds > (Number(room.extraBedCount) || 0)) {
+        return true;
+      }
       return overflow.requiredExtraBeds > (Number(type.maxExtraBeds) || 0);
     });
   const firstFailingType = firstFailingRoom
