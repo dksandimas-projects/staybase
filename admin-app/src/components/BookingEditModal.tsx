@@ -22,6 +22,11 @@ function toYmd(val: string | undefined): string {
   return val.slice(0, 10);
 }
 
+const INPUT_CLS =
+  "min-h-[44px] w-full rounded-lg border border-gray-200 bg-white px-3 text-xs text-gray-900 placeholder-gray-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20";
+
+const LABEL_CLS = "flex flex-col gap-1.5 text-[10px] font-semibold text-gray-600";
+
 export const BookingEditModal: React.FC<BookingEditModalProps> = ({
   open,
   booking,
@@ -142,90 +147,108 @@ export const BookingEditModal: React.FC<BookingEditModalProps> = ({
       onClose={onClose}
       title="Edit Booking / Override Rate"
       className="max-w-lg"
+      footer={
+        <div className="flex items-center justify-end gap-3">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={submitting}
+            className="min-h-[44px] rounded-lg border border-gray-250 bg-white px-4 text-xs font-bold text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            form="booking-edit-modal-form"
+            disabled={submitting || hasPendingEdit || !isStatusEditable}
+            className="min-h-[44px] rounded-lg bg-primary px-4 text-xs font-bold text-white hover:bg-primary-dark disabled:opacity-50"
+          >
+            {submitting
+              ? "Submitting..."
+              : isAdmin && applyImmediately
+              ? "Apply Edit"
+              : "Submit for Admin Approval"}
+          </button>
+        </div>
+      }
     >
       <div className="space-y-4">
-        <p className="text-xs text-gray-500">
-          Booking <span className="font-semibold text-gray-800">{booking.bookingRef}</span> · Room{" "}
-          {booking.roomNumber || "Unassigned"}
-        </p>
+        <div className="rounded-lg border border-gray-150 bg-gray-50/70 px-3 py-2 text-xs text-gray-600">
+          Booking <span className="font-bold text-gray-900">{booking.bookingRef}</span> · Room{" "}
+          <span className="font-semibold text-gray-800">{booking.roomNumber || "Unassigned"}</span>
+        </div>
 
         {hasPendingEdit && (
-          <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+          <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-800">
             <AlertCircle size={15} className="mt-0.5 shrink-0" />
             <span>This booking already has a pending edit request. Withdraw or resolve it first.</span>
           </div>
         )}
 
-        {error && (
-          <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs font-medium text-red-700">
-            {error}
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit} className="space-y-3.5">
-          <div>
-            <label className="block text-xs font-semibold text-gray-700">Guest Name</label>
+        <form id="booking-edit-modal-form" onSubmit={handleSubmit} className="space-y-3.5">
+          <label className={LABEL_CLS}>
+            Guest Name
             <input
               type="text"
               required
               value={guestName}
               onChange={(e) => setGuestName(e.target.value)}
-              className="mt-1 min-h-[44px] w-full rounded-btn border border-gray-300 px-3 text-sm focus:border-primary focus:outline-none"
+              className={INPUT_CLS}
             />
-          </div>
+          </label>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div>
-              <label className="block text-xs font-semibold text-gray-700">Guest Email</label>
+            <label className={LABEL_CLS}>
+              Guest Email
               <input
                 type="email"
                 required
                 value={guestEmail}
                 onChange={(e) => setGuestEmail(e.target.value)}
-                className="mt-1 min-h-[44px] w-full rounded-btn border border-gray-300 px-3 text-sm focus:border-primary focus:outline-none"
+                className={INPUT_CLS}
               />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-gray-700">Guest Phone</label>
+            </label>
+            <label className={LABEL_CLS}>
+              Guest Phone
               <input
                 type="text"
                 required
                 value={guestPhone}
                 onChange={(e) => setGuestPhone(e.target.value)}
-                className="mt-1 min-h-[44px] w-full rounded-btn border border-gray-300 px-3 text-sm focus:border-primary focus:outline-none"
+                className={INPUT_CLS}
               />
-            </div>
+            </label>
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div>
-              <label className="block text-xs font-semibold text-gray-700">Check-in Date</label>
+            <label className={LABEL_CLS}>
+              Check-in Date
               <input
                 type="date"
                 required
                 value={checkIn}
                 onChange={(e) => setCheckIn(e.target.value)}
-                className="mt-1 min-h-[44px] w-full rounded-btn border border-gray-300 px-3 text-sm focus:border-primary focus:outline-none"
+                className={INPUT_CLS}
               />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-gray-700">Check-out Date</label>
+            </label>
+            <label className={LABEL_CLS}>
+              Check-out Date
               <input
                 type="date"
                 required
                 value={checkOut}
                 onChange={(e) => setCheckOut(e.target.value)}
-                className="mt-1 min-h-[44px] w-full rounded-btn border border-gray-300 px-3 text-sm focus:border-primary focus:outline-none"
+                className={INPUT_CLS}
               />
-            </div>
+            </label>
           </div>
 
-          <div>
-            <label className="block text-xs font-semibold text-gray-700">Assigned Room</label>
+          <label className={LABEL_CLS}>
+            Assigned Room
             <select
               value={roomId}
               onChange={(e) => setRoomId(e.target.value)}
-              className="mt-1 min-h-[44px] w-full rounded-btn border border-gray-300 bg-white px-3 text-sm focus:border-primary focus:outline-none"
+              className={INPUT_CLS}
             >
               {activeRooms.map((r) => (
                 <option key={r.id} value={r.id}>
@@ -233,67 +256,67 @@ export const BookingEditModal: React.FC<BookingEditModalProps> = ({
                 </option>
               ))}
             </select>
-          </div>
+          </label>
 
           <div className="grid grid-cols-3 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-gray-700">Adults</label>
+            <label className={LABEL_CLS}>
+              Adults
               <input
                 type="number"
                 min={1}
                 max={20}
                 value={numAdults}
                 onChange={(e) => setNumAdults(Math.max(1, Number(e.target.value) || 1))}
-                className="mt-1 min-h-[44px] w-full rounded-btn border border-gray-300 px-3 text-sm focus:border-primary focus:outline-none"
+                className={INPUT_CLS}
               />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-gray-700">Children</label>
+            </label>
+            <label className={LABEL_CLS}>
+              Children
               <input
                 type="number"
                 min={0}
                 max={20}
                 value={numChildren}
                 onChange={(e) => setNumChildren(Math.max(0, Number(e.target.value) || 0))}
-                className="mt-1 min-h-[44px] w-full rounded-btn border border-gray-300 px-3 text-sm focus:border-primary focus:outline-none"
+                className={INPUT_CLS}
               />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-gray-700">Extra Beds</label>
+            </label>
+            <label className={LABEL_CLS}>
+              Extra Beds
               <input
                 type="number"
                 min={0}
                 max={20}
                 value={extraBedCount}
                 onChange={(e) => setExtraBedCount(Math.max(0, Number(e.target.value) || 0))}
-                className="mt-1 min-h-[44px] w-full rounded-btn border border-gray-300 px-3 text-sm focus:border-primary focus:outline-none"
+                className={INPUT_CLS}
               />
-            </div>
+            </label>
           </div>
 
-          <div>
-            <label className="block text-xs font-semibold text-gray-700">
+          <div className="space-y-1">
+            <label className={LABEL_CLS}>
               Room Total / Rate Override (₱)
+              <input
+                type="number"
+                min={0}
+                max={1000000}
+                step="0.01"
+                required
+                value={totalPriceStr}
+                onChange={(e) => setTotalPriceStr(e.target.value)}
+                className={`${INPUT_CLS} font-semibold`}
+              />
             </label>
-            <input
-              type="number"
-              min={0}
-              max={1000000}
-              step="0.01"
-              required
-              value={totalPriceStr}
-              onChange={(e) => setTotalPriceStr(e.target.value)}
-              className="mt-1 min-h-[44px] w-full rounded-btn border border-gray-300 px-3 text-sm font-semibold focus:border-primary focus:outline-none"
-            />
-            <p className="mt-1 text-[11px] text-gray-500">
+            <p className="text-[11px] text-gray-500">
               Add-to-bill Spark Essentials store charges remain preserved on the folio.
             </p>
           </div>
 
-          <div>
-            <label className="block text-xs font-semibold text-gray-700">
+          <label className={LABEL_CLS}>
+            <span>
               Reason for Edit <span className="text-red-500">*</span>
-            </label>
+            </span>
             <textarea
               required
               rows={2}
@@ -301,18 +324,18 @@ export const BookingEditModal: React.FC<BookingEditModalProps> = ({
               placeholder="e.g. Guest requested late check-out / rate adjustment / typo correction"
               value={reason}
               onChange={(e) => setReason(e.target.value)}
-              className="mt-1 w-full rounded-btn border border-gray-300 p-2.5 text-sm focus:border-primary focus:outline-none"
+              className="w-full resize-none rounded-lg border border-gray-200 p-3 text-xs text-gray-900 placeholder-gray-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
             />
-          </div>
+          </label>
 
           {isAdmin && (
-            <div className="space-y-2 rounded-lg border border-gray-200 bg-gray-50 p-3">
+            <div className="space-y-2 rounded-lg border border-gray-150 bg-gray-50/70 p-3">
               <label className="flex items-center gap-2 text-xs font-semibold text-gray-800">
                 <input
                   type="checkbox"
                   checked={applyImmediately}
                   onChange={(e) => setApplyImmediately(e.target.checked)}
-                  className="h-4 w-4 rounded border-gray-300 text-primary"
+                  className="h-4 w-4 rounded border-gray-300 text-primary focus:ring-primary-light"
                 />
                 Apply immediately (Admin direct edit)
               </label>
@@ -322,7 +345,7 @@ export const BookingEditModal: React.FC<BookingEditModalProps> = ({
                     type="checkbox"
                     checked={notifyGuest}
                     onChange={(e) => setNotifyGuest(e.target.checked)}
-                    className="h-4 w-4 rounded border-gray-300 text-primary"
+                    className="h-4 w-4 rounded border-gray-300 text-primary focus:ring-primary-light"
                   />
                   Notify guest by email (for date, room, or price changes)
                 </label>
@@ -330,26 +353,11 @@ export const BookingEditModal: React.FC<BookingEditModalProps> = ({
             </div>
           )}
 
-          <div className="flex items-center justify-end gap-2 pt-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="min-h-[44px] rounded-btn border border-gray-300 px-4 text-xs font-semibold text-gray-700 hover:bg-gray-50"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={submitting || hasPendingEdit || !isStatusEditable}
-              className="min-h-[44px] rounded-btn bg-primary px-4 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50"
-            >
-              {submitting
-                ? "Submitting..."
-                : isAdmin && applyImmediately
-                ? "Apply Edit"
-                : "Submit for Admin Approval"}
-            </button>
-          </div>
+          {error && (
+            <p className="rounded-lg bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">
+              {error}
+            </p>
+          )}
         </form>
       </div>
     </Modal>
