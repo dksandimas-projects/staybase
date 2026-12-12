@@ -4861,6 +4861,11 @@ const addOnsTotal = breakfastTotal + otherAddOnTotal;
                     </button>
                   </div>
                 </label>
+                {customGuestSplit && distributedRoomCart.length > 1 && (
+                  <p className="text-[11px] text-amber-700">
+                    Custom guest split active — changing totals resets to auto-split.
+                  </p>
+                )}
               </div>
 
               {/* Per CHD-12 (2026-08-04, per decision #185):
@@ -5329,8 +5334,50 @@ const addOnsTotal = breakfastTotal + otherAddOnTotal;
                             `plan/docs/DECISIONS-FEATURES.md #197`
                             for the full reasoning. */}
                         {(() => {
-                          const typeMaxExtraBeds = Number(type.maxExtraBeds) || 0;
+                          const rawTypeMaxExtraBeds = Number(type.maxExtraBeds) || 0;
+                          const typeHardTotalCap = normalizeMaxTotalGuests(type.maxTotalGuests);
+                          const typeMaxExtraBeds =
+                            typeHardTotalCap !== null && typeQuantity > 0 && distributedRoomCart.length === 1
+                              ? Math.min(
+                                  rawTypeMaxExtraBeds,
+                                  Math.max(
+                                    0,
+                                    typeHardTotalCap
+                                      - Math.min(numAdults, typeMaxCapacity)
+                                      - Math.min(numChildren, Number(type.maxChildren) || 0)
+                                  )
+                                )
+                              : rawTypeMaxExtraBeds;
                           if (typeMaxExtraBeds === 0) return null;
+                          if (customGuestSplit && distributedRoomCart.length > 1 && typeQuantity > 0) {
+                            const customExtraCount = selectedTypeRooms.reduce(
+                              (sum, r) => sum + (r.extraBedCount || 0),
+                              0
+                            );
+                            const customExtraTotal =
+                              customExtraCount * (Number(type.extraBedRate) || 0) * nights;
+                            return (
+                              <div className="mt-6 flex items-center justify-between gap-3 rounded-lg border border-gray-200 bg-gray-50 px-4 py-3 text-xs">
+                                <div>
+                                  <p className="font-semibold text-gray-900">
+                                    {customExtraCount > 0
+                                      ? `${customExtraCount} extra person${customExtraCount === 1 ? "" : "s"} (${formatPrice(customExtraTotal)} for ${nights} ${nights === 1 ? "night" : "nights"})`
+                                      : "No extra persons needed"}
+                                  </p>
+                                  <p className="mt-0.5 text-[11px] text-gray-500">
+                                    Extra persons are managed per room in Custom Guest Split.
+                                  </p>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => setCustomSplitModalOpen(true)}
+                                  className="shrink-0 font-semibold text-primary hover:underline"
+                                >
+                                  Edit split
+                                </button>
+                              </div>
+                            );
+                          }
                           // All rooms of this type share the
                           // same per-type count (the toggle is
                           // per-type, not per-room — see the
