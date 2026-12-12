@@ -218,6 +218,28 @@ interface BookingDrawerWorkspaceHeaderProps {
   // its inputs; the parent owns the live-vs-persisted
   // disambiguation.
   latestPaymentReference?: string | null;
+  /**
+   * When false, the status/source/copy-ref/test/early-checkin badges are
+   * omitted from inside the card because the parent Drawer renders them
+   * beside the booking reference in the top header bar.
+   */
+  showHeaderBadges?: boolean;
+}
+
+export function formatPhoneDisplay(phone: string | undefined | null): string {
+  const raw = String(phone || "").trim();
+  if (!raw) return "—";
+  const digits = raw.replace(/\D/g, "");
+  if (digits.length === 11 && digits.startsWith("09")) {
+    return `${digits.slice(0, 4)} ${digits.slice(4, 7)} ${digits.slice(7)}`;
+  }
+  if (digits.length === 10 && digits.startsWith("9")) {
+    return `0${digits.slice(0, 3)} ${digits.slice(3, 6)} ${digits.slice(6)}`;
+  }
+  if (digits.length === 12 && digits.startsWith("639")) {
+    return `+63 ${digits.slice(2, 5)} ${digits.slice(5, 8)} ${digits.slice(8)}`;
+  }
+  return raw;
 }
 
 function formatShortStayDate(dateStr: string | undefined | null): string {
@@ -265,7 +287,8 @@ export function BookingDrawerWorkspaceHeader({
   balance,
   folioTotal,
   paymentMethodLabel,
-  latestPaymentReference
+  latestPaymentReference,
+  showHeaderBadges = true
 }: BookingDrawerWorkspaceHeaderProps) {
   const needsPaymentReview = booking.status === "payment-uploaded";
   const needsEarlyCheckInReview = booking.earlyCheckIn?.status === "requested";
@@ -318,38 +341,40 @@ export function BookingDrawerWorkspaceHeader({
     <div className="space-y-3">
       <div className="rounded-card border border-gray-200 bg-white p-3.5 shadow-sm">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <StatusBadge label={booking.status.replace(/-/g, " ")} status={booking.status} />
-              <span className="rounded-full bg-gray-100 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-gray-600">
-                {booking.source}
-              </span>
-              {booking.bookingRef && (
-                <button
-                  type="button"
-                  data-testid="copy-booking-ref-btn"
-                  onClick={handleCopyBookingRef}
-                  title="Copy booking reference"
-                  className="inline-flex items-center gap-1 rounded-full border border-gray-200 bg-white px-2.5 py-1 text-[10px] font-semibold text-gray-600 transition hover:border-primary hover:text-primary"
-                >
-                  {copiedRef ? <Check size={10} className="text-emerald-600" aria-hidden="true" /> : <Copy size={10} aria-hidden="true" />}
-                  {copiedRef ? "Copied" : "Copy ref"}
-                </button>
-              )}
-              {hasApprovedEarlyCheckIn && (
-                <span
-                  data-testid="booking-drawer-approved-early-checkin-badge"
-                  title={`Early check-in approved for ${approvedEarlyCheckInTime}`}
-                  className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-[10px] font-bold text-emerald-700 ring-1 ring-inset ring-emerald-200"
-                >
-                  <Check size={10} aria-hidden="true" />
-                  early {approvedEarlyCheckInTime}
+          <div className="min-w-0 flex-1">
+            {showHeaderBadges && (
+              <div className="mb-2 flex flex-wrap items-center gap-2">
+                <StatusBadge label={booking.status.replace(/-/g, " ")} status={booking.status} />
+                <span className="rounded-full bg-gray-100 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-gray-600">
+                  {booking.source}
                 </span>
-              )}
-            </div>
-            <p className="mt-2 truncate text-base font-bold text-gray-950">
+                {booking.bookingRef && (
+                  <button
+                    type="button"
+                    data-testid="copy-booking-ref-btn"
+                    onClick={handleCopyBookingRef}
+                    title="Copy booking reference"
+                    className="inline-flex min-h-[26px] items-center gap-1 rounded-full border border-gray-200 bg-white px-2.5 py-0.5 text-[10px] font-semibold text-gray-600 transition hover:border-primary hover:text-primary"
+                  >
+                    {copiedRef ? <Check size={10} className="text-emerald-600" aria-hidden="true" /> : <Copy size={10} aria-hidden="true" />}
+                    {copiedRef ? "Copied" : "Copy ref"}
+                  </button>
+                )}
+                {hasApprovedEarlyCheckIn && (
+                  <span
+                    data-testid="booking-drawer-approved-early-checkin-badge"
+                    title={`Early check-in approved for ${approvedEarlyCheckInTime}`}
+                    className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-[10px] font-bold text-emerald-700 ring-1 ring-inset ring-emerald-200"
+                  >
+                    <Check size={10} aria-hidden="true" />
+                    early {approvedEarlyCheckInTime}
+                  </span>
+                )}
+              </div>
+            )}
+            <p className="truncate text-lg font-bold text-gray-950">
               {booking.guestName}
-              {(booking as any).isTestData && (
+              {showHeaderBadges && (booking as any).isTestData && (
                 <span className="ml-2 inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-amber-700">TEST</span>
               )}
             </p>
@@ -386,15 +411,13 @@ export function BookingDrawerWorkspaceHeader({
                 header never shows an empty line. */}
             <BookingProvenanceLine booking={booking} />
           </div>
-        </div>
 
-        <div className="mt-3 grid gap-2.5 border-t border-gray-100 pt-3 lg:grid-cols-[1fr_0.85fr_1.35fr]">
-          <div className="rounded-lg bg-gray-50 px-3 py-2.5">
+          <div className="rounded-lg bg-gray-50 px-3 py-2.5 lg:min-w-[260px]">
             <p className="flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-wide text-gray-400">
               <User size={13} className="text-primary" aria-hidden="true" />
               Guest information
             </p>
-            <div className="mt-1.5 flex flex-col gap-1 text-xs text-gray-650">
+            <div className="mt-1.5 flex flex-col gap-1 text-xs text-gray-700">
               <a
                 href={`mailto:${booking.guestEmail}`}
                 className="inline-flex min-w-0 items-center gap-1.5 hover:text-primary hover:underline"
@@ -407,10 +430,13 @@ export function BookingDrawerWorkspaceHeader({
                 className="inline-flex items-center gap-1.5 hover:text-primary hover:underline"
               >
                 <Phone size={13} className="shrink-0 text-gray-400" aria-hidden="true" />
-                {booking.guestPhone}
+                <span>{formatPhoneDisplay(booking.guestPhone)}</span>
               </a>
             </div>
           </div>
+        </div>
+
+        <div className="mt-3 grid gap-2.5 border-t border-gray-100 pt-3 lg:grid-cols-[0.85fr_1.65fr]">
 
           {(() => {
             const hasAdults = typeof booking.numAdults === "number" && Number.isFinite(booking.numAdults);
@@ -459,15 +485,18 @@ export function BookingDrawerWorkspaceHeader({
                 <strong className="font-bold uppercase text-gray-900">
                   {paymentMethodLabel || "Not specified"}
                 </strong>
-                {" · "}
                 {(latestPaymentReference ?? getLatestPaymentReference(booking)) ? (
-                  <span className="text-gray-600">
-                    Ref: {latestPaymentReference ?? getLatestPaymentReference(booking)}
-                  </span>
-                ) : booking.paymentMethod === "pay-at-hotel" ? (
-                  <span className="italic text-gray-400">Pay at hotel</span>
-                ) : (
-                  <span className="italic text-gray-400">Pending ref</span>
+                  <>
+                    {" · "}
+                    <span className="text-gray-600">
+                      Ref: {latestPaymentReference ?? getLatestPaymentReference(booking)}
+                    </span>
+                  </>
+                ) : booking.paymentMethod === "pay-at-hotel" ? null : (
+                  <>
+                    {" · "}
+                    <span className="text-gray-400">Pending ref</span>
+                  </>
                 )}
               </span>
             </div>

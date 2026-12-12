@@ -211,7 +211,9 @@ import {
   FlaskConical,
   LogIn,
   LogOut,
-  MessageSquareText
+  MessageSquareText,
+  Copy,
+  Check
 } from "lucide-react";
 
 const RESCHEDULABLE_STATUSES = ["pending", "payment-uploaded", "payment-confirmed", "confirmed", "checked-in"];
@@ -1209,8 +1211,10 @@ export function BookingsPage() {
     setEarlyCheckInAction(null);
     setEarlyCheckInTimeOverride("");
     setEarlyCheckInStaffNote("");
+    setCopiedDrawerRef(false);
   }, [selectedBooking?.id]);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+  const [copiedDrawerRef, setCopiedDrawerRef] = useState(false);
   const [activeBookingSection, setActiveBookingSection] = useState<BookingDrawerSection>("overview");
   // Per MRB-16 (2026-12-11): stacked Reservation -> Rooms drawer states (active only when selectedReservationContext !== null).
   const [isMrbFolioExpanded, setIsMrbFolioExpanded] = useState(false);
@@ -7051,6 +7055,104 @@ export function BookingsPage() {
               : `Booking ${selectedBooking.bookingRef}`
             : ""
         }
+        headerMeta={
+          selectedBooking ? (() => {
+            const refToCopy = selectedReservationContext
+              ? (selectedReservationContext.reservationRef || selectedBooking.bookingRef)
+              : selectedBooking.bookingRef;
+            const handleCopyDrawerRef = () => {
+              if (!refToCopy || typeof navigator === "undefined" || !navigator.clipboard) return;
+              void navigator.clipboard.writeText(refToCopy).then(() => {
+                setCopiedDrawerRef(true);
+                window.setTimeout(() => setCopiedDrawerRef(false), 1800);
+              }).catch(() => undefined);
+            };
+            if (selectedReservationContext) {
+              const rooms = selectedReservationContext.rooms;
+              const activeRooms = rooms.filter((r) => r.status !== "cancelled");
+              const cancelledCount = rooms.length - activeRooms.length;
+              const uniqueActiveStatuses = Array.from(new Set(activeRooms.map((r) => r.status)));
+              const aggregateStatus = uniqueActiveStatuses.length === 1
+                ? uniqueActiveStatuses[0]
+                : activeRooms.length === 0
+                  ? "cancelled"
+                  : null;
+              const isMrbTestData = rooms.some((r) => Boolean((r as any).isTestData));
+              return (
+                <>
+                  {refToCopy && (
+                    <button
+                      type="button"
+                      data-testid="copy-booking-ref-btn"
+                      onClick={handleCopyDrawerRef}
+                      title={copiedDrawerRef ? "Copied" : `Copy ${refToCopy}`}
+                      aria-label={copiedDrawerRef ? "Copied reservation reference" : "Copy reservation reference"}
+                      className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-500 transition hover:border-primary hover:text-primary"
+                    >
+                      {copiedDrawerRef ? <Check size={12} className="text-emerald-600" aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
+                    </button>
+                  )}
+                  <span className="inline-flex items-center gap-1 rounded-full bg-primary-light px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-primary-dark">
+                    <BedDouble size={11} aria-hidden="true" />
+                    {rooms.length} rooms{cancelledCount > 0 ? ` · ${cancelledCount} cancelled` : ""}
+                  </span>
+                  {aggregateStatus ? (
+                    <StatusBadge label={formatBookingStatusLabel(aggregateStatus)} status={aggregateStatus} />
+                  ) : (
+                    <span className="rounded-full bg-amber-50 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-amber-800 ring-1 ring-inset ring-amber-200">
+                      Mixed status
+                    </span>
+                  )}
+                  <span className="rounded-full bg-gray-100 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-gray-600">
+                    {rooms[0]?.source || selectedBooking.source}
+                  </span>
+                  {isMrbTestData && (
+                    <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-amber-700">
+                      TEST
+                    </span>
+                  )}
+                </>
+              );
+            }
+            const approvedEarlyTime = selectedBooking.earlyCheckIn?.confirmedTime || selectedBooking.earlyCheckIn?.requestedTime;
+            const hasApprovedEarly = selectedBooking.earlyCheckIn?.status === "approved" && Boolean(approvedEarlyTime);
+            return (
+              <>
+                {refToCopy && (
+                  <button
+                    type="button"
+                    data-testid="copy-booking-ref-btn"
+                    onClick={handleCopyDrawerRef}
+                    title={copiedDrawerRef ? "Copied" : `Copy ${refToCopy}`}
+                    aria-label={copiedDrawerRef ? "Copied booking reference" : "Copy booking reference"}
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-500 transition hover:border-primary hover:text-primary"
+                  >
+                    {copiedDrawerRef ? <Check size={12} className="text-emerald-600" aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
+                  </button>
+                )}
+                <StatusBadge label={formatBookingStatusLabel(selectedBooking.status)} status={selectedBooking.status} />
+                <span className="rounded-full bg-gray-100 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-gray-600">
+                  {selectedBooking.source}
+                </span>
+                {hasApprovedEarly && (
+                  <span
+                    data-testid="booking-drawer-approved-early-checkin-badge"
+                    title={`Early check-in approved for ${approvedEarlyTime}`}
+                    className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-[10px] font-bold text-emerald-700 ring-1 ring-inset ring-emerald-200"
+                  >
+                    <Check size={10} aria-hidden="true" />
+                    early {approvedEarlyTime}
+                  </span>
+                )}
+                {(selectedBooking as any).isTestData && (
+                  <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-amber-700">
+                    TEST
+                  </span>
+                )}
+              </>
+            );
+          })() : undefined
+        }
         open={isDrawerOpen}
         onClose={() => setIsDrawerOpen(false)}
         className="max-w-[1120px]"
@@ -7171,6 +7273,7 @@ export function BookingsPage() {
                   rooms={selectedReservationContext.rooms}
                   reservationHeader={mrbReservationHeader}
                   bookingPreferencesCatalog={bookingPreferencesCatalog}
+                  showHeaderBadges={false}
                 />
 
                 {/* Section 2: Collapsible Reservation Folio & Group Block */}
@@ -7719,6 +7822,7 @@ export function BookingsPage() {
               onSectionChange={setActiveBookingSection}
               totalPaid={selectedBookingFolio?.paymentsTotal ?? 0}
               balance={selectedBookingFolio?.balance ?? selectedBooking.totalPrice}
+              showHeaderBadges={false}
               // Per OCT-FOL-01 (2026-10-20, decision #298): the
               // strip's "Total" metric is the folio's grand total —
               // the base the balance is derived from. It used to

@@ -13,12 +13,19 @@ import {
 import type { Booking } from "../context/AdminContext";
 import type { BookingPreferenceOption, Reservation } from "@spark-inn/shared";
 import { cn } from "../utils/cn";
+import { formatPhoneDisplay } from "./BookingDrawerWorkspace";
 
 export interface MrbReservationHeaderProps {
   reservationRef: string;
   rooms: Booking[];
   reservationHeader?: Reservation | null;
   bookingPreferencesCatalog?: BookingPreferenceOption[];
+  /**
+   * When false, room-count/source/copy-ref/test badges are omitted from
+   * inside the card because the parent Drawer renders them beside the
+   * reservation reference in the top header bar.
+   */
+  showHeaderBadges?: boolean;
 }
 
 function formatShortDate(dateValue: string | Date | undefined | null): string {
@@ -38,7 +45,8 @@ export function MrbReservationHeader({
   reservationRef,
   rooms,
   reservationHeader,
-  bookingPreferencesCatalog = []
+  bookingPreferencesCatalog = [],
+  showHeaderBadges = true
 }: MrbReservationHeaderProps) {
   const [copiedRef, setCopiedRef] = useState(false);
   const leadRoom = rooms[0];
@@ -84,39 +92,41 @@ export function MrbReservationHeader({
     >
       <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
         <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1 rounded-full bg-primary-light px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-primary-dark">
-              <BedDouble size={11} aria-hidden="true" />
-              {rooms.length} rooms
-              {cancelledCount > 0 ? ` · ${cancelledCount} cancelled` : ""}
-            </span>
-            <span className="rounded-full bg-gray-100 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-gray-600">
-              {leadRoom.source}
-            </span>
-            {(reservationRef || leadRoom.bookingRef) && (
-              <button
-                type="button"
-                data-testid="copy-booking-ref-btn"
-                onClick={handleCopyRef}
-                title="Copy reservation reference"
-                className="inline-flex min-h-[28px] items-center gap-1 rounded-full border border-gray-200 bg-white px-2.5 py-0.5 text-[10px] font-semibold text-gray-600 transition hover:border-primary hover:text-primary"
-              >
-                {copiedRef ? (
-                  <Check size={10} className="text-emerald-600" aria-hidden="true" />
-                ) : (
-                  <Copy size={10} aria-hidden="true" />
-                )}
-                {copiedRef ? "Copied" : `Copy ${reservationRef || leadRoom.bookingRef}`}
-              </button>
-            )}
-            {isTestData && (
-              <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-amber-700">
-                TEST
+          {showHeaderBadges && (
+            <div className="mb-2 flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1 rounded-full bg-primary-light px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-primary-dark">
+                <BedDouble size={11} aria-hidden="true" />
+                {rooms.length} rooms
+                {cancelledCount > 0 ? ` · ${cancelledCount} cancelled` : ""}
               </span>
-            )}
-          </div>
+              <span className="rounded-full bg-gray-100 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-gray-600">
+                {leadRoom.source}
+              </span>
+              {(reservationRef || leadRoom.bookingRef) && (
+                <button
+                  type="button"
+                  data-testid="copy-booking-ref-btn"
+                  onClick={handleCopyRef}
+                  title="Copy reservation reference"
+                  className="inline-flex min-h-[28px] items-center gap-1 rounded-full border border-gray-200 bg-white px-2.5 py-0.5 text-[10px] font-semibold text-gray-600 transition hover:border-primary hover:text-primary"
+                >
+                  {copiedRef ? (
+                    <Check size={10} className="text-emerald-600" aria-hidden="true" />
+                  ) : (
+                    <Copy size={10} aria-hidden="true" />
+                  )}
+                  {copiedRef ? "Copied" : `Copy ${reservationRef || leadRoom.bookingRef}`}
+                </button>
+              )}
+              {isTestData && (
+                <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-amber-700">
+                  TEST
+                </span>
+              )}
+            </div>
+          )}
 
-          <p className="mt-2 truncate text-base font-bold text-gray-950">
+          <p className="truncate text-lg font-bold text-gray-950">
             {leadRoom.guestName}
           </p>
 
@@ -161,7 +171,7 @@ export function MrbReservationHeader({
           )}
         </div>
 
-        <div className="rounded-lg bg-gray-50 px-3 py-2.5 lg:min-w-[240px]">
+        <div className="rounded-lg bg-gray-50 px-3 py-2.5 lg:min-w-[260px]">
           <p className="flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-wide text-gray-400">
             <User size={13} className="text-primary" aria-hidden="true" />
             Booker contact
@@ -179,7 +189,7 @@ export function MrbReservationHeader({
               className="inline-flex items-center gap-1.5 hover:text-primary hover:underline"
             >
               <Phone size={13} className="shrink-0 text-gray-400" aria-hidden="true" />
-              <span>{leadRoom.guestPhone}</span>
+              <span>{formatPhoneDisplay(leadRoom.guestPhone)}</span>
             </a>
           </div>
         </div>

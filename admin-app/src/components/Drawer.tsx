@@ -8,6 +8,7 @@ import { useFocusTrap } from "../utils/useFocusTrap";
 
 interface DrawerProps {
   title: string;
+  headerMeta?: ReactNode;
   children: ReactNode;
   footer?: ReactNode;
   open: boolean;
@@ -15,7 +16,7 @@ interface DrawerProps {
   className?: string;
 }
 
-export function Drawer({ title, children, footer, open, onClose, className }: DrawerProps) {
+export function Drawer({ title, headerMeta, children, footer, open, onClose, className }: DrawerProps) {
   const { isMobile } = useBreakpoint();
   const prefersReducedMotion = !!useReducedMotion();
   const titleId = useId();
@@ -49,6 +50,7 @@ export function Drawer({ title, children, footer, open, onClose, className }: Dr
             <MobileDrawerPanel
               key="drawer-panel-mobile"
               title={title}
+              headerMeta={headerMeta}
               titleId={titleId}
               prefersReducedMotion={prefersReducedMotion}
               onClose={onClose}
@@ -61,6 +63,7 @@ export function Drawer({ title, children, footer, open, onClose, className }: Dr
             <DesktopDrawerPanel
               key="drawer-panel-desktop"
               title={title}
+              headerMeta={headerMeta}
               titleId={titleId}
               prefersReducedMotion={prefersReducedMotion}
               onClose={onClose}
@@ -78,6 +81,7 @@ export function Drawer({ title, children, footer, open, onClose, className }: Dr
 
 function MobileDrawerPanel({
   title,
+  headerMeta,
   titleId,
   prefersReducedMotion,
   onClose,
@@ -85,6 +89,7 @@ function MobileDrawerPanel({
   children
 }: {
   title: string;
+  headerMeta?: ReactNode;
   titleId: string;
   prefersReducedMotion: boolean;
   onClose: () => void;
@@ -120,6 +125,11 @@ function MobileDrawerPanel({
           <X size={20} aria-hidden="true" />
         </button>
       </div>
+      {headerMeta ? (
+        <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-gray-100 bg-gray-50/60 px-5 py-2">
+          {headerMeta}
+        </div>
+      ) : null}
       <div className="flex-1 overflow-y-auto overscroll-contain px-5 py-4">{children}</div>
       {footer ? (
         <div
@@ -135,6 +145,7 @@ function MobileDrawerPanel({
 
 function DesktopDrawerPanel({
   title,
+  headerMeta,
   titleId,
   prefersReducedMotion,
   onClose,
@@ -143,6 +154,7 @@ function DesktopDrawerPanel({
   children
 }: {
   title: string;
+  headerMeta?: ReactNode;
   titleId: string;
   prefersReducedMotion: boolean;
   onClose: () => void;
@@ -178,12 +190,15 @@ function DesktopDrawerPanel({
         aria-labelledby={titleId}
         className="flex h-full w-full flex-col"
       >
-        <div className="flex shrink-0 items-center justify-between border-b border-gray-200 px-5 py-4">
-          <h2 id={titleId} className="text-lg font-semibold text-gray-950">{title}</h2>
+        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-gray-200 px-5 py-4">
+          <div className="flex min-w-0 flex-wrap items-center gap-2.5 pt-1">
+            <h2 id={titleId} className="text-lg font-semibold text-gray-950">{title}</h2>
+            {headerMeta}
+          </div>
           <button
             type="button"
             aria-label="Close"
-            className="flex min-h-11 min-w-11 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100"
+            className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100"
             onClick={onClose}
           >
             <X size={20} aria-hidden="true" />
