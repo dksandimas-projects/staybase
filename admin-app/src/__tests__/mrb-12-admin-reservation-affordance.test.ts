@@ -38,6 +38,12 @@ const rowBuilder =
     ? bookingsPageSrc.slice(rowBuilderStart, rowBuilderEnd)
     : "";
 
+const mrbFolioBlockPath = resolve(
+  __dirname,
+  "../components/MrbReservationFolioBlock.tsx"
+);
+const mrbFolioBlockSrc = readFileSync(mrbFolioBlockPath, "utf8");
+
 describe("MRB-12-01 — Bookings table reservation row reads the header, not the child sum", () => {
   it("AdminContext hydrates `reservations` from a `reservations` collection listener", () => {
     // The new state slot + listener pair.
@@ -167,17 +173,14 @@ describe("MRB-12-02..05 — row + drawer affordances + discount scope", () => {
     expect(bookingsPageSrc).toMatch(/child\.status === "cancelled"/);
   });
 
-  it("MRB-12-03: the drawer reservation strip shows the reservation-scope Total / Paid / Balance pills", () => {
-    // The pills are inside `selectedReservationContext` and
-    // read from the `Reservation` header + the
-    // reservation-scope paid-amount aggregate.
-    expect(bookingsPageSrc).toMatch(/data-testid="reservation-strip-money"/);
-    expect(bookingsPageSrc).toMatch(/aria-label="Reservation money"/);
-    // The Total pill reads `reservationHeader.totalPrice`; the
-    // Paid pill reads the `reservationPaidAmount` aggregate; the
-    // Balance pill is `Math.max(0, total - paid)`.
-    expect(bookingsPageSrc).toMatch(/reservationHeader\s*\?\s*reservationHeader\.totalPrice/);
-    expect(bookingsPageSrc).toMatch(/reservationBalance = Math\.max\(0, reservationTotal - reservationPaid\)/);
+  it("MRB-12-03: the drawer reservation folio block shows the reservation-scope Total / Paid / Balance pills", () => {
+    // Per MRB-16 (2026-12-11): the reservation-scope money pills live in
+    // `MrbReservationFolioBlock.tsx`, fed from the `Reservation` header +
+    // `reservationPaidAmount` aggregate in `BookingsPage.tsx`.
+    expect(mrbFolioBlockSrc).toMatch(/data-testid="reservation-strip-money"/);
+    expect(mrbFolioBlockSrc).toMatch(/aria-label="Reservation money"/);
+    expect(bookingsPageSrc).toMatch(/mrbReservationHeader\s*\?\s*mrbReservationHeader\.totalPrice/);
+    expect(bookingsPageSrc).toMatch(/Math\.max\(0, mrbReservationTotal - mrbReservationPaid\)/);
   });
 
   it("MRB-12-04: the `Apply discount` action carries the `renderActionScope(\"room\")` chip", () => {

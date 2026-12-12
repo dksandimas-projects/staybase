@@ -80,30 +80,28 @@ describe("MRB-14-04 — Bookings table row Dates column diverges on `actualDateR
   });
 });
 
-describe("MRB-14-04 — Drawer reservation strip shows the Actual range pill when divergent", () => {
-  it("the drawer strip reads `reservationHeader.actualDateRange` and gates on `isDivergent`", () => {
-    // The pill row sits after the Total / Paid /
-    // Balance pills. The gate is the header's
-    // `actualDateRange.isDivergent`. Legacy / N=1
-    // reservations hide the pill.
-    expect(bookingsPageSrc).toMatch(/data-testid="reservation-strip-actual-range"/);
-    expect(bookingsPageSrc).toMatch(
-      /const actualRange = reservationHeader\?\.actualDateRange;\s*if \(!actualRange \|\| !actualRange\.isDivergent\) return null;/
-    );
+const mrbReservationHeaderSrc = readFileSync(
+  resolve(__dirname, "../components/MrbReservationHeader.tsx"),
+  "utf8"
+);
+
+describe("MRB-14-04 — Drawer reservation header shows the Actual range pill when divergent", () => {
+  it("the drawer header reads `reservationHeader.actualDateRange` and gates on `isDivergent`", () => {
+    // Per MRB-16 (2026-12-11): the Actual range pill moved into
+    // `MrbReservationHeader.tsx` (Section 1 of the stacked MRB drawer).
+    expect(mrbReservationHeaderSrc).toMatch(/data-testid="reservation-strip-actual-range"/);
+    expect(mrbReservationHeaderSrc).toMatch(/const actualRange = reservationHeader\?\.actualDateRange;/);
+    expect(mrbReservationHeaderSrc).toMatch(/const isDivergent = Boolean\(actualRange\?\.isDivergent\);/);
   });
 
   it("the Actual range pill renders the earliest/latest format from the header + a `varies by room` chip", () => {
-    // The same format helper the row Dates column
-    // uses (MMM D en-US UTC). The "varies by room"
-    // chip is the same label the row Dates column
-    // shows so the desk sees the same vocabulary on
-    // both surfaces.
-    expect(bookingsPageSrc).toMatch(
-      /earliestStr = formatShortDate\(actualRange\.earliestCheckIn\)/
+    expect(mrbReservationHeaderSrc).toMatch(
+      /formatShortDate\(actualRange\?\.earliestCheckIn\)/
     );
-    expect(bookingsPageSrc).toMatch(
-      /latestStr = formatShortDate\(actualRange\.latestCheckOut\)/
+    expect(mrbReservationHeaderSrc).toMatch(
+      /formatShortDate\(actualRange\?\.latestCheckOut\)/
     );
+    expect(mrbReservationHeaderSrc).toMatch(/varies by room/);
   });
 });
 

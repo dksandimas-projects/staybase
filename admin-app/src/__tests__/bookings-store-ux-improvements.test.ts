@@ -119,9 +119,10 @@ describe("Bookings & Store Orders UX Improvements", () => {
       expect(src).toMatch(/staffNameFor\(staffNameMap,\s*selectedBooking\.discountRejectedBy,\s*"Staff"\)/);
     });
 
-    it("uses status-dot room pills in the compact MRB reservation strip", () => {
-      expect(src).toMatch(/selectedReservationContext\.rooms\.map\(\(sibling\) => \{/);
-      expect(src).toMatch(/const dotColor =/);
+    it("uses status-dot room pills in the MRB rooms section", () => {
+      const mrbRoomsSrc = readFileSync(resolve(__dirname, "../components/MrbRoomsSection.tsx"), "utf8");
+      expect(mrbRoomsSrc).toMatch(/rooms\.map\(\(sibling\) => \{/);
+      expect(mrbRoomsSrc).toMatch(/const dotColor =/);
     });
   });
 

@@ -10,6 +10,8 @@ interface BookingStoreOrdersCardProps {
   onOpenOrder: (order: StoreOrder) => void;
   onBillOrder: (orderId: string) => Promise<void>;
   onNewOrder: () => void;
+  /** Optional map of bookingId -> roomNumber for MRB Reservation Folio mode (renders a Room chip per order). */
+  roomNumberByBookingId?: Record<string, string>;
 }
 
 const ORDER_STATUS_BADGE: Record<StoreOrder["status"], string> = {
@@ -25,7 +27,8 @@ export function BookingStoreOrdersCard({
   orders,
   onOpenOrder,
   onBillOrder,
-  onNewOrder
+  onNewOrder,
+  roomNumberByBookingId
 }: BookingStoreOrdersCardProps) {
   const canPlaceOrder = booking.status !== "cancelled";
   const inProgressOrders = orders.filter(
@@ -139,6 +142,14 @@ export function BookingStoreOrdersCard({
                     <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex flex-wrap items-center gap-1.5 text-xs">
                         <span className="font-mono font-bold text-gray-900">{order.orderRef}</span>
+                        {roomNumberByBookingId && order.bookingId && roomNumberByBookingId[order.bookingId] && (
+                          <span
+                            data-testid={`booking-store-room-badge-${order.orderRef}`}
+                            className="rounded bg-primary-light px-1.5 py-0.5 text-[10px] font-bold text-primary-dark"
+                          >
+                            Room {roomNumberByBookingId[order.bookingId]}
+                          </span>
+                        )}
                         <span
                           className={cn(
                             "rounded-full px-2 py-0.5 text-[10px] font-bold capitalize ring-1 ring-inset",

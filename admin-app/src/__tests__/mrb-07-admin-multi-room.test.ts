@@ -209,6 +209,11 @@ describe("MRB-07 — Bookings list: reservation rows with nested room stays", ()
   });
 });
 
+const mrbRoomsSectionSrc = readFileSync(
+  resolve(__dirname, "../components/MrbRoomsSection.tsx"),
+  "utf8"
+);
+
 describe("MRB-07 — action scope + deep links", () => {
   it("derives the reservation context only when there is more than one room", () => {
     // For a legacy booking or a single-room reservation there are no
@@ -235,12 +240,12 @@ describe("MRB-07 — action scope + deep links", () => {
       /if \(!selectedReservationContext\) return null;\s*\n\s*return \(/
     );
 
-    // Room-scoped actions.
+    // Room-scoped actions (Cancel Booking is now locked per surface in MRB-16:
+    // Room Actions has "Cancel Room X" and Group Actions has "Cancel all N rooms").
     for (const action of [
       "Confirm pay-at-hotel booking",
       "Confirm booking",
-      "Move / upgrade room",
-      "Cancel Booking"
+      "Move / upgrade room"
     ]) {
       expect(
         bookingsPageSrc,
@@ -249,6 +254,8 @@ describe("MRB-07 — action scope + deep links", () => {
         new RegExp(`${action.replace(/[/]/g, "\\/")}[\\s\\S]{0,80}renderActionScope\\("room"\\)`)
       );
     }
+    expect(bookingsPageSrc).toMatch(/Cancel Room \$\{selectedBooking\.roomNumber\}/);
+    expect(bookingsPageSrc).toMatch(/Cancel all \{selectedReservationContext\.roomCount\} rooms/);
 
     // Reservation-scoped actions: the folio is reservation-owned per
     // MRB-04, so money actions move the whole group's balance.
@@ -262,18 +269,16 @@ describe("MRB-07 — action scope + deep links", () => {
     }
   });
 
-  it("gives the drawer a reservation strip with one-tap room navigation", () => {
-    // The desk works a group room by room; re-finding the next room
-    // through the list each time is the friction that makes staff avoid
-    // group bookings.
-    expect(bookingsPageSrc).toMatch(/Reservation \{selectedReservationContext\.reservationRef/);
-    expect(bookingsPageSrc).toMatch(
-      /Room \{selectedReservationContext\.position\} of \{selectedReservationContext\.roomCount\}/
-    );
-    expect(bookingsPageSrc).toMatch(
-      /selectedReservationContext\.rooms\.map\(\(sibling\) => [({]/
-    );
-    expect(bookingsPageSrc).toMatch(/onClick=\{\(\) => setSelectedBooking\(sibling\)\}/);
+  it("gives the MRB drawer a reservation header and tabbed one-tap room navigation", () => {
+    // Per MRB-16 (2026-12-11): the stacked MRB drawer mounts
+    // `MrbReservationHeader` + `MrbReservationFolioBlock` + `MrbRoomsSection`
+    // with one-tap room tabs (`mrb-room-pill-${sibling.roomNumber}`).
+    expect(bookingsPageSrc).toMatch(/<MrbReservationHeader/);
+    expect(bookingsPageSrc).toMatch(/<MrbRoomsSection/);
+    expect(bookingsPageSrc).toMatch(/onSelectRoom=\{\(room\) => setSelectedBooking\(room\)\}/);
+    expect(mrbRoomsSectionSrc).toMatch(/rooms\.map\(\(sibling\) => \{/);
+    expect(mrbRoomsSectionSrc).toMatch(/data-testid=\{`mrb-room-pill-\$\{sibling\.roomNumber\}`\}/);
+    expect(mrbRoomsSectionSrc).toMatch(/onClick=\{\(\) => onSelectRoom\(sibling\)\}/);
   });
 
   it("resolves deep links by booking id, reservation id, and reservation ref", () => {
@@ -284,10 +289,10 @@ describe("MRB-07 — action scope + deep links", () => {
     expect(bookingsPageSrc).toMatch(/const reservationId = searchParams\.get\("reservationId"\)/);
     expect(bookingsPageSrc).toMatch(/const reservationRef = searchParams\.get\("reservationRef"\)/);
     // A reservation link expands the group and opens its lead room
-    // rather than dead-ending because the id is not a booking id.
+    // with Reservation Folio expanded (per MRB-16 smart default).
     expect(bookingsPageSrc).toMatch(
       /setExpandedReservationIds\(\(current\) => new Set\(current\)\.add\(resolvedReservationId\)\)/
     );
-    expect(bookingsPageSrc).toMatch(/setSelectedBooking\(reservationRooms\[0\]\)/);
+    expect(bookingsPageSrc).toMatch(/openBookingDrawer\(reservationRooms\[0\], \{ expandFolio: true \}\)/);
   });
 });

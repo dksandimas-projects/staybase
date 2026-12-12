@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useAdmin, Booking, OnsitePayment, IncidentalCharge, IncidentalChargeCategory, type StoreOrder } from "../context/AdminContext";
 // Per NBS-2026-08-08 (F1, booking-flow audit 2026-08-08): the New
@@ -148,6 +148,10 @@ import { BookingRegistrationForm } from "../components/BookingRegistrationForm";
 import { BookingEmailActions } from "../components/BookingEmailActions";
 import { IncidentalChargeList } from "../components/IncidentalChargeList";
 import { BookingStoreOrdersCard } from "../components/BookingStoreOrdersCard";
+import { MrbReservationHeader } from "../components/MrbReservationHeader";
+import { MrbReservationFolioBlock, type MrbReservationTab } from "../components/MrbReservationFolioBlock";
+import { MrbFolioRoomBreakdown } from "../components/MrbFolioRoomBreakdown";
+import { MrbRoomsSection, type MrbRoomTab } from "../components/MrbRoomsSection";
 import { CreateStoreOrderModal } from "../components/CreateStoreOrderModal";
 import {
   StoreOrderPaymentConfirmModal,
@@ -1208,7 +1212,28 @@ export function BookingsPage() {
   }, [selectedBooking?.id]);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [activeBookingSection, setActiveBookingSection] = useState<BookingDrawerSection>("overview");
+  // Per MRB-16 (2026-12-11): stacked Reservation -> Rooms drawer states (active only when selectedReservationContext !== null).
+  const [isMrbFolioExpanded, setIsMrbFolioExpanded] = useState(false);
+  const [mrbReservationTab, setMrbReservationTab] = useState<MrbReservationTab>("folio");
+  const [mrbRoomTab, setMrbRoomTab] = useState<MrbRoomTab>("overview");
   const [showEditRegistration, setShowEditRegistration] = useState(false);
+
+  const openBookingDrawer = (
+    booking: Booking,
+    opts?: { expandFolio?: boolean; roomTab?: MrbRoomTab }
+  ) => {
+    setSelectedBooking(booking);
+    setIsDrawerOpen(true);
+    if (booking.reservationId) {
+      const siblings = bookings.filter((b) => b.reservationId === booking.reservationId);
+      if (siblings.length >= 2) {
+        const anyProofPending = siblings.some((b) => b.status === "payment-uploaded");
+        setIsMrbFolioExpanded(Boolean(opts?.expandFolio || anyProofPending));
+        setMrbReservationTab("folio");
+        setMrbRoomTab(opts?.roomTab ?? "overview");
+      }
+    }
+  };
 
   // Per BR-07-P1 (2026-10-22): the selected booking's breakfast
   // selections resolved into the CANONICAL 0-based slot space
@@ -1279,8 +1304,7 @@ export function BookingsPage() {
       const match = bookings.find((booking) => booking.id === bookingId);
       if (!match) return;
       processedDeepLinkRef.current = deepLinkKey;
-      setSelectedBooking(match);
-      setIsDrawerOpen(true);
+      openBookingDrawer(match);
       return;
     }
 
@@ -1297,8 +1321,7 @@ export function BookingsPage() {
     if (resolvedReservationId) {
       setExpandedReservationIds((current) => new Set(current).add(resolvedReservationId));
     }
-    setSelectedBooking(reservationRooms[0]);
-    setIsDrawerOpen(true);
+    openBookingDrawer(reservationRooms[0], { expandFolio: true });
   }, [searchParams, bookings]);
 
   // Per fix/bookings-drawer-stale-state: the booking drawer
@@ -2570,8 +2593,7 @@ export function BookingsPage() {
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                setSelectedBooking(row.listChildBookings?.[0] || row);
-                setIsDrawerOpen(true);
+                openBookingDrawer(row.listChildBookings?.[0] || row, { expandFolio: true });
               }}
               className="min-h-[36px] px-3 inline-flex items-center gap-1 rounded-lg bg-primary-light hover:bg-primary/20 text-xs font-semibold text-primary-dark transition"
               title="Open group workspace & folio"
@@ -2595,8 +2617,7 @@ export function BookingsPage() {
             type="button"
             onClick={(e) => {
               e.stopPropagation();
-              setSelectedBooking(row);
-              setIsDrawerOpen(true);
+              openBookingDrawer(row);
             }}
             className="min-h-[36px] px-3.5 inline-flex items-center gap-1 rounded-lg bg-gray-100 hover:bg-gray-200 text-xs font-semibold text-gray-700 transition"
           >
@@ -3022,8 +3043,7 @@ export function BookingsPage() {
       toggleReservationExpanded(row.listReservationId!);
       return;
     }
-    setSelectedBooking(row);
-    setIsDrawerOpen(true);
+    openBookingDrawer(row);
   };
 
   // Store Columns
@@ -3065,8 +3085,7 @@ export function BookingsPage() {
             onClick={(e) => {
               e.stopPropagation();
               setActiveMainTab("bookings");
-              setSelectedBooking(linkedBooking);
-              setIsDrawerOpen(true);
+              openBookingDrawer(linkedBooking);
             }}
             title={`Open booking ${linkedBooking.bookingRef}`}
             className="inline-flex min-h-[36px] items-center gap-1 font-semibold text-primary hover:underline"
@@ -3249,8 +3268,7 @@ export function BookingsPage() {
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                setSelectedBooking(children[0] || row);
-                setIsDrawerOpen(true);
+                openBookingDrawer(children[0] || row, { expandFolio: true });
               }}
               className="min-h-[32px] rounded-lg bg-primary-light px-2.5 text-xs font-semibold text-primary-dark"
             >
@@ -3326,8 +3344,7 @@ export function BookingsPage() {
           aria-label={`Open actions for booking ${row.bookingRef}`}
           onClick={(e) => {
             e.stopPropagation();
-            setSelectedBooking(row);
-            setIsDrawerOpen(true);
+            openBookingDrawer(row);
           }}
           className="flex min-h-11 min-w-11 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 active:bg-gray-200"
         >
@@ -6044,6 +6061,146 @@ export function BookingsPage() {
   const renderBookingPrimaryAction = () => {
     if (!selectedBooking) return null;
 
+    // Per MRB-16 (2026-12-11): scope-aware sticky footer CTA for multi-room reservations.
+    if (selectedReservationContext) {
+      const anyProofPending = selectedReservationContext.rooms.some(
+        (room) => room.status === "payment-uploaded"
+      );
+      const anyCollectibleRoom = selectedReservationContext.rooms.some((room) =>
+        ["confirmed", "checked-in", "checked-out"].includes(room.status)
+      );
+
+      if (isMrbFolioExpanded && anyProofPending) {
+        if (mrbReservationTab !== "folio") {
+          return (
+            <button
+              type="button"
+              onClick={() => setMrbReservationTab("folio")}
+              className="inline-flex min-h-[44px] w-full items-center justify-center rounded-lg bg-green-600 px-4 text-xs font-bold text-white shadow-sm transition hover:bg-green-700 active:scale-95"
+            >
+              Review proof in Reservation Folio
+            </button>
+          );
+        }
+        return (
+          <button
+            type="button"
+            onClick={openVerifyPaymentModal}
+            disabled={selectedVerifyScopeIdgBlocked}
+            aria-disabled={selectedVerifyScopeIdgBlocked}
+            title={
+              selectedVerifyScopeIdgBlocked
+                ? "Verify the senior/PWD ID in the affected room's Check-in tab before verifying payment"
+                : "Verify the uploaded proof and record the payment"
+            }
+            className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-lg bg-green-600 px-4 text-xs font-bold text-white shadow-sm transition hover:bg-green-700 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <ShieldCheck size={15} aria-hidden="true" />
+            Verify & Record Payment
+          </button>
+        );
+      }
+
+      if (
+        isMrbFolioExpanded &&
+        mrbReservationTab === "folio" &&
+        anyCollectibleRoom &&
+        selectedBookingFolio &&
+        selectedBookingFolio.balance > 0
+      ) {
+        return (
+          <button
+            type="button"
+            onClick={() => openRecordPaymentForBalance(selectedBookingFolio.balance)}
+            className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 text-xs font-bold text-white shadow-sm transition hover:bg-primary-dark active:scale-95"
+          >
+            <CreditCard size={15} aria-hidden="true" />
+            Collect reservation balance ({formatPrice(selectedBookingFolio.balance)})
+          </button>
+        );
+      }
+
+      if (selectedBooking.status === "pending") {
+        return (
+          <button
+            type="button"
+            onClick={() => handleStatusTransition("confirmed")}
+            className="inline-flex min-h-[44px] w-full items-center justify-center rounded-lg bg-green-600 px-4 text-xs font-bold text-white shadow-sm transition hover:bg-green-700 active:scale-95"
+          >
+            Confirm Room {selectedBooking.roomNumber}
+          </button>
+        );
+      }
+
+      if (selectedBooking.status === "payment-uploaded") {
+        return (
+          <button
+            type="button"
+            onClick={() => {
+              setIsMrbFolioExpanded(true);
+              setMrbReservationTab("folio");
+            }}
+            className="inline-flex min-h-[44px] w-full items-center justify-center rounded-lg bg-green-600 px-4 text-xs font-bold text-white shadow-sm transition hover:bg-green-700 active:scale-95"
+          >
+            Expand Folio to verify payment
+          </button>
+        );
+      }
+
+      if (selectedBooking.status === "payment-confirmed") {
+        return (
+          <button
+            type="button"
+            onClick={() => setShowConfirmBooking(true)}
+            className="inline-flex min-h-[44px] w-full items-center justify-center rounded-lg bg-primary px-4 text-xs font-bold text-white shadow-sm transition hover:bg-primary-dark active:scale-95"
+          >
+            Confirm Room {selectedBooking.roomNumber}
+          </button>
+        );
+      }
+
+      if (selectedBooking.status === "confirmed") {
+        return (
+          <button
+            type="button"
+            onClick={() => setShowConfirmCheckIn(true)}
+            disabled={!selectedBookingCheckInReadiness?.ready}
+            className="inline-flex min-h-[44px] w-full items-center justify-center rounded-lg bg-primary px-4 text-xs font-bold text-white shadow-sm transition hover:bg-primary-dark active:scale-95 disabled:bg-gray-300 disabled:text-gray-500 disabled:shadow-none disabled:active:scale-100"
+          >
+            {selectedBookingCheckInReadiness?.ready
+              ? `Check in Room ${selectedBooking.roomNumber}`
+              : "Complete check-in requirements"}
+          </button>
+        );
+      }
+
+      if (selectedBooking.status === "checked-in") {
+        return (
+          <button
+            type="button"
+            onClick={() => {
+              setUnpaidCheckoutReason("");
+              setUnpaidCheckoutError(null);
+              setUnpaidCheckoutBlocked(false);
+              setUnpaidCheckoutBlockMessage("");
+              setShowConfirmCheckOut(true);
+            }}
+            className={`inline-flex min-h-[44px] w-full items-center justify-center rounded-lg px-4 text-xs font-bold text-white shadow-sm transition active:scale-95 ${
+              selectedBookingFolio && selectedBookingFolio.balance > 0
+                ? "bg-orange-600 hover:bg-orange-700"
+                : "bg-gray-900 hover:bg-black"
+            }`}
+          >
+            {selectedBookingFolio && selectedBookingFolio.balance > 0
+              ? `Check out Room ${selectedBooking.roomNumber} — ${formatPrice(selectedBookingFolio.balance)} due`
+              : `Check out Room ${selectedBooking.roomNumber}`}
+          </button>
+        );
+      }
+
+      return null;
+    }
+
     if (selectedBooking.status === "pending") {
       return (
         <button
@@ -6887,205 +7044,662 @@ export function BookingsPage() {
 
       {/* Booking Detail Drawer (D-01) */}
       <Drawer
-        title={selectedBooking ? `Booking ${selectedBooking.bookingRef}` : ""}
+        title={
+          selectedBooking
+            ? selectedReservationContext
+              ? `Reservation ${selectedReservationContext.reservationRef || selectedBooking.bookingRef}`
+              : `Booking ${selectedBooking.bookingRef}`
+            : ""
+        }
         open={isDrawerOpen}
         onClose={() => setIsDrawerOpen(false)}
         className="max-w-[1120px]"
         footer={selectedBooking ? (
           <BookingDrawerActionFooter
             primaryAction={renderBookingPrimaryAction()}
-            onMoreActions={() => setActiveBookingSection("more")}
-            moreActionsActive={activeBookingSection === "more"}
+            onMoreActions={() => {
+              if (selectedReservationContext) {
+                setIsMrbFolioExpanded(true);
+                setMrbReservationTab("actions");
+              } else {
+                setActiveBookingSection("more");
+              }
+            }}
+            moreActionsActive={
+              selectedReservationContext
+                ? isMrbFolioExpanded && mrbReservationTab === "actions"
+                : activeBookingSection === "more"
+            }
           />
         ) : undefined}
       >
-        {selectedBooking && (
-          <div className={activeBookingSection === "folio"
+        {selectedBooking && (() => {
+          const isMrbDrawer = Boolean(selectedReservationContext);
+          const effectiveRoomSection: BookingDrawerSection = selectedReservationContext
+            ? (mrbRoomTab === "actions" ? "more" : mrbRoomTab)
+            : activeBookingSection;
+
+          const mrbReservationHeader = selectedReservationContext
+            ? reservationsMap.get(selectedReservationContext.reservationId)
+            : undefined;
+          const mrbReservationPaid = selectedReservationContext
+            ? (mrbReservationHeader
+                ? (reservationPaidAmount[selectedReservationContext.reservationId] || 0)
+                : selectedReservationContext.rooms.reduce((sum, child) => {
+                    const folio = getBookingFolio(child);
+                    return sum + Math.max(0, (folio.grandTotal || 0) - folio.balance);
+                  }, 0))
+            : 0;
+          const mrbReservationTotal = selectedReservationContext
+            ? (selectedBookingFolio?.grandTotal ??
+                (mrbReservationHeader
+                  ? mrbReservationHeader.totalPrice
+                  : selectedReservationContext.rooms.reduce(
+                      (sum, child) => sum + (child.totalPrice || 0),
+                      0
+                    )))
+            : 0;
+          const mrbReservationBalance = selectedReservationContext
+            ? (selectedBookingFolio?.balance ?? Math.max(0, mrbReservationTotal - mrbReservationPaid))
+            : 0;
+          const mrbAnyProofPending = Boolean(
+            selectedReservationContext?.rooms.some((r) => r.status === "payment-uploaded")
+          );
+          const mrbRoomNumberByBookingId = selectedReservationContext
+            ? Object.fromEntries(
+                selectedReservationContext.rooms.map((room) => [room.id, room.roomNumber])
+              )
+            : undefined;
+          const mrbReservationStoreOrders = selectedReservationContext
+            ? storeOrders.filter(
+                (order) =>
+                  order.bookingId &&
+                  selectedReservationContext.rooms.some((room) => room.id === order.bookingId)
+              )
+            : [];
+          const mrbAnyActiveRoom = Boolean(
+            selectedReservationContext?.rooms.some(
+              (room) => room.status !== "cancelled" && room.status !== "checked-out"
+            )
+          );
+          const mrbAnyOrderableRoom = selectedReservationContext?.rooms.find(
+            (room) => room.status !== "cancelled"
+          );
+          const mrbProofRoom = selectedReservationContext?.rooms.find((room) => Boolean(room.paymentProofUrl))
+            || selectedBooking;
+
+          const wrapRoomPanels = (panels: ReactNode) => {
+            if (!selectedReservationContext) return panels;
+            return (
+              <MrbRoomsSection
+                rooms={selectedReservationContext.rooms}
+                selectedRoom={selectedBooking}
+                onSelectRoom={(room) => setSelectedBooking(room)}
+                activeTab={mrbRoomTab}
+                onTabChange={(tab) => setMrbRoomTab(tab)}
+                cancellationLiabilitySlot={
+                  selectedBooking.status === "cancelled" ? (
+                    <CancellationLiabilityPanel
+                      liability={selectedBooking.cancellationLiability || null}
+                      bookingId={selectedBooking.id}
+                      reservationId={selectedBooking.reservationId || null}
+                      isAdmin={currentUser?.role === "admin"}
+                      onOpenRefundModal={openLiabilityRefundModal}
+                      onOpenExceptionModal={() => setShowExceptionModal(true)}
+                      refreshKey={liabilitySnapshotKey}
+                    />
+                  ) : null
+                }
+              >
+                {panels}
+              </MrbRoomsSection>
+            );
+          };
+
+          return (
+          <div className={!isMrbDrawer && activeBookingSection === "folio"
             ? "flow-root space-y-6 text-sm"
             : "space-y-6 text-sm"
           }>
-            {/* Per MRB-07 (2026-08-02, per decision #159): the
-                reservation strip. A room inside a multi-room
-                reservation always shows which reservation it belongs
-                to, its position in the group, and one-tap navigation to
-                the sibling rooms — the desk works a group room by room,
-                and re-finding the next room through the list each time
-                is the friction that makes staff avoid group bookings.
-                Absent entirely for single-room and legacy bookings. */}
+            {/* Per MRB-16 (2026-12-11): stacked Reservation -> Rooms hierarchy for N > 1 reservations.
+                Single-room (N = 1) and legacy bookings bypass this completely and keep the flat 7-tab workspace. */}
             {selectedReservationContext && (
-              <div className="rounded-xl border border-gray-200 bg-gray-50/80 px-3.5 py-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-xs font-bold text-gray-800">
-                      Reservation {selectedReservationContext.reservationRef || "—"}
-                    </span>
-                    <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-semibold text-gray-500 ring-1 ring-inset ring-gray-200">
-                      Room {selectedReservationContext.position} of {selectedReservationContext.roomCount}
-                    </span>
-                  </div>
-                  {(() => {
-                    const reservationId = selectedReservationContext.reservationId;
-                    const reservationHeader = reservationsMap.get(reservationId);
-                    const paidAmount = reservationPaidAmount[reservationId] || 0;
-                    const reservationTotal = reservationHeader
-                      ? reservationHeader.totalPrice
-                      : selectedReservationContext.rooms.reduce(
-                          (sum, child) => sum + (child.totalPrice || 0),
-                          0
-                        );
-                    const reservationPaid = reservationHeader
-                      ? paidAmount
-                      : selectedReservationContext.rooms.reduce(
-                          (sum, child) => {
-                            const folio = getBookingFolio(child);
-                            return sum + Math.max(0, (folio.grandTotal || 0) - folio.balance);
-                          },
-                          0
-                        );
-                    const reservationBalance = Math.max(0, reservationTotal - reservationPaid);
-                    return (
-                      <div
-                        data-testid="reservation-strip-money"
-                        className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-white px-2.5 py-1 text-[11px] ring-1 ring-inset ring-gray-200"
-                        aria-label="Reservation money"
-                      >
-                        <span className="text-[9px] font-bold uppercase tracking-wider text-gray-400">
-                          All {selectedReservationContext.roomCount} rooms
-                        </span>
-                        <span className="text-gray-600">
-                          Total <strong className="font-bold text-gray-900">{formatPrice(reservationTotal)}</strong>
-                        </span>
-                        <span className="text-gray-600">
-                          Paid <strong className="font-bold text-gray-900">{formatPrice(reservationPaid)}</strong>
-                        </span>
-                        <span className="text-gray-600">
-                          Balance{" "}
-                          <strong className={cn(
-                            "font-bold",
-                            reservationBalance > 0 ? "text-amber-700" : "text-status-green-text"
-                          )}>
-                            {formatPrice(reservationBalance)}
-                          </strong>
-                        </span>
-                      </div>
-                    );
-                  })()}
-                </div>
-                {(() => {
-                  const reservationId = selectedReservationContext.reservationId;
-                  const reservationHeader = reservationsMap.get(reservationId);
-                  const actualRange = reservationHeader?.actualDateRange;
-                  if (!actualRange || !actualRange.isDivergent) return null;
-                  const earliestStr = formatShortDate(actualRange.earliestCheckIn);
-                  const latestStr = formatShortDate(actualRange.latestCheckOut);
-                  return (
-                    <div
-                      data-testid="reservation-strip-actual-range"
-                      className="mt-1.5 flex items-center gap-1.5 rounded-md bg-white px-2 py-1 ring-1 ring-inset ring-amber-200"
-                      aria-label="Reservation actual range"
-                      title={
-                        selectedReservationContext.rooms
-                          .map((sibling) => `Room ${sibling.roomNumber}: ${formatShortDate(sibling.checkIn)} – ${formatShortDate(sibling.checkOut)}`)
-                          .join("\n") || "Per-room dates available"
-                      }
-                    >
-                      <p className="text-[8px] font-bold uppercase tracking-wider text-gray-400">Actual range</p>
-                      <p className="text-xs font-bold text-gray-900">{earliestStr} → {latestStr}</p>
-                      <span className="inline-flex items-center rounded-full bg-amber-50 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-amber-800 ring-1 ring-inset ring-amber-200">
-                        varies by room
-                      </span>
-                    </div>
-                  );
-                })()}
-                <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap gap-1.5">
-                    {selectedReservationContext.rooms.map((sibling) => {
-                      const isCurrent = sibling.id === selectedBooking.id;
-                      const dotColor =
-                        sibling.status === "checked-in"
-                          ? "bg-emerald-500"
-                          : sibling.status === "confirmed" || sibling.status === "payment-confirmed"
-                            ? "bg-sky-500"
-                            : sibling.status === "cancelled"
-                              ? "bg-red-400"
-                              : sibling.status === "checked-out"
-                                ? "bg-gray-400"
-                                : "bg-amber-400";
-                      const siblingTypeLabel = sibling.roomType
-                        ? sibling.roomType.replace(/-/g, " ")
-                        : "";
-                      return (
-                        <button
-                          key={sibling.id}
-                          type="button"
-                          data-testid={`mrb-room-pill-${sibling.roomNumber}`}
-                          onClick={() => setSelectedBooking(sibling)}
-                          aria-current={isCurrent ? "true" : undefined}
-                          title={`Room ${sibling.roomNumber} (${sibling.status.replace(/-/g, " ")})`}
-                          className={cn(
-                            "inline-flex min-h-[34px] items-center gap-1.5 rounded-lg px-2.5 text-[11px] font-semibold transition",
-                            isCurrent
-                              ? "bg-primary text-white shadow-sm"
-                              : "bg-white text-gray-700 ring-1 ring-gray-200 hover:bg-gray-100"
+              <>
+                {/* Section 1: Persistent Reservation Header */}
+                <MrbReservationHeader
+                  reservationRef={selectedReservationContext.reservationRef}
+                  rooms={selectedReservationContext.rooms}
+                  reservationHeader={mrbReservationHeader}
+                  bookingPreferencesCatalog={bookingPreferencesCatalog}
+                />
+
+                {/* Section 2: Collapsible Reservation Folio & Group Block */}
+                <MrbReservationFolioBlock
+                  roomCount={selectedReservationContext.roomCount}
+                  reservationTotal={mrbReservationTotal}
+                  reservationPaid={mrbReservationPaid}
+                  reservationBalance={mrbReservationBalance}
+                  needsPaymentReview={mrbAnyProofPending}
+                  expanded={isMrbFolioExpanded}
+                  onToggleExpanded={() => setIsMrbFolioExpanded((prev) => !prev)}
+                  activeTab={mrbReservationTab}
+                  onTabChange={(tab) => setMrbReservationTab(tab)}
+                >
+                  {mrbReservationTab === "folio" && (
+                    <div className="space-y-4">
+                      {/* Reservation Folio Summary + Uploaded proof */}
+                      <div className="grid gap-4 lg:grid-cols-[1fr_1.4fr]">
+                        <div className="space-y-4 rounded-card border border-gray-200 bg-white p-4 shadow-sm">
+                          <div>
+                            <h2 className="text-sm font-bold text-gray-950">Reservation folio summary</h2>
+                            <p className="mt-1 text-[11px] text-gray-500">
+                              Combined charges and collections across all {selectedReservationContext.roomCount} rooms.
+                            </p>
+                          </div>
+
+                          <div className="grid grid-cols-3 gap-2.5">
+                            <div className="rounded-lg bg-gray-50 px-3 py-2 text-center">
+                              <p className="text-[9px] font-bold uppercase tracking-widest text-gray-500">Total</p>
+                              <p className="mt-0.5 text-base font-heading font-bold text-gray-950">
+                                {formatPrice(mrbReservationTotal)}
+                              </p>
+                            </div>
+                            <div className="rounded-lg bg-gray-50 px-3 py-2 text-center">
+                              <p className="text-[9px] font-bold uppercase tracking-widest text-gray-500">Paid</p>
+                              <p className="mt-0.5 text-base font-heading font-bold text-emerald-700">
+                                {formatPrice(selectedBookingFolio?.paymentsTotal ?? mrbReservationPaid)}
+                              </p>
+                            </div>
+                            <div
+                              className={`rounded-lg px-3 py-2 text-center ${
+                                mrbReservationBalance > 0
+                                  ? "bg-red-50"
+                                  : mrbReservationBalance < 0
+                                    ? "bg-amber-50"
+                                    : "bg-emerald-50"
+                              }`}
+                            >
+                              <p
+                                className={`text-[9px] font-bold uppercase tracking-widest ${
+                                  mrbReservationBalance > 0
+                                    ? "text-red-800"
+                                    : mrbReservationBalance < 0
+                                      ? "text-amber-800"
+                                      : "text-emerald-800"
+                                }`}
+                              >
+                                {mrbReservationBalance > 0 ? "Balance" : mrbReservationBalance < 0 ? "Overpaid" : "Settled"}
+                              </p>
+                              <p
+                                className={`mt-0.5 text-base font-heading font-bold ${
+                                  mrbReservationBalance > 0
+                                    ? "text-red-600"
+                                    : mrbReservationBalance < 0
+                                      ? "text-amber-700"
+                                      : "text-emerald-700"
+                                }`}
+                              >
+                                {formatPrice(Math.abs(mrbReservationBalance))}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="rounded-lg border border-gray-200 bg-gray-50/60 p-3 text-xs">
+                            <h3 className="font-bold text-gray-900">Charge breakdown</h3>
+                            <div className="mt-2.5 space-y-1.5 text-gray-600">
+                              <div className="flex items-center justify-between gap-4">
+                                <span>Rooms and booked add-ons</span>
+                                <span className="font-semibold text-gray-900">{formatPrice(selectedFolioBaseTotal)}</span>
+                              </div>
+                              {(selectedBookingFolio?.otherAddOnTotal ?? 0) > 0 && (
+                                <div className="flex items-center justify-between gap-4">
+                                  <span>Other add-ons</span>
+                                  <span className="font-semibold text-gray-900">
+                                    {formatPrice(selectedBookingFolio?.otherAddOnTotal ?? 0)}
+                                  </span>
+                                </div>
+                              )}
+                              <div className="flex items-center justify-between gap-4">
+                                <span>Store charges billed to room</span>
+                                <span className="font-semibold text-gray-900">
+                                  {formatPrice(selectedBookingFolio?.storeTotal ?? 0)}
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-between gap-4">
+                                <span>Incidental charges</span>
+                                <span className="font-semibold text-gray-900">
+                                  {formatPrice(selectedBookingFolio?.chargesTotal ?? 0)}
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-between gap-4 border-t border-gray-200 pt-2 font-bold text-gray-950">
+                                <span>Reservation folio total</span>
+                                <span>{formatPrice(mrbReservationTotal)}</span>
+                              </div>
+                            </div>
+                          </div>
+
+                          {mrbProofRoom.paymentProofUrl && (
+                            <div className="space-y-2.5">
+                              <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-gray-400">
+                                <CreditCard size={14} className="text-primary" />
+                                Uploaded proof
+                              </h3>
+                              {isPaymentVerified(mrbProofRoom) || (!mrbAnyProofPending && mrbProofRoom.status === "confirmed") || mrbProofRoom.paymentRejectionReason ? (
+                                <div className="flex items-center justify-between rounded-lg border border-gray-200 bg-white px-3.5 py-2.5">
+                                  <div className="space-y-0.5 text-xs">
+                                    <p className="font-semibold text-gray-800">
+                                      {mrbProofRoom.paymentMethod ? getOnsitePaymentMethodLabel(mrbProofRoom.paymentMethod) : "Not specified"} · {selectedBookingLatestReference || "No reference"}
+                                    </p>
+                                    <p className="text-[10px] text-gray-400">
+                                      {isPaymentVerified(mrbProofRoom)
+                                        ? "Verified"
+                                        : mrbProofRoom.paymentRejectionReason
+                                          ? `Rejected: ${mrbProofRoom.paymentRejectionReason}`
+                                          : "Pending"}
+                                    </p>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => setImagePreview({ title: `Payment proof for ${selectedReservationContext.reservationRef || mrbProofRoom.bookingRef}`, url: mrbProofRoom.paymentProofUrl ?? "" })}
+                                    className="min-h-[44px] rounded-lg border border-gray-250 bg-white px-3 text-[10px] font-bold text-gray-700 hover:bg-gray-50"
+                                  >
+                                    <Eye size={13} className="inline mr-1" />
+                                    View proof
+                                  </button>
+                                </div>
+                              ) : (
+                                <div className="rounded-lg border border-gray-200 bg-white p-3.5 space-y-2.5">
+                                  <div className="grid gap-3 sm:grid-cols-[96px_1fr]">
+                                    <button
+                                      type="button"
+                                      onClick={() => setImagePreview({ title: `Payment proof for ${selectedReservationContext.reservationRef || mrbProofRoom.bookingRef}`, url: mrbProofRoom.paymentProofUrl ?? "" })}
+                                      className="block overflow-hidden rounded-lg border border-gray-200 bg-gray-50"
+                                    >
+                                      <img
+                                        src={mrbProofRoom.paymentProofUrl}
+                                        alt={`Payment proof for ${selectedReservationContext.reservationRef || mrbProofRoom.bookingRef}`}
+                                        className="h-24 w-full object-cover"
+                                      />
+                                    </button>
+                                    <div className="flex flex-col justify-center gap-2 text-xs text-gray-600">
+                                      <p className="font-semibold text-gray-900">
+                                        Method: {mrbProofRoom.paymentMethod ? getOnsitePaymentMethodLabel(mrbProofRoom.paymentMethod) : "Not specified"}
+                                      </p>
+                                      {selectedVerifyScopeIdgBlocked && (
+                                        <div
+                                          role="alert"
+                                          data-testid="mrb-idg-jump-banner"
+                                          className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-[10px] text-amber-900 space-y-1.5"
+                                        >
+                                          <p className="font-bold uppercase tracking-wider text-amber-800">
+                                            Senior/PWD ID pending verification
+                                          </p>
+                                          <div className="flex flex-wrap gap-1.5">
+                                            {selectedReservationContext.rooms
+                                              .filter((r) => (r.discountType === "senior" || r.discountType === "pwd") && r.discountVerified !== true && r.discountRejected !== true)
+                                              .map((unverifiedRoom) => (
+                                                <button
+                                                  key={unverifiedRoom.id}
+                                                  type="button"
+                                                  onClick={() => {
+                                                    setSelectedBooking(unverifiedRoom);
+                                                    setIsMrbFolioExpanded(false);
+                                                    setMrbRoomTab("check-in");
+                                                  }}
+                                                  className="inline-flex min-h-[32px] items-center gap-1 rounded-md bg-amber-200/80 px-2.5 text-[10px] font-bold text-amber-950 hover:bg-amber-300/80"
+                                                >
+                                                  Verify ID in Room {unverifiedRoom.roomNumber} →
+                                                </button>
+                                              ))}
+                                          </div>
+                                        </div>
+                                      )}
+                                      {mrbAnyProofPending && (
+                                        <button
+                                          type="button"
+                                          onClick={openVerifyPaymentModal}
+                                          disabled={selectedVerifyScopeIdgBlocked}
+                                          aria-disabled={selectedVerifyScopeIdgBlocked}
+                                          className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-lg bg-green-600 px-3 text-[10px] font-bold text-white transition hover:bg-green-700 disabled:cursor-not-allowed disabled:opacity-50"
+                                        >
+                                          <ShieldCheck size={13} />
+                                          Verify & Record Payment
+                                        </button>
+                                      )}
+                                      <button
+                                        type="button"
+                                        onClick={() => setImagePreview({ title: `Payment proof for ${selectedReservationContext.reservationRef || mrbProofRoom.bookingRef}`, url: mrbProofRoom.paymentProofUrl ?? "" })}
+                                        className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-lg border border-gray-250 bg-white px-3 text-[10px] font-bold text-gray-700 transition hover:bg-gray-50"
+                                      >
+                                        <Eye size={13} />
+                                        View proof
+                                      </button>
+                                    </div>
+                                  </div>
+                                </div>
+                              )}
+                            </div>
                           )}
-                        >
-                          <span
-                            className={cn(
-                              "h-2 w-2 rounded-full",
-                              isCurrent ? "bg-white" : dotColor
-                            )}
-                            aria-hidden="true"
+
+                          {selectedReservationContext.rooms.some((r) => r.status === "checked-in" || r.status === "checked-out") && (
+                            <div className="border-t border-gray-200 pt-3">
+                              <button
+                                type="button"
+                                onClick={printBookingReceiptPDF}
+                                className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-lg border border-gray-250 bg-white px-3 text-xs font-bold text-gray-700 hover:bg-gray-50"
+                              >
+                                <FileText size={13} />
+                                Print reservation receipt PDF
+                              </button>
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="space-y-4">
+                          {/* Per-Room Breakdown (nightly rate, discount, re-verify, rewards) */}
+                          <MrbFolioRoomBreakdown
+                            rooms={selectedReservationContext.rooms}
+                            isDivergentDates={Boolean(mrbReservationHeader?.actualDateRange?.isDivergent)}
+                            reschedulableStatuses={RESCHEDULABLE_STATUSES}
+                            onApplyDiscount={(room) => {
+                              setSelectedBooking(room);
+                              setStaffDiscountType("");
+                              setStaffVoucherCode("");
+                              setShowDiscountForm(true);
+                            }}
+                            onReverifyDiscount={(room) => {
+                              setSelectedBooking(room);
+                              setShowReverifyDiscountConfirm(true);
+                            }}
+                            onJumpToRoomCheckIn={(room) => {
+                              setSelectedBooking(room);
+                              setIsMrbFolioExpanded(false);
+                              setMrbRoomTab("check-in");
+                            }}
+                            renderRateBreakdown={(room) =>
+                              room.rateBreakdown ? (
+                                <AdminPriceBreakdown
+                                  breakdown={room.rateBreakdown}
+                                  total={room.totalPrice}
+                                  originalTotalPrice={room.originalTotalPrice}
+                                  discountType={room.discountType}
+                                  discountPct={room.discountPct}
+                                  discountRejected={room.discountRejected}
+                                  vatEnabled={isVatEnabled(hotelConfig.vatConfig)}
+                                />
+                              ) : null
+                            }
+                            renderRoomRewards={(room) =>
+                              room.memberId && ["confirmed", "checked-in", "checked-out"].includes(room.status) ? (
+                                <div className="rounded-lg border border-primary/20 bg-primary-light/30 p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                                  <div>
+                                    <p className="font-bold text-gray-900">Spark Rewards (Room {room.roomNumber})</p>
+                                    <p className="text-[11px] text-gray-600">
+                                      {room.pointsRedeemed > 0
+                                        ? `${room.pointsRedeemed} pts redeemed (${formatPrice(room.pointsRedeemedValue || 0)} off)`
+                                        : "No points redeemed on this room yet."}
+                                    </p>
+                                  </div>
+                                  {room.id !== selectedBooking.id && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setSelectedBooking(room)}
+                                      className="min-h-[34px] rounded-lg border border-primary/30 bg-white px-2.5 text-[11px] font-bold text-primary-dark hover:bg-primary-light"
+                                    >
+                                      Select room to manage points
+                                    </button>
+                                  )}
+                                </div>
+                              ) : null
+                            }
                           />
-                          <span>Room {sibling.roomNumber}</span>
-                          {siblingTypeLabel && (
-                            <span className={cn("capitalize text-[10px]", isCurrent ? "text-white/80" : "text-gray-400")}>
-                              · {siblingTypeLabel}
-                            </span>
+
+                          {/* Re-verify rejected discount ConfirmForm (shared with MRB Folio) */}
+                          {showReverifyDiscountConfirm && selectedBooking.discountRejected && (
+                            <ConfirmForm
+                              title="Re-verify this rejected discount?"
+                              message={
+                                <div className="space-y-3 text-xs text-gray-700">
+                                  <p>
+                                    Room {selectedBooking.roomNumber}&apos;s <strong>{selectedBooking.discountType?.toUpperCase()}</strong> discount was rejected.
+                                  </p>
+                                  <p className="rounded-lg border border-amber-200 bg-amber-50/60 px-3 py-2 leading-relaxed">
+                                    <strong>{staffNameFor(staffNameMap, selectedBooking.discountRejectedBy, "Staff")}</strong> · {selectedBooking.discountRejectionReason || "No reason recorded"}
+                                  </p>
+                                  <p className="text-gray-600">
+                                    Confirming marks this ID as verified and restores the discount on the folio.
+                                  </p>
+                                </div>
+                              }
+                              confirmLabel="Re-verify and restore discount"
+                              cancelLabel="Back"
+                              variant="primary"
+                              onConfirm={async () => {
+                                try {
+                                  const updatedFields = {
+                                    discountVerified: true,
+                                    discountVerifiedBy: currentUser?.uid || "",
+                                    discountRejected: false
+                                  };
+                                  const bookingDocRef = doc(db, "bookings", selectedBooking.id);
+                                  await updateDoc(bookingDocRef, {
+                                    ...updatedFields,
+                                    updatedAt: serverTimestamp()
+                                  });
+                                  syncSelectedBooking(updatedFields);
+                                  toast.success("Discount re-verified", `Verified by ${currentUser?.email || "staff"}`);
+                                  setShowReverifyDiscountConfirm(false);
+                                } catch (err: any) {
+                                  console.error("Failed to re-verify discount:", err);
+                                  toast.error("Failed to re-verify discount", err.message);
+                                }
+                              }}
+                              onCancel={() => setShowReverifyDiscountConfirm(false)}
+                            />
                           )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-400">
-                    Actions below apply to this room unless marked
-                  </span>
-                </div>
-              </div>
+
+                          {/* Payment History (Reservation-wide) */}
+                          <div className="space-y-3 rounded-card border border-gray-200 bg-white p-4">
+                            <div>
+                              <h3 className="text-xs font-bold text-gray-900">Payment history</h3>
+                              <p className="mt-0.5 text-[11px] text-gray-500">Immutable onsite collections and refunds for this reservation.</p>
+                            </div>
+                            {selectedBookingPayments.length > 0 ? (
+                              <div className="divide-y divide-gray-100 rounded-lg border border-gray-200 bg-gray-50/50 p-3 space-y-2">
+                                {selectedBookingPayments.map((pay) => (
+                                  <div key={pay.id} className="pt-2 first:pt-0 flex justify-between items-center text-xs">
+                                    <div>
+                                      <p className="font-semibold text-gray-800">
+                                        {pay.type === "refund" ? `Refund — ${pay.reason || pay.note}` : pay.note || "Onsite Payment"}
+                                      </p>
+                                      <p className="text-[9px] text-gray-400">
+                                        {pay.recordedAt.split("T")[0]} via {getOnsitePaymentMethodLabel(pay.method)}
+                                        {pay.transactionReference ? ` · Ref: ${pay.transactionReference}` : ""}
+                                        {pay.approvedBy ? ` · approved by ${pay.approvedBy}` : ""}
+                                      </p>
+                                    </div>
+                                    <span className={`font-bold ${pay.type === "refund" ? "text-red-600" : "text-green-700"}`}>
+                                      {pay.amount >= 0 ? "+" : ""}{formatPrice(pay.amount)}
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            ) : (
+                              <p className="rounded-lg border border-dashed border-gray-200 bg-gray-50 px-3 py-2.5 text-xs text-gray-500">
+                                No onsite payments recorded.
+                              </p>
+                            )}
+                            <div className="flex flex-wrap gap-2">
+                              {selectedReservationContext.rooms.some((r) => ["confirmed", "checked-in", "checked-out"].includes(r.status)) && mrbReservationBalance <= 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => openRecordPaymentForBalance(mrbReservationBalance)}
+                                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-gray-250 bg-white px-4 text-xs font-bold text-gray-700 hover:bg-gray-50"
+                                >
+                                  <CreditCard size={13} />
+                                  Record payment
+                                </button>
+                              )}
+                              {currentUser?.role === "admin" && selectedBookingPayments.some((payment) => payment.amount > 0) && (
+                                <button
+                                  type="button"
+                                  onClick={() => { setRefundAmount(""); setRefundMethod("cash"); setRefundReason(""); setShowRefundModal(true); }}
+                                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-red-200 bg-white px-4 text-xs font-bold text-red-700 hover:bg-red-50"
+                                >
+                                  <CreditCard size={13} />
+                                  Record Refund
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* All-Rooms Spark Essentials Store Orders (room-badged) */}
+                          <BookingStoreOrdersCard
+                            booking={mrbAnyOrderableRoom || selectedBooking}
+                            orders={mrbReservationStoreOrders}
+                            roomNumberByBookingId={mrbRoomNumberByBookingId}
+                            onOpenOrder={(order) => {
+                              setSelectedOrder(order);
+                              setIsOrderDrawerOpen(true);
+                            }}
+                            onBillOrder={async (orderId) => {
+                              await billStoreOrder(orderId);
+                              toast.success("Order billed to folio", "The reservation balance now reflects this Spark Essentials order.");
+                            }}
+                            onNewOrder={() => {
+                              setCreateStoreOrderBooking(
+                                selectedBooking.status !== "cancelled"
+                                  ? selectedBooking
+                                  : (mrbAnyOrderableRoom || selectedBooking)
+                              );
+                              setShowCreateStoreOrderModal(true);
+                            }}
+                          />
+
+                          {/* Incidental Charges (Reservation-wide) */}
+                          <IncidentalChargeList
+                            charges={selectedBookingCharges}
+                            booking={selectedBooking}
+                            chargeToVoid={chargeToVoid}
+                            onAddCharge={() => { setChargeCategory("other"); setChargeLabel(""); setChargeAmount(""); setChargeNote(""); setShowChargeModal(true); }}
+                            onSetChargeToVoid={setChargeToVoid}
+                            onVoidCharge={handleVoidCharge}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {mrbReservationTab === "history" && (
+                    <BookingHistoryTab
+                      booking={selectedBooking}
+                      rooms={selectedReservationContext.rooms}
+                      charges={selectedBookingCharges}
+                      payments={selectedBookingPayments}
+                      storeOrders={mrbReservationStoreOrders}
+                      active={isMrbFolioExpanded && mrbReservationTab === "history"}
+                    />
+                  )}
+
+                  {mrbReservationTab === "actions" && (
+                    <div className="space-y-4">
+                      <div className="space-y-2.5 rounded-card border border-gray-200 bg-white p-4">
+                        <h3 className="text-xs font-bold text-gray-900">Group reservation actions</h3>
+                        <p className="text-[11px] text-gray-500">
+                          Actions here apply to the entire reservation ({selectedReservationContext.roomCount} rooms).
+                        </p>
+
+                        {mrbAnyProofPending && mrbReservationBalance > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setConfirmWithBalanceContext({
+                                booking: selectedBooking,
+                                currentBalance: Math.max(0, mrbReservationBalance)
+                              });
+                            }}
+                            className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-primary/30 bg-primary/5 px-4 text-xs font-bold text-primary transition hover:bg-primary/10"
+                          >
+                            <ShieldCheck size={15} className="text-primary" aria-hidden="true" />
+                            Confirm with Balance
+                          </button>
+                        )}
+
+                        {!selectedReservationContext && selectedBooking.reservationId && RESCHEDULABLE_STATUSES.includes(selectedBooking.status) && !showAddRoomForm && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAddRoomRoomId("");
+                              setAddRoomNumAdults(1);
+                              setAddRoomNumChildren(0);
+                              setAddRoomExtraBedCount(0);
+                              setShowAddRoomForm(true);
+                            }}
+                            className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-gray-250 bg-white px-4 text-xs font-bold text-gray-700 transition hover:bg-gray-50"
+                            data-testid="add-room-button"
+                          >
+                            <Plus size={15} className="text-primary" aria-hidden="true" />
+                            Add room to this reservation
+                          </button>
+                        )}
+
+                        {mrbAnyActiveRoom && (
+                          showBookingCancelForm && bookingCancelScope === "reservation" ? (
+                            <ConfirmForm
+                              title={`Cancel all ${selectedReservationContext.roomCount} rooms?`}
+                              message={`This will cancel every active room in reservation ${selectedReservationContext.reservationRef || "—"} (${selectedReservationContext.roomCount} rooms total). Cancellation is permanent and the guest will be notified by email. If money was collected, record a refund separately through the Reservation Folio.`}
+                              reasonRequired={true}
+                              reasonLabel="Cancellation reason (required)"
+                              reasonPlaceholder="e.g. guest requested, no-show, double-booked"
+                              confirmLabel={`Cancel all ${selectedReservationContext.roomCount} rooms`}
+                              cancelLabel="Back"
+                              variant="danger"
+                              additionalFields={
+                                <CancellationPreviewPanel
+                                  preview={cancelPreview}
+                                  isLoading={cancelPreviewLoading}
+                                  error={cancelPreviewError}
+                                />
+                              }
+                              onConfirm={(reason) => void handleCancelBooking(reason, "reservation")}
+                              onCancel={() => {
+                                setShowBookingCancelForm(false);
+                                setBookingCancelScope("room");
+                                cancelPreviewRequestIdRef.current += 1;
+                                setCancelPreview(null);
+                                setCancelPreviewError(null);
+                              }}
+                            />
+                          ) : (
+                            <button
+                              type="button"
+                              data-testid="mrb-cancel-all-rooms-btn"
+                              onClick={() => {
+                                setBookingCancelScope("reservation");
+                                setShowBookingCancelForm(true);
+                              }}
+                              className="min-h-[44px] w-full inline-flex items-center justify-center rounded-lg bg-red-50 hover:bg-red-100 text-xs font-bold text-red-600 transition"
+                            >
+                              Cancel all {selectedReservationContext.roomCount} rooms
+                            </button>
+                          )
+                        )}
+                      </div>
+
+                      <BookingEmailActions
+                        booking={selectedBooking}
+                        resendingAction={resendingEmailAction}
+                        onResend={handleResendEmail}
+                        emailTriggers={emailTriggers}
+                      />
+                    </div>
+                  )}
+                </MrbReservationFolioBlock>
+              </>
             )}
 
-            {/* Per CRL-07 (2026-08-03, per decision #173):
-                the cancellation-liability panel. Mounted
-                inside the drawer when the selected
-                booking is cancelled (`status ===
-                "cancelled"`) AND has a liability
-                snapshot. For reservation-scope cancels
-                the snapshot lives on the reservation
-                header (the source of truth for the
-                aggregate); for per-child + legacy
-                cancels the snapshot lives on the
-                booking doc. The reservation header
-                carries the snapshot only when the
-                cancel was reservation-scope; the
-                cancelled child booking's
-                `cancellationLiability` is populated
-                when the cancel was per-child.
-
-                The panel reads from the booking doc by
-                default; when the selected booking is
-                part of a multi-room reservation AND
-                the reservation header carries a
-                liability (the reservation-scope case),
-                the panel reads from the header. For
-                N=1 (today's entire active surface) the
-                booking path is sufficient — the
-                cancel is per-child, the snapshot is
-                on the booking doc. The reservation-
-                header read is the CRL-08/15 follow-up
-                surface for N>1 reservation-scope
-                cancels; for now the panel falls
-                through to the booking's snapshot
-                when the header has none. */}
-            {selectedBooking.status === "cancelled" && (
+            {/* Single-room (N = 1) & legacy header + cancellation liability (hidden for MRB, which uses Section 1-3 above) */}
+            {!selectedReservationContext && selectedBooking.status === "cancelled" && (
               <CancellationLiabilityPanel
                 liability={selectedBooking.cancellationLiability || null}
                 bookingId={selectedBooking.id}
@@ -7097,6 +7711,7 @@ export function BookingsPage() {
               />
             )}
 
+            {!selectedReservationContext && (
             <div>
             <BookingDrawerWorkspaceHeader
               booking={selectedBooking}
@@ -7126,9 +7741,12 @@ export function BookingsPage() {
               latestPaymentReference={selectedBookingLatestReference}
             />
             </div>
+            )}
 
+            {wrapRoomPanels(
+            <>
             {/* Check-in registration workstation */}
-            <BookingDrawerSectionPanel section="check-in" activeSection={activeBookingSection} primary>
+            <BookingDrawerSectionPanel section="check-in" activeSection={effectiveRoomSection} primary>
             {/*
               The check-in gate is only meaningful before the booking
               has been checked in. Once status leaves
@@ -7404,6 +8022,7 @@ export function BookingsPage() {
               at once, so an always-on subscription would attach
               for every staff member who opens a booking.
             */}
+            {!selectedReservationContext && (
             <BookingDrawerSectionPanel section="history" activeSection={activeBookingSection}>
               {selectedBooking && (
                 <BookingHistoryTab
@@ -7415,9 +8034,10 @@ export function BookingsPage() {
                 />
               )}
             </BookingDrawerSectionPanel>
+            )}
 
             {/* Move booking form */}
-            <BookingDrawerSectionPanel section="more" activeSection={activeBookingSection}>
+            <BookingDrawerSectionPanel section="more" activeSection={effectiveRoomSection}>
             {selectedBooking && showMoveForm && (
               <div className="space-y-3">
                 <h3 className="text-xs font-bold text-gray-400 uppercase tracking-wider flex items-center gap-1.5">
@@ -7648,7 +8268,8 @@ export function BookingsPage() {
             )}
             </BookingDrawerSectionPanel>
 
-            {/* Financial totals */}
+            {/* Financial totals (single-room / legacy flat layout — MRB renders Section 2 above) */}
+            {!selectedReservationContext && (
             <BookingDrawerSectionPanel
               section="folio"
               activeSection={activeBookingSection}
@@ -7933,9 +8554,10 @@ export function BookingsPage() {
               )}
             </div>
             </BookingDrawerSectionPanel>
+            )}
 
             {/* Breakfast selections summary link — full editor lives in the Breakfast tab */}
-            <BookingDrawerSectionPanel section="check-in" activeSection={activeBookingSection}>
+            <BookingDrawerSectionPanel section="check-in" activeSection={effectiveRoomSection}>
             {(selectedBooking.breakfastSelections && Object.keys(selectedBooking.breakfastSelections).length > 0) && (selectedBooking.status === "confirmed" || selectedBooking.status === "checked-in") && (() => {
               const recordedCount = selectedBookingBreakfastSlots.slots.size;
               const totalSlots = selectedBooking.numGuests * getStayDates(selectedBooking).length;
@@ -7954,7 +8576,13 @@ export function BookingsPage() {
                   <button
                     type="button"
                     data-testid="checkin-open-breakfast-tab-btn"
-                    onClick={() => setActiveBookingSection("breakfast")}
+                    onClick={() => {
+                      if (selectedReservationContext) {
+                        setMrbRoomTab("breakfast");
+                      } else {
+                        setActiveBookingSection("breakfast");
+                      }
+                    }}
                     className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg border border-gray-250 bg-white px-3 text-[11px] font-bold text-gray-700 transition hover:border-primary hover:text-primary"
                   >
                     Open Breakfast tab
@@ -7965,6 +8593,8 @@ export function BookingsPage() {
             })()}
             </BookingDrawerSectionPanel>
 
+            {!selectedReservationContext && (
+            <>
             <BookingDrawerSectionPanel section="folio" activeSection={activeBookingSection} className="lg:w-[calc(66.667%-0.5rem)]">
             {(() => {
               const hasVoucherOrDiscount = selectedBooking.discountType || selectedBooking.voucherCode;
@@ -8310,9 +8940,11 @@ export function BookingsPage() {
               </div>
             </div>
             </BookingDrawerSectionPanel>
+            </>
+            )}
 
             {/* Early Check-In Request Panel */}
-            <BookingDrawerSectionPanel section="overview" activeSection={activeBookingSection} primary>
+            <BookingDrawerSectionPanel section="overview" activeSection={effectiveRoomSection} primary>
             {!selectedBooking.earlyCheckIn
               && currentUser?.role === "admin"
               && ["payment-confirmed", "confirmed"].includes(selectedBooking.status) && (
@@ -8674,14 +9306,15 @@ export function BookingsPage() {
             </BookingDrawerSectionPanel>
 
             {/* Requests and notes follow the time-sensitive early check-in panel. */}
-            <BookingDrawerSectionPanel section="overview" activeSection={activeBookingSection}>
+            <BookingDrawerSectionPanel section="overview" activeSection={effectiveRoomSection}>
               {/* Per SR-01..05 (2026-10-12): the
                   read-only "Guest special requests"
                   block surfaces the Step 2 captures
                   (bed setup + preferences + free text +
-                  arrival time). The staff
-                  `BookingSpecialRequestsEditor` below
-                  stays for post-booking follow-ups. */}
+                  arrival time). In MRB mode, reservation-level
+                  preferences/request/ETA live once in the
+                  persistent Reservation Header, so this block
+                  surfaces only this room's bed setup. */}
               <GuestSpecialRequestsBlock
                 bookings={[{
                   id: selectedBooking.id,
@@ -8689,15 +9322,16 @@ export function BookingsPage() {
                   roomType: selectedBooking.roomType,
                   bedSetup: selectedBooking.bedSetup ?? null
                 }]}
-                additionalPreferences={reservationsMap.get(selectedBooking.reservationId ?? "")?.additionalPreferences ?? []}
-                additionalRequest={reservationsMap.get(selectedBooking.reservationId ?? "")?.additionalRequest ?? ""}
-                expectedArrivalTime={reservationsMap.get(selectedBooking.reservationId ?? "")?.expectedArrivalTime ?? null}
+                additionalPreferences={selectedReservationContext ? [] : (reservationsMap.get(selectedBooking.reservationId ?? "")?.additionalPreferences ?? [])}
+                additionalRequest={selectedReservationContext ? "" : (reservationsMap.get(selectedBooking.reservationId ?? "")?.additionalRequest ?? "")}
+                expectedArrivalTime={selectedReservationContext ? null : (reservationsMap.get(selectedBooking.reservationId ?? "")?.expectedArrivalTime ?? null)}
                 bedSetupsCatalog={bedSetupsCatalog}
                 bookingPreferencesCatalog={bookingPreferencesCatalog}
               />
               <BookingSpecialRequestsEditor booking={selectedBooking} />
             </BookingDrawerSectionPanel>
 
+            {!selectedReservationContext && (
             <BookingDrawerSectionPanel section="folio" activeSection={activeBookingSection} className="lg:w-[calc(66.667%-0.5rem)]">
             <BookingStoreOrdersCard
               booking={selectedBooking}
@@ -8809,6 +9443,7 @@ export function BookingsPage() {
               </div>
             )}
             </BookingDrawerSectionPanel>
+            )}
 
             {/* Per BR-05 (2026-10-13, decision #234): the staff
                 booking-drawer breakfast tab. The panel wrapper
@@ -8820,7 +9455,7 @@ export function BookingsPage() {
                 panel so the tab's selection drives visibility
                 (matching the Overview / Check-in / Folio panel
                 shape). */}
-            <BookingDrawerSectionPanel section="breakfast" activeSection={activeBookingSection} primary>
+            <BookingDrawerSectionPanel section="breakfast" activeSection={effectiveRoomSection} primary>
               <BookingDrawerBreakfastTab booking={selectedBooking} />
             </BookingDrawerSectionPanel>
 
@@ -8829,20 +9464,17 @@ export function BookingsPage() {
                 per-day × per-add-on selection map + served
                 badges + a total summary. Edit support ships in
                 the BR-13 refactor. */}
-            <BookingDrawerSectionPanel section="addons" activeSection={activeBookingSection} primary>
+            <BookingDrawerSectionPanel section="addons" activeSection={effectiveRoomSection} primary>
               <BookingDrawerOtherAddOnsTab booking={selectedBooking} />
             </BookingDrawerSectionPanel>
 
             {/* Secondary and destructive booking actions */}
-            <BookingDrawerSectionPanel section="more" activeSection={activeBookingSection} primary className="border-t border-gray-150 pt-4">
+            <BookingDrawerSectionPanel section="more" activeSection={effectiveRoomSection} primary className="border-t border-gray-150 pt-4">
               {/* Per CWB-04 / decision #122 (2026-07-23):
                   secondary entry point for the confirm-with-
-                  balance flow. Visible whenever the booking is
-                  in `payment-uploaded` and a balance remains
-                  (the same case the verify success modal's
-                  partial variant covers). The form's threshold
-                  banner handles the role-gated submit. */}
-              {selectedBooking.status === "payment-uploaded" && (selectedBookingFolio?.balance ?? 0) > 0 && (
+                  balance flow. In MRB mode this lives in Section 2
+                  Group Actions & Emails. */}
+              {!selectedReservationContext && selectedBooking.status === "payment-uploaded" && (selectedBookingFolio?.balance ?? 0) > 0 && (
                 <button
                   type="button"
                   onClick={() => {
@@ -8914,7 +9546,7 @@ export function BookingsPage() {
                 server-side 400 — the desk should
                 clear the stale child first).
               */}
-              {selectedBooking.reservationId && RESCHEDULABLE_STATUSES.includes(selectedBooking.status) && !showAddRoomForm && (
+              {!selectedReservationContext && selectedBooking.reservationId && RESCHEDULABLE_STATUSES.includes(selectedBooking.status) && !showAddRoomForm && (
                 <button
                   type="button"
                   onClick={() => {
@@ -8934,7 +9566,7 @@ export function BookingsPage() {
               )}
 
               {selectedBooking.status !== "checked-out" && selectedBooking.status !== "cancelled" && (
-                showBookingCancelForm ? (
+                showBookingCancelForm && (!selectedReservationContext || bookingCancelScope === "room") ? (
                   <ConfirmForm
                     // Per MRB-13 (2026-08-02, per decision
                     // #166): the cancel form's title +
@@ -9071,17 +9703,22 @@ export function BookingsPage() {
                   />
                 ) : (
                   <button
-                    onClick={() => setShowBookingCancelForm(true)}
+                    onClick={() => {
+                      setBookingCancelScope("room");
+                      setShowBookingCancelForm(true);
+                    }}
                     className="min-h-[44px] w-full inline-flex items-center justify-center rounded-lg bg-red-50 hover:bg-red-100 text-xs font-bold text-red-600 transition"
                   >
-                    Cancel Booking
-                    {renderActionScope("room")}
+                    {selectedReservationContext
+                      ? `Cancel Room ${selectedBooking.roomNumber}`
+                      : "Cancel Booking"}
                   </button>
                 )
               )}
             </BookingDrawerSectionPanel>
 
-            {/* Communication history and resend controls come after booking actions. */}
+            {/* Communication history and resend controls (single-room / legacy only — MRB renders this in Section 2 Group Actions & Emails). */}
+            {!selectedReservationContext && (
             <BookingDrawerSectionPanel section="more" activeSection={activeBookingSection}>
               <BookingEmailActions
                 booking={selectedBooking}
@@ -9090,8 +9727,12 @@ export function BookingsPage() {
                 emailTriggers={emailTriggers}
               />
             </BookingDrawerSectionPanel>
+            )}
+            </>
+            )}
           </div>
-        )}
+          );
+        })()}
       </Drawer>
 
       {/* Shared New Spark Essentials Order modal (triggered from both top-level Store tab and Booking Drawer Folio) */}
