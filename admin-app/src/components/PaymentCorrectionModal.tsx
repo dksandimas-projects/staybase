@@ -1,12 +1,14 @@
-import React, { useState } from "react";
-import { X, CreditCard, AlertCircle } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { AlertCircle } from "lucide-react";
 import type { OnsitePayment } from "../context/AdminContext";
 import type { CreateBookingEditRequestInput } from "@spark-inn/shared";
+import { Modal } from "./Modal";
 
 interface PaymentCorrectionModalProps {
+  open: boolean;
   bookingId: string;
   bookingRef: string;
-  payment: OnsitePayment;
+  payment: OnsitePayment | null;
   paymentMethods: Array<{ method: string; label: string }>;
   isAdmin: boolean;
   hasPendingEdit: boolean;
@@ -17,6 +19,7 @@ interface PaymentCorrectionModalProps {
 }
 
 export const PaymentCorrectionModal: React.FC<PaymentCorrectionModalProps> = ({
+  open,
   bookingId,
   bookingRef,
   payment,
@@ -26,13 +29,29 @@ export const PaymentCorrectionModal: React.FC<PaymentCorrectionModalProps> = ({
   onClose,
   onSubmit,
 }) => {
-  const [amountStr, setAmountStr] = useState(String(Number(payment.amount || 0)));
-  const [method, setMethod] = useState(payment.method || paymentMethods[0]?.method || "cash");
-  const [transactionReference, setTransactionReference] = useState(payment.transactionReference || "");
+  const [amountStr, setAmountStr] = useState("0");
+  const [method, setMethod] = useState(paymentMethods[0]?.method || "cash");
+  const [transactionReference, setTransactionReference] = useState("");
   const [reason, setReason] = useState("");
   const [applyImmediately, setApplyImmediately] = useState(isAdmin);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open || !payment) return;
+    setAmountStr(String(Number(payment.amount || 0)));
+    setMethod(payment.method || paymentMethods[0]?.method || "cash");
+    setTransactionReference(payment.transactionReference || "");
+    setReason("");
+    setApplyImmediately(isAdmin);
+    setError(null);
+  }, [open, payment, paymentMethods, isAdmin]);
+
+  const title = isAdmin ? "Correct Payment (Void & Replace)" : "Request Payment Correction";
+
+  if (!payment) {
+    return <Modal open={false} onClose={onClose} title={title}>{null}</Modal>;
+  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -85,31 +104,9 @@ export const PaymentCorrectionModal: React.FC<PaymentCorrectionModalProps> = ({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="payment-correction-modal-title"
-    >
-      <div className="w-full max-w-md rounded-card bg-white p-5 shadow-xl">
-        <div className="flex items-center justify-between border-b border-gray-100 pb-3">
-          <div className="flex items-center gap-2">
-            <CreditCard size={16} className="text-primary" />
-            <h2 id="payment-correction-modal-title" className="text-base font-bold text-gray-900">
-              {isAdmin ? "Correct Payment (Void & Replace)" : "Request Payment Correction"}
-            </h2>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-gray-400 hover:bg-gray-100 hover:text-gray-600"
-            aria-label="Close modal"
-          >
-            <X size={18} />
-          </button>
-        </div>
-
-        <p className="mt-2 text-xs text-gray-500">
+    <Modal open={open} onClose={onClose} title={title} className="max-w-md">
+      <div className="space-y-4">
+        <p className="text-xs text-gray-500">
           Booking <span className="font-semibold text-gray-800">{bookingRef}</span> · Original:{" "}
           <span className="font-semibold text-gray-800">
             ₱{Number(payment.amount || 0).toLocaleString()} ({payment.method})
@@ -117,19 +114,19 @@ export const PaymentCorrectionModal: React.FC<PaymentCorrectionModalProps> = ({
         </p>
 
         {hasPendingEdit && (
-          <div className="mt-3 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+          <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
             <AlertCircle size={15} className="mt-0.5 shrink-0" />
             <span>This booking already has a pending edit request. Withdraw or resolve it first.</span>
           </div>
         )}
 
         {error && (
-          <div className="mt-3 rounded-lg border border-red-200 bg-red-50 p-3 text-xs font-medium text-red-700">
+          <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs font-medium text-red-700">
             {error}
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="mt-4 space-y-3.5">
+        <form onSubmit={handleSubmit} className="space-y-3.5">
           <div>
             <label className="block text-xs font-semibold text-gray-700">Corrected Amount (₱)</label>
             <input
@@ -222,6 +219,6 @@ export const PaymentCorrectionModal: React.FC<PaymentCorrectionModalProps> = ({
           </div>
         </form>
       </div>
-    </div>
+    </Modal>
   );
 };

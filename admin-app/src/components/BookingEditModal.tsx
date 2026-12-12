@@ -1,10 +1,12 @@
-import React, { useState } from "react";
-import { X, Pencil, AlertCircle } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { AlertCircle } from "lucide-react";
 import type { Booking, Room } from "../context/AdminContext";
 import { BOOKING_EDIT_ALLOWED_STATUSES, type CreateBookingEditRequestInput } from "@spark-inn/shared";
+import { Modal } from "./Modal";
 
 interface BookingEditModalProps {
-  booking: Booking;
+  open: boolean;
+  booking: Booking | null;
   rooms: Room[];
   roomTypeLabels: Record<string, string>;
   isAdmin: boolean;
@@ -21,6 +23,7 @@ function toYmd(val: string | undefined): string {
 }
 
 export const BookingEditModal: React.FC<BookingEditModalProps> = ({
+  open,
   booking,
   rooms,
   roomTypeLabels,
@@ -29,23 +32,47 @@ export const BookingEditModal: React.FC<BookingEditModalProps> = ({
   onClose,
   onSubmit,
 }) => {
-  const [guestName, setGuestName] = useState(booking.guestName || "");
-  const [guestEmail, setGuestEmail] = useState(booking.guestEmail || "");
-  const [guestPhone, setGuestPhone] = useState(booking.guestPhone || "");
-  const [checkIn, setCheckIn] = useState(toYmd(booking.checkIn));
-  const [checkOut, setCheckOut] = useState(toYmd(booking.checkOut));
-  const [roomId, setRoomId] = useState(booking.roomId || "");
-  const [numAdults, setNumAdults] = useState(
-    Number.isFinite(Number(booking.numAdults)) ? Number(booking.numAdults) : Math.max(1, Number(booking.numGuests) || 1)
-  );
-  const [numChildren, setNumChildren] = useState(Math.max(0, Number(booking.numChildren) || 0));
-  const [extraBedCount, setExtraBedCount] = useState(Math.max(0, Number(booking.extraBedCount) || 0));
-  const [totalPriceStr, setTotalPriceStr] = useState(String(Number(booking.totalPrice || 0)));
+  const [guestName, setGuestName] = useState("");
+  const [guestEmail, setGuestEmail] = useState("");
+  const [guestPhone, setGuestPhone] = useState("");
+  const [checkIn, setCheckIn] = useState("");
+  const [checkOut, setCheckOut] = useState("");
+  const [roomId, setRoomId] = useState("");
+  const [numAdults, setNumAdults] = useState(1);
+  const [numChildren, setNumChildren] = useState(0);
+  const [extraBedCount, setExtraBedCount] = useState(0);
+  const [totalPriceStr, setTotalPriceStr] = useState("0");
   const [reason, setReason] = useState("");
   const [applyImmediately, setApplyImmediately] = useState(isAdmin);
   const [notifyGuest, setNotifyGuest] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open || !booking) return;
+    setGuestName(booking.guestName || "");
+    setGuestEmail(booking.guestEmail || "");
+    setGuestPhone(booking.guestPhone || "");
+    setCheckIn(toYmd(booking.checkIn));
+    setCheckOut(toYmd(booking.checkOut));
+    setRoomId(booking.roomId || "");
+    setNumAdults(
+      Number.isFinite(Number(booking.numAdults))
+        ? Number(booking.numAdults)
+        : Math.max(1, Number(booking.numGuests) || 1)
+    );
+    setNumChildren(Math.max(0, Number(booking.numChildren) || 0));
+    setExtraBedCount(Math.max(0, Number(booking.extraBedCount) || 0));
+    setTotalPriceStr(String(Number(booking.totalPrice || 0)));
+    setReason("");
+    setApplyImmediately(isAdmin);
+    setNotifyGuest(false);
+    setError(null);
+  }, [open, booking, isAdmin]);
+
+  if (!booking) {
+    return <Modal open={false} onClose={onClose} title="Edit Booking / Override Rate">{null}</Modal>;
+  }
 
   const isStatusEditable = (BOOKING_EDIT_ALLOWED_STATUSES as readonly string[]).includes(booking.status);
   const activeRooms = rooms.filter((r) => r.isActive !== false || r.id === booking.roomId);
@@ -110,49 +137,32 @@ export const BookingEditModal: React.FC<BookingEditModalProps> = ({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="booking-edit-modal-title"
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="Edit Booking / Override Rate"
+      className="max-w-lg"
     >
-      <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-card bg-white p-5 shadow-xl">
-        <div className="flex items-center justify-between border-b border-gray-100 pb-3">
-          <div className="flex items-center gap-2">
-            <Pencil size={16} className="text-primary" />
-            <h2 id="booking-edit-modal-title" className="text-base font-bold text-gray-900">
-              Edit Booking / Override Rate
-            </h2>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-gray-400 hover:bg-gray-100 hover:text-gray-600"
-            aria-label="Close modal"
-          >
-            <X size={18} />
-          </button>
-        </div>
-
-        <p className="mt-2 text-xs text-gray-500">
+      <div className="space-y-4">
+        <p className="text-xs text-gray-500">
           Booking <span className="font-semibold text-gray-800">{booking.bookingRef}</span> · Room{" "}
           {booking.roomNumber || "Unassigned"}
         </p>
 
         {hasPendingEdit && (
-          <div className="mt-3 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+          <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
             <AlertCircle size={15} className="mt-0.5 shrink-0" />
             <span>This booking already has a pending edit request. Withdraw or resolve it first.</span>
           </div>
         )}
 
         {error && (
-          <div className="mt-3 rounded-lg border border-red-200 bg-red-50 p-3 text-xs font-medium text-red-700">
+          <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs font-medium text-red-700">
             {error}
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="mt-4 space-y-3.5">
+        <form onSubmit={handleSubmit} className="space-y-3.5">
           <div>
             <label className="block text-xs font-semibold text-gray-700">Guest Name</label>
             <input
@@ -342,6 +352,6 @@ export const BookingEditModal: React.FC<BookingEditModalProps> = ({
           </div>
         </form>
       </div>
-    </div>
+    </Modal>
   );
 };

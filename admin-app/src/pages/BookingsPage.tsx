@@ -12383,50 +12383,48 @@ export function BookingsPage() {
         ) : null}
       </Modal>
 
-      {showEditBookingModal && selectedBooking && (
-        <BookingEditModal
-          booking={selectedBooking}
-          rooms={rooms}
-          roomTypeLabels={roomTypeLabels}
-          isAdmin={currentUser?.role === "admin"}
-          hasPendingEdit={pendingEditBookingIds.has(selectedBooking.id)}
-          onClose={() => setShowEditBookingModal(false)}
-          onSubmit={async (payload) => {
-            const res = await createBookingEditRequest(payload);
-            if (res.success) {
-              if (res.data?.appliedImmediately) {
-                toast.success("Booking updated", "Edit applied immediately.");
-              } else {
-                toast.success("Edit request submitted", "Awaiting admin approval.");
-              }
+      <BookingEditModal
+        open={showEditBookingModal && Boolean(selectedBooking)}
+        booking={selectedBooking}
+        rooms={rooms}
+        roomTypeLabels={roomTypeLabels}
+        isAdmin={currentUser?.role === "admin"}
+        hasPendingEdit={selectedBooking ? pendingEditBookingIds.has(selectedBooking.id) : false}
+        onClose={() => setShowEditBookingModal(false)}
+        onSubmit={async (payload) => {
+          const res = await createBookingEditRequest(payload);
+          if (res.success) {
+            if (res.data?.appliedImmediately) {
+              toast.success("Booking updated", "Edit applied immediately.");
+            } else {
+              toast.success("Edit request submitted", "Awaiting admin approval.");
             }
-            return res;
-          }}
-        />
-      )}
+          }
+          return res;
+        }}
+      />
 
-      {paymentCorrectionTarget && selectedBooking && (
-        <PaymentCorrectionModal
-          bookingId={selectedBooking.id}
-          bookingRef={selectedBooking.bookingRef}
-          payment={paymentCorrectionTarget}
-          paymentMethods={onsitePaymentMethodOptions}
-          isAdmin={currentUser?.role === "admin"}
-          hasPendingEdit={pendingEditBookingIds.has(selectedBooking.id)}
-          onClose={() => setPaymentCorrectionTarget(null)}
-          onSubmit={async (payload) => {
-            const res = await createBookingEditRequest(payload);
-            if (res.success) {
-              if (res.data?.appliedImmediately) {
-                toast.success("Payment corrected", "Original entry voided and replacement recorded.");
-              } else {
-                toast.success("Correction requested", "Awaiting admin approval.");
-              }
+      <PaymentCorrectionModal
+        open={Boolean(paymentCorrectionTarget && selectedBooking)}
+        bookingId={selectedBooking?.id || ""}
+        bookingRef={selectedBooking?.bookingRef || ""}
+        payment={paymentCorrectionTarget}
+        paymentMethods={onsitePaymentMethodOptions}
+        isAdmin={currentUser?.role === "admin"}
+        hasPendingEdit={selectedBooking ? pendingEditBookingIds.has(selectedBooking.id) : false}
+        onClose={() => setPaymentCorrectionTarget(null)}
+        onSubmit={async (payload) => {
+          const res = await createBookingEditRequest(payload);
+          if (res.success) {
+            if (res.data?.appliedImmediately) {
+              toast.success("Payment corrected", "Original entry voided and replacement recorded.");
+            } else {
+              toast.success("Correction requested", "Awaiting admin approval.");
             }
-            return res;
-          }}
-        />
-      )}
+          }
+          return res;
+        }}
+      />
     </>
   );
 }
