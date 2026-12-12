@@ -73,11 +73,10 @@ export function CustomizeGuestSplitModal({
   const totalDraftAdults = draft.reduce((sum, r) => sum + r.numAdults, 0);
   const totalDraftChildren = draft.reduce((sum, r) => sum + r.numChildren, 0);
   const totalDraftGuests = totalDraftAdults + totalDraftChildren;
-  const targetTotalGuests = currentTotalAdults + currentTotalChildren;
-  const remainingAdults = currentTotalAdults - totalDraftAdults;
-  const remainingChildren = currentTotalChildren - totalDraftChildren;
-  const exactGroupMatch = remainingAdults === 0 && remainingChildren === 0;
-  const canSave = allRoomsValid && exactGroupMatch;
+  const originalTotalGuests = currentTotalAdults + currentTotalChildren;
+  const groupChanged =
+    totalDraftAdults !== currentTotalAdults || totalDraftChildren !== currentTotalChildren;
+  const canSave = allRoomsValid;
 
   function updateRoomDraft(
     index: number,
@@ -111,51 +110,42 @@ export function CustomizeGuestSplitModal({
   return (
     <Modal open={open} onClose={onClose} title="Customize guest split" size="md">
       <div className="space-y-4">
-        {/* Live locked-target assignment status bar */}
+        {/* Live group summary banner */}
         <div
           className={`rounded-lg border px-4 py-3 text-xs ${
-            exactGroupMatch
-              ? "border-emerald-200 bg-emerald-50/70 text-emerald-900"
-              : "border-amber-200 bg-amber-50/70 text-amber-900"
+            groupChanged
+              ? "border-amber-200 bg-amber-50/70 text-amber-900"
+              : "border-emerald-200 bg-emerald-50/70 text-emerald-900"
           }`}
           role="status"
           aria-live="polite"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="flex items-center gap-2 font-semibold">
-              {exactGroupMatch ? (
-                <CheckCircle2 size={15} className="text-emerald-600" aria-hidden="true" />
-              ) : (
+              {groupChanged ? (
                 <Users size={15} className="text-amber-600" aria-hidden="true" />
+              ) : (
+                <CheckCircle2 size={15} className="text-emerald-600" aria-hidden="true" />
               )}
-              {exactGroupMatch
-                ? `All ${targetTotalGuests} guests assigned across ${draft.length} rooms`
-                : `${totalDraftGuests} of ${targetTotalGuests} guests assigned`}
+              {totalDraftGuests} guest{totalDraftGuests === 1 ? "" : "s"} across {draft.length} rooms
             </span>
             <span className="text-[11px] font-medium">
-              {totalDraftAdults}/{currentTotalAdults} adult{currentTotalAdults === 1 ? "" : "s"}
-              {currentTotalChildren > 0
-                ? ` · ${totalDraftChildren}/${currentTotalChildren} child${currentTotalChildren === 1 ? "" : "ren"}`
+              {totalDraftAdults} adult{totalDraftAdults === 1 ? "" : "s"}
+              {totalDraftChildren > 0
+                ? ` · ${totalDraftChildren} child${totalDraftChildren === 1 ? "" : "ren"}`
                 : ""}
             </span>
           </div>
 
-          {!exactGroupMatch && (
+          {groupChanged ? (
             <p className="mt-1.5 text-[11px] font-medium text-amber-800">
-              {remainingAdults > 0 && remainingChildren > 0
-                ? `${remainingAdults} adult${remainingAdults === 1 ? "" : "s"} and ${remainingChildren} child${remainingChildren === 1 ? "" : "ren"} left to assign.`
-                : remainingAdults > 0
-                  ? `${remainingAdults} adult${remainingAdults === 1 ? "" : "s"} left to assign.`
-                  : remainingChildren > 0
-                    ? `${remainingChildren} child${remainingChildren === 1 ? "" : "ren"} left to assign.`
-                    : "Total guests exceed your selected group size — reduce a room to match."}
+              Saving will update your group size from {originalTotalGuests} to {totalDraftGuests} guest{totalDraftGuests === 1 ? "" : "s"}.
             </p>
-          )}
-          {exactGroupMatch && isCustomActive && (
+          ) : isCustomActive ? (
             <p className="mt-1 text-[11px] text-emerald-800">
-              To move a guest between rooms, tap &minus; on one room and + on another.
+              Custom split active — adjust adults or children per room directly below.
             </p>
-          )}
+          ) : null}
         </div>
 
         <div className="space-y-3">
@@ -195,20 +185,16 @@ export function CustomizeGuestSplitModal({
               return nextOverflow.requiredExtraBeds <= maxExtraBeds;
             })();
 
-            const canAddAdult = roomCanFitAnotherAdult && remainingAdults > 0;
-            const canAddChild = roomCanFitAnotherChild && remainingChildren > 0;
+            const canAddAdult = roomCanFitAnotherAdult;
+            const canAddChild = roomCanFitAnotherChild;
 
             const addAdultTitle = !roomCanFitAnotherAdult
               ? `Room ${index + 1} is at max capacity (${validation.effectiveMax})`
-              : remainingAdults <= 0
-                ? "All adults are assigned — reduce another room first"
-                : `Increase adults in Room ${index + 1}`;
+              : `Increase adults in Room ${index + 1}`;
 
             const addChildTitle = !roomCanFitAnotherChild
               ? `Room ${index + 1} is at max capacity (${validation.effectiveMax})`
-              : remainingChildren <= 0
-                ? "All children are assigned — reduce another room first"
-                : `Increase children in Room ${index + 1}`;
+              : `Increase children in Room ${index + 1}`;
 
             return (
               <div
