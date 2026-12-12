@@ -144094,7 +144094,7 @@ var VERSION2;
 var init_VERSION = __esm({
   "../shared/VERSION.ts"() {
     "use strict";
-    VERSION2 = "2.47.1";
+    VERSION2 = "2.48.0";
   }
 });
 
@@ -151423,6 +151423,23 @@ function normalizeMaxChildren(raw, maxCapacity) {
   }
   return FALLBACK_MAX_CHILDREN;
 }
+function normalizeMaxTotalGuests(raw) {
+  if (raw === void 0 || raw === null || raw === "") return null;
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value < 1) return null;
+  return Math.floor(value);
+}
+function checkRoomTotalOccupancy(input) {
+  const adults = Math.max(0, Math.floor(Number(input.numAdults) || 0));
+  const children = Math.max(0, Math.floor(Number(input.numChildren) || 0));
+  const totalGuests = adults + children;
+  const maxTotalGuests = normalizeMaxTotalGuests(input.maxTotalGuests);
+  return {
+    totalGuests,
+    maxTotalGuests,
+    exceedsTotalCap: maxTotalGuests !== null && totalGuests > maxTotalGuests
+  };
+}
 function requiredExtraBedsFor(input) {
   const adults = Math.max(0, Math.floor(Number(input.numAdults) || 0));
   const children = Math.max(0, Math.floor(Number(input.numChildren) || 0));
@@ -151448,6 +151465,7 @@ function applyRoomTypeDefaults(raw) {
       amenities: [],
       maxCapacity: 0,
       maxChildren: 0,
+      maxTotalGuests: null,
       pricePerNight: 0,
       weekendRate: 0,
       corporateRate: 0,
@@ -151467,6 +151485,7 @@ function applyRoomTypeDefaults(raw) {
     amenities: Array.isArray(r4.amenities) ? r4.amenities.slice() : [],
     maxCapacity,
     maxChildren: normalizeMaxChildren(r4.maxChildren, maxCapacity),
+    maxTotalGuests: normalizeMaxTotalGuests(r4.maxTotalGuests),
     pricePerNight: Number(r4.pricePerNight) || 0,
     weekendRate: Number(r4.weekendRate) || 0,
     corporateRate: Number(r4.corporateRate) || 0,
@@ -151482,33 +151501,39 @@ function deriveRoomTypeCapacityFit(input) {
   const maxCapacity = Math.max(0, Math.floor(Number(input.type.maxCapacity) || 0));
   const maxChildren = Math.max(0, Math.floor(Number(input.type.maxChildren) || 0));
   const maxExtraBeds = Math.max(0, Math.floor(Number(input.type.maxExtraBeds) || 0));
+  const maxTotalGuests = normalizeMaxTotalGuests(input.type.maxTotalGuests);
   const numAdults = Math.max(0, Math.floor(Number(input.numAdults) || 0));
   const numChildren = Math.max(0, Math.floor(Number(input.numChildren) || 0));
   const currentCartCount = Math.max(0, Math.floor(Number(input.currentCartCount) || 0));
+  const totalGuests = numAdults + numChildren;
   const safeAdultCap = Math.max(1, maxCapacity);
   const safeChildrenCap = Math.max(1, maxChildren);
+  const roomsNeededByTotalCap = maxTotalGuests !== null ? Math.ceil(totalGuests / maxTotalGuests) : 1;
   const roomsNeeded = Math.max(
     1,
     Math.ceil(numAdults / safeAdultCap),
-    Math.ceil(numChildren / safeChildrenCap)
+    Math.ceil(numChildren / safeChildrenCap),
+    roomsNeededByTotalCap
   );
   const basis = input.basis === "type" ? "type" : "cart";
   const evaluatedCartCount = basis === "type" ? Math.max(currentCartCount, roomsNeeded) : currentCartCount;
   const totalAdultCap = evaluatedCartCount * maxCapacity;
   const totalChildrenCap = evaluatedCartCount * maxChildren;
   const totalExtraBeds = evaluatedCartCount * maxExtraBeds;
+  const cartHardTotalCap = maxTotalGuests !== null ? evaluatedCartCount * maxTotalGuests : null;
   const overflowAdults = Math.max(0, numAdults - totalAdultCap);
   const overflowChildren = Math.max(0, numChildren - totalChildrenCap);
   const totalOverflow = overflowAdults + overflowChildren;
   let state;
   if (numAdults === 0 && numChildren === 0) {
     state = "fits";
-  } else if (totalOverflow > totalExtraBeds) {
+  } else if (totalOverflow > totalExtraBeds || cartHardTotalCap !== null && totalGuests > cartHardTotalCap) {
     state = "doesnt-fit";
   } else if (totalOverflow === 0) {
     const adultsAtCap = numAdults === totalAdultCap;
     const childrenAtCap = numChildren === totalChildrenCap;
-    state = adultsAtCap && childrenAtCap ? "tight" : "fits";
+    const totalAtHardCap = cartHardTotalCap !== null && totalGuests === cartHardTotalCap;
+    state = adultsAtCap && childrenAtCap || totalAtHardCap ? "tight" : "fits";
   } else {
     state = "tight";
   }
@@ -153769,6 +153794,42 @@ var init_intercomFeatures = __esm({
   }
 });
 
+// ../shared/utils/onlineBookingSwitches.ts
+function normalizeBooleanFlag2(raw, fallback) {
+  if (raw === false) return false;
+  if (raw === true) return true;
+  if (typeof raw === "string") {
+    const normalized = raw.trim().toLowerCase();
+    if (normalized === "false") return false;
+    if (normalized === "true") return true;
+  }
+  return fallback;
+}
+function normalizeOnlineBookingEnabled(raw) {
+  return normalizeBooleanFlag2(raw, ONLINE_BOOKING_ENABLED_DEFAULT);
+}
+function normalizeCorporateBookingEnabled(raw) {
+  return normalizeBooleanFlag2(raw, CORPORATE_BOOKING_ENABLED_DEFAULT);
+}
+function normalizeOnlineBookingDisabledMessage(raw) {
+  if (typeof raw !== "string") return "";
+  return raw.trim().slice(0, MAX_ONLINE_BOOKING_DISABLED_MESSAGE_LENGTH);
+}
+function resolveOnlineBookingDisabledMessage(raw) {
+  const custom2 = normalizeOnlineBookingDisabledMessage(raw);
+  return custom2 || DEFAULT_ONLINE_BOOKING_DISABLED_MESSAGE;
+}
+var ONLINE_BOOKING_ENABLED_DEFAULT, CORPORATE_BOOKING_ENABLED_DEFAULT, DEFAULT_ONLINE_BOOKING_DISABLED_MESSAGE, MAX_ONLINE_BOOKING_DISABLED_MESSAGE_LENGTH;
+var init_onlineBookingSwitches = __esm({
+  "../shared/utils/onlineBookingSwitches.ts"() {
+    "use strict";
+    ONLINE_BOOKING_ENABLED_DEFAULT = true;
+    CORPORATE_BOOKING_ENABLED_DEFAULT = true;
+    DEFAULT_ONLINE_BOOKING_DISABLED_MESSAGE = "Online booking is temporarily unavailable. Please reach out to our front desk directly and we'll be happy to assist with your reservation.";
+    MAX_ONLINE_BOOKING_DISABLED_MESSAGE_LENGTH = 400;
+  }
+});
+
 // ../shared/schemas/rewardsConfig.ts
 var LevelDefSchema, RewardsConfigSchema;
 var init_rewardsConfig = __esm({
@@ -153884,6 +153945,7 @@ __export(shared_exports, {
   CHECK_IN_ELIGIBLE_STATUSES: () => CHECK_IN_ELIGIBLE_STATUSES,
   CHECK_IN_TIME_TOKEN: () => CHECK_IN_TIME_TOKEN,
   CHECK_OUT_TIME_TOKEN: () => CHECK_OUT_TIME_TOKEN,
+  CORPORATE_BOOKING_ENABLED_DEFAULT: () => CORPORATE_BOOKING_ENABLED_DEFAULT,
   CorporateContentSchema: () => CorporateContentSchema,
   CreateRoomSchema: () => CreateRoomSchema,
   DEFAULT_BED_SETUPS: () => DEFAULT_BED_SETUPS,
@@ -153897,6 +153959,7 @@ __export(shared_exports, {
   DEFAULT_CORPORATE_PERKS: () => DEFAULT_CORPORATE_PERKS,
   DEFAULT_IN_FLOW_HOLD_MINUTES: () => DEFAULT_IN_FLOW_HOLD_MINUTES,
   DEFAULT_MAX_STAY_NIGHTS: () => DEFAULT_MAX_STAY_NIGHTS,
+  DEFAULT_ONLINE_BOOKING_DISABLED_MESSAGE: () => DEFAULT_ONLINE_BOOKING_DISABLED_MESSAGE,
   DEFAULT_PAYMENT_HOLD_WINDOW_HOURS: () => DEFAULT_PAYMENT_HOLD_WINDOW_HOURS,
   DEFAULT_ROOM_TYPES: () => DEFAULT_ROOM_TYPES,
   DEFAULT_STAY_NIGHTS: () => DEFAULT_STAY_NIGHTS,
@@ -153928,6 +153991,7 @@ __export(shared_exports, {
   MAX_IN_FLOW_HOLD_EXTENSIONS: () => MAX_IN_FLOW_HOLD_EXTENSIONS,
   MAX_IN_FLOW_HOLD_MINUTES: () => MAX_IN_FLOW_HOLD_MINUTES,
   MAX_MAX_STAY_NIGHTS: () => MAX_MAX_STAY_NIGHTS,
+  MAX_ONLINE_BOOKING_DISABLED_MESSAGE_LENGTH: () => MAX_ONLINE_BOOKING_DISABLED_MESSAGE_LENGTH,
   MAX_PAYMENT_HOLD_WINDOW_HOURS: () => MAX_PAYMENT_HOLD_WINDOW_HOURS,
   MAX_PAYMENT_METHOD_QR_BYTES: () => MAX_PAYMENT_METHOD_QR_BYTES,
   MAX_ROOM_TYPE_PHOTOS: () => MAX_ROOM_TYPE_PHOTOS,
@@ -153937,6 +154001,7 @@ __export(shared_exports, {
   MIN_IN_FLOW_HOLD_MINUTES: () => MIN_IN_FLOW_HOLD_MINUTES,
   MIN_MAX_STAY_NIGHTS: () => MIN_MAX_STAY_NIGHTS,
   MIN_PAYMENT_HOLD_WINDOW_HOURS: () => MIN_PAYMENT_HOLD_WINDOW_HOURS,
+  ONLINE_BOOKING_ENABLED_DEFAULT: () => ONLINE_BOOKING_ENABLED_DEFAULT,
   OTHER_ADD_ONS_ENABLED_DEFAULT: () => OTHER_ADD_ONS_ENABLED_DEFAULT,
   OTHER_ADD_ON_READ_ONLY_ERROR: () => OTHER_ADD_ON_READ_ONLY_ERROR,
   OtherAddOnAuditEntrySchema: () => OtherAddOnAuditEntrySchema,
@@ -154019,6 +154084,7 @@ __export(shared_exports, {
   calculateVoucherDiscount: () => calculateVoucherDiscount,
   canExtendInFlowHold: () => canExtendInFlowHold,
   checkExtraBedInventory: () => checkExtraBedInventory,
+  checkRoomTotalOccupancy: () => checkRoomTotalOccupancy,
   clampIntegerInRange: () => clampIntegerInRange,
   clampOtherAddOnQuantity: () => clampOtherAddOnQuantity,
   clearCache: () => clearCache,
@@ -154121,11 +154187,15 @@ __export(shared_exports, {
   normalizeBotProtectionMode: () => normalizeBotProtectionMode,
   normalizeBreakfastConfig: () => normalizeBreakfastConfig,
   normalizeBreakfastSelections: () => normalizeBreakfastSelections,
+  normalizeCorporateBookingEnabled: () => normalizeCorporateBookingEnabled,
   normalizeDiscountScope: () => normalizeDiscountScope,
   normalizeInFlowHoldMinutes: () => normalizeInFlowHoldMinutes,
   normalizeIntercomCallsEnabled: () => normalizeIntercomCallsEnabled,
   normalizeIntercomChatEnabled: () => normalizeIntercomChatEnabled,
   normalizeMaxChildren: () => normalizeMaxChildren,
+  normalizeMaxTotalGuests: () => normalizeMaxTotalGuests,
+  normalizeOnlineBookingDisabledMessage: () => normalizeOnlineBookingDisabledMessage,
+  normalizeOnlineBookingEnabled: () => normalizeOnlineBookingEnabled,
   normalizeOtherAddOnsEnabled: () => normalizeOtherAddOnsEnabled,
   normalizePaymentHoldWindowHours: () => normalizePaymentHoldWindowHours,
   normalizePaymentMethodKey: () => normalizePaymentMethodKey,
@@ -154168,6 +154238,7 @@ __export(shared_exports, {
   resolveInRoomChatTabSurface: () => resolveInRoomChatTabSurface,
   resolveKitchenGuestName: () => resolveKitchenGuestName,
   resolveMaxStayNights: () => resolveMaxStayNights,
+  resolveOnlineBookingDisabledMessage: () => resolveOnlineBookingDisabledMessage,
   resolvePaymentMethodLabel: () => resolvePaymentMethodLabel,
   resolveRangeSelection: () => resolveRangeSelection,
   resolveStaffName: () => resolveStaffName,
@@ -154272,6 +154343,7 @@ var init_shared = __esm({
     init_addOns();
     init_botProtection();
     init_intercomFeatures();
+    init_onlineBookingSwitches();
     init_money();
     init_rewardsConfig();
   }
@@ -233844,6 +233916,23 @@ async function loadMaxStayNights() {
     return resolveMaxStayNights(void 0);
   }
 }
+async function loadOnlineBookingSwitches() {
+  try {
+    const snap = await adminDb.collection("settings").doc("hotelConfig").get();
+    const data = snap.exists ? snap.data() || {} : {};
+    return {
+      onlineBookingEnabled: normalizeOnlineBookingEnabled(data.onlineBookingEnabled),
+      corporateBookingEnabled: normalizeCorporateBookingEnabled(data.corporateBookingEnabled),
+      disabledMessage: resolveOnlineBookingDisabledMessage(data.onlineBookingDisabledMessage)
+    };
+  } catch {
+    return {
+      onlineBookingEnabled: true,
+      corporateBookingEnabled: true,
+      disabledMessage: resolveOnlineBookingDisabledMessage(void 0)
+    };
+  }
+}
 function buildMaxStayNightsError(res, maxNights) {
   res.status(400).json({
     success: false,
@@ -234029,6 +234118,15 @@ async function handleCreateBooking(req, res) {
   const numNights = Math.max(Math.round((endMs - startMs) / 864e5), 0);
   if (numNights < 1) {
     return res.status(400).json({ success: false, error: "Stay must be at least 1 night." });
+  }
+  const isCorporateChannel = Boolean(corporateCode) || corporateFlatRate === true;
+  const bookingSwitches = await loadOnlineBookingSwitches();
+  if (isCorporateChannel && !bookingSwitches.corporateBookingEnabled || !isCorporateChannel && !bookingSwitches.onlineBookingEnabled) {
+    return res.status(503).json({
+      success: false,
+      code: "ONLINE_BOOKING_DISABLED",
+      error: bookingSwitches.disabledMessage
+    });
   }
   const maxStayNights = await loadMaxStayNights();
   if (numNights > maxStayNights) {
@@ -234473,6 +234571,16 @@ async function handleCreateBooking(req, res) {
         const maxCapacity = Math.max(0, Number(selectionType.maxCapacity) || 0);
         const maxChildren = Math.max(0, Number(selectionType.maxChildren) || 0);
         const maxExtraBeds = Math.max(0, Number(selectionType.maxExtraBeds) || 0);
+        const totalOccupancyCheck = checkRoomTotalOccupancy({
+          numAdults: numAdults2,
+          numChildren: numChildren2,
+          maxTotalGuests: selectionType.maxTotalGuests
+        });
+        if (totalOccupancyCheck.exceedsTotalCap) {
+          throw new Error(
+            `${selectionType.label || selection.roomType} allows a maximum of ${totalOccupancyCheck.maxTotalGuests} total guest(s) per room (${totalOccupancyCheck.totalGuests} requested).`
+          );
+        }
         if (extraBedCount2 > maxExtraBeds) {
           throw new Error(
             `Extra person count (${extraBedCount2}) exceeds ${selectionType.label || selection.roomType}'s allowance (${maxExtraBeds}).`
@@ -236310,6 +236418,16 @@ async function handleCreateWalkin(req, res) {
         const lineExtraBedCount = assigned.extraBedCount;
         const lineMaxExtraBeds = Math.max(0, Number(lineTypeEntry.maxExtraBeds) || 0);
         const lineExtraBedRate = Math.max(0, Number(lineTypeEntry.extraBedRate) || 0);
+        const lineTotalOccupancyCheck = checkRoomTotalOccupancy({
+          numAdults: assigned.numAdults,
+          numChildren: assigned.numChildren,
+          maxTotalGuests: lineTypeEntry.maxTotalGuests
+        });
+        if (lineTotalOccupancyCheck.exceedsTotalCap) {
+          throw new Error(
+            `${lineTypeEntry.label || lineTypeEntry.value || "Selected room type"} allows a maximum of ${lineTotalOccupancyCheck.maxTotalGuests} total guest(s) per room (${lineTotalOccupancyCheck.totalGuests} requested).`
+          );
+        }
         if (lineExtraBedCount > lineMaxExtraBeds) {
           throw new Error(
             `Extra person count (${lineExtraBedCount}) exceeds the room type's allowance (${lineMaxExtraBeds}).`
@@ -241195,6 +241313,16 @@ async function handleRescheduleBooking(req, res) {
       const rescheduleMaxChildren = Math.max(0, Number(typeEntry.maxChildren) || 0);
       const rescheduleExtraBedCount = Math.max(0, Number(booking.extraBedCount) || 0);
       const rescheduleMaxExtraBeds = Math.max(0, Number(typeEntry.maxExtraBeds) || 0);
+      const rescheduleTotalOccupancyCheck = checkRoomTotalOccupancy({
+        numAdults: rescheduleNumAdults,
+        numChildren: rescheduleNumChildren,
+        maxTotalGuests: typeEntry.maxTotalGuests
+      });
+      if (rescheduleTotalOccupancyCheck.exceedsTotalCap) {
+        throw new Error(
+          `Booking exceeds the target room type's maximum of ${rescheduleTotalOccupancyCheck.maxTotalGuests} total guest(s) per room (${rescheduleTotalOccupancyCheck.totalGuests} on booking).`
+        );
+      }
       const rescheduleOverflow = requiredExtraBedsFor({
         numAdults: rescheduleNumAdults,
         numChildren: rescheduleNumChildren,
@@ -250599,6 +250727,7 @@ function buildRoomTypes(raw) {
       amenities: asStringArray(type.amenities),
       maxCapacity: asNumber2(type.maxCapacity, 1),
       maxChildren: asNumber2(type.maxChildren, 0),
+      maxTotalGuests: normalizeMaxTotalGuests(type.maxTotalGuests),
       pricePerNight: asNumber2(type.pricePerNight, 0),
       weekendRate: asNumber2(type.weekendRate, 0),
       maxExtraBeds: asNumber2(type.maxExtraBeds, 0),
@@ -250734,7 +250863,12 @@ function buildPublicHotelConfig(source, options) {
     // client and the server gate can never disagree about what "off"
     // means — and so a missing field keeps BOTH features ON.
     intercomChatEnabled: normalizeIntercomChatEnabled(config2.intercomChatEnabled),
-    intercomCallsEnabled: normalizeIntercomCallsEnabled(config2.intercomCallsEnabled)
+    intercomCallsEnabled: normalizeIntercomCallsEnabled(config2.intercomCallsEnabled),
+    // Per Addendum No. 1 (#13, 2026-12): separate public & corporate
+    // online booking switches + optional maintenance notice.
+    onlineBookingEnabled: normalizeOnlineBookingEnabled(config2.onlineBookingEnabled),
+    corporateBookingEnabled: normalizeCorporateBookingEnabled(config2.corporateBookingEnabled),
+    onlineBookingDisabledMessage: normalizeOnlineBookingDisabledMessage(config2.onlineBookingDisabledMessage)
   };
 }
 async function loadPublicHotelConfig() {

@@ -123,6 +123,13 @@ export type RoomTypeEntry = {
   // permissive pattern used for the #111 surface flags.
   maxCapacity: number;
   maxChildren?: number;
+  /**
+   * Per Addendum No. 1 (#2, 2026-12): optional hard cap on total guests
+   * (`adults + children <= maxTotalGuests`) per room, enforced alongside
+   * the existing `maxCapacity` / `maxChildren` / `maxExtraBeds` overflow
+   * math. `null` or `undefined` means no additional hard total cap.
+   */
+  maxTotalGuests?: number | null;
   pricePerNight: number;
   weekendRate: number;
   corporateRate: number;

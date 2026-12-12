@@ -52,6 +52,42 @@ export function normalizeMaxChildren(raw: unknown, maxCapacity?: number): number
   return FALLBACK_MAX_CHILDREN;
 }
 
+/**
+ * Per Addendum No. 1 (#2, 2026-12): normalize the optional per-room-type
+ * hard total occupancy cap (`adults + children <= maxTotalGuests`).
+ *
+ * Returns `null` when absent, empty, `0`, or invalid — meaning no extra
+ * hard total cap beyond `maxCapacity + maxChildren + maxExtraBeds`.
+ * Positive finite numbers floor to an integer >= 1.
+ */
+export function normalizeMaxTotalGuests(raw: unknown): number | null {
+  if (raw === undefined || raw === null || raw === "") return null;
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value < 1) return null;
+  return Math.floor(value);
+}
+
+/**
+ * Per Addendum No. 1 (#2, 2026-12): single authoritative check for the
+ * per-room hard total occupancy cap (`adults + children <= maxTotalGuests`).
+ * Enforced alongside `requiredExtraBedsFor` across client and server.
+ */
+export function checkRoomTotalOccupancy(input: {
+  numAdults: number;
+  numChildren: number;
+  maxTotalGuests?: number | null;
+}): { totalGuests: number; maxTotalGuests: number | null; exceedsTotalCap: boolean } {
+  const adults = Math.max(0, Math.floor(Number(input.numAdults) || 0));
+  const children = Math.max(0, Math.floor(Number(input.numChildren) || 0));
+  const totalGuests = adults + children;
+  const maxTotalGuests = normalizeMaxTotalGuests(input.maxTotalGuests);
+  return {
+    totalGuests,
+    maxTotalGuests,
+    exceedsTotalCap: maxTotalGuests !== null && totalGuests > maxTotalGuests
+  };
+}
+
 // Per EXB-03 (2026-08-01, per decision #145 + owner
 // decision 2026-07-31 #1): the overflow rule. Extra beds grant
 // additional occupant slots usable by an adult **or** a
@@ -129,6 +165,7 @@ export function applyRoomTypeDefaults(raw: unknown): RoomTypeEntry {
       amenities: [],
       maxCapacity: 0,
       maxChildren: 0,
+      maxTotalGuests: null,
       pricePerNight: 0,
       weekendRate: 0,
       corporateRate: 0,
@@ -148,6 +185,7 @@ export function applyRoomTypeDefaults(raw: unknown): RoomTypeEntry {
     amenities: Array.isArray(r.amenities) ? (r.amenities as string[]).slice() : [],
     maxCapacity,
     maxChildren: normalizeMaxChildren(r.maxChildren, maxCapacity),
+    maxTotalGuests: normalizeMaxTotalGuests(r.maxTotalGuests),
     pricePerNight: Number(r.pricePerNight) || 0,
     weekendRate: Number(r.weekendRate) || 0,
     corporateRate: Number(r.corporateRate) || 0,
@@ -235,7 +273,7 @@ export interface RoomTypeCapacityFitInput {
   // (the admin can clear them in the Settings → Room Types
   // editor). The helper normalises nullish / NaN / negative
   // values to 0 inside the body.
-  type: Partial<{ maxCapacity: number; maxChildren: number; maxExtraBeds: number }>;
+  type: Partial<{ maxCapacity: number; maxChildren: number; maxExtraBeds: number; maxTotalGuests?: number | null }>;
   numAdults: number;
   numChildren: number;
   currentCartCount: number;
@@ -256,6 +294,7 @@ export function deriveRoomTypeCapacityFit(input: RoomTypeCapacityFitInput): Room
   const maxCapacity = Math.max(0, Math.floor(Number(input.type.maxCapacity) || 0));
   const maxChildren = Math.max(0, Math.floor(Number(input.type.maxChildren) || 0));
   const maxExtraBeds = Math.max(0, Math.floor(Number(input.type.maxExtraBeds) || 0));
+  const maxTotalGuests = normalizeMaxTotalGuests(input.type.maxTotalGuests);
   // The input type is `{ maxCapacity: number | null | undefined; ... }`
   // because the underlying `RoomTypeEntry` type has those fields as
   // optional (the admin can clear them in the Settings → Room
@@ -265,19 +304,25 @@ export function deriveRoomTypeCapacityFit(input: RoomTypeCapacityFitInput): Room
   const numAdults = Math.max(0, Math.floor(Number(input.numAdults) || 0));
   const numChildren = Math.max(0, Math.floor(Number(input.numChildren) || 0));
   const currentCartCount = Math.max(0, Math.floor(Number(input.currentCartCount) || 0));
+  const totalGuests = numAdults + numChildren;
 
   // Minimum number of rooms of this type to fit the group.
   // The group's adults and children split across rooms in any
-  // combination; the worst case is `ceil(adults / maxCap)` or
-  // `ceil(children / maxChildren)`, whichever is higher.
+  // combination; the worst case is `ceil(adults / maxCap)`,
+  // `ceil(children / maxChildren)`, or `ceil(totalGuests / maxTotalGuests)`
+  // when a hard total cap is configured, whichever is higher.
   // Extra beds are NOT counted — the per-bed overflow is in
   // `extraBedsNeeded`, not in the room count.
   const safeAdultCap = Math.max(1, maxCapacity);
   const safeChildrenCap = Math.max(1, maxChildren);
+  const roomsNeededByTotalCap = maxTotalGuests !== null
+    ? Math.ceil(totalGuests / maxTotalGuests)
+    : 1;
   const roomsNeeded = Math.max(
     1,
     Math.ceil(numAdults / safeAdultCap),
-    Math.ceil(numChildren / safeChildrenCap)
+    Math.ceil(numChildren / safeChildrenCap),
+    roomsNeededByTotalCap
   );
 
   // The cart the verdict is measured against. On the `"type"` basis the
@@ -295,6 +340,7 @@ export function deriveRoomTypeCapacityFit(input: RoomTypeCapacityFitInput): Room
   const totalAdultCap = evaluatedCartCount * maxCapacity;
   const totalChildrenCap = evaluatedCartCount * maxChildren;
   const totalExtraBeds = evaluatedCartCount * maxExtraBeds;
+  const cartHardTotalCap = maxTotalGuests !== null ? evaluatedCartCount * maxTotalGuests : null;
 
   // Overflow follows the EXB-03 rule (overflowAdults +
   // overflowChildren) but aggregated across the whole cart.
@@ -309,18 +355,22 @@ export function deriveRoomTypeCapacityFit(input: RoomTypeCapacityFitInput): Room
   // but the helper is general-purpose and should not throw on 0/0.
   if (numAdults === 0 && numChildren === 0) {
     state = "fits";
-  } else if (totalOverflow > totalExtraBeds) {
-    // Cart has insufficient extra beds → doesn't fit.
+  } else if (
+    totalOverflow > totalExtraBeds
+    || (cartHardTotalCap !== null && totalGuests > cartHardTotalCap)
+  ) {
+    // Cart has insufficient extra beds or exceeds hard total cap → doesn't fit.
     state = "doesnt-fit";
   } else if (totalOverflow === 0) {
     // No overflow. Differentiate "tight" (exactly at cap) from
     // "fits" (has unused slots). The cap is "at the per-type
     // cap" — when the group's adults hit the adult cap AND the
-    // group's children hit the children cap exactly, the cart
-    // has no headroom.
+    // group's children hit the children cap exactly (or total
+    // guests hit the hard total cap), the cart has no headroom.
     const adultsAtCap = numAdults === totalAdultCap;
     const childrenAtCap = numChildren === totalChildrenCap;
-    state = adultsAtCap && childrenAtCap ? "tight" : "fits";
+    const totalAtHardCap = cartHardTotalCap !== null && totalGuests === cartHardTotalCap;
+    state = (adultsAtCap && childrenAtCap) || totalAtHardCap ? "tight" : "fits";
   } else {
     // Overflow is covered by extra beds. The cart accommodates
     // the group but is at the edge (no headroom — every extra

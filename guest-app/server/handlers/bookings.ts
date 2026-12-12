@@ -132,7 +132,11 @@ import {
   // function in `shared/utils/roomTypes.ts` for the
   // exact rule + the edge cases the test pins.
   requiredExtraBedsFor,
+  checkRoomTotalOccupancy,
   applyRoomTypeDefaults,
+  normalizeOnlineBookingEnabled,
+  normalizeCorporateBookingEnabled,
+  resolveOnlineBookingDisabledMessage,
   // Per EXB-10 (2026-08-01, per decision #157): the
   // hotel-wide rollaway-bed inventory check. The
   // inventory is configured in
@@ -1780,6 +1784,33 @@ try {
 }
 
 /**
+ * Per Addendum No. 1 (#13, 2026-12): read the public & corporate online
+ * booking switches from `settings/hotelConfig`. Fails OPEN on transient
+ * read error so a temporary Firestore hiccup never takes booking offline.
+ */
+async function loadOnlineBookingSwitches(): Promise<{
+  onlineBookingEnabled: boolean;
+  corporateBookingEnabled: boolean;
+  disabledMessage: string;
+}> {
+  try {
+    const snap = await adminDb.collection("settings").doc("hotelConfig").get();
+    const data = snap.exists ? ((snap.data() as Record<string, unknown> | undefined) || {}) : {};
+    return {
+      onlineBookingEnabled: normalizeOnlineBookingEnabled(data.onlineBookingEnabled),
+      corporateBookingEnabled: normalizeCorporateBookingEnabled(data.corporateBookingEnabled),
+      disabledMessage: resolveOnlineBookingDisabledMessage(data.onlineBookingDisabledMessage)
+    };
+  } catch {
+    return {
+      onlineBookingEnabled: true,
+      corporateBookingEnabled: true,
+      disabledMessage: resolveOnlineBookingDisabledMessage(undefined)
+    };
+  }
+}
+
+/**
  * MSL-01: the shared 400 for an over-cap stay. Kept in one place so
  * the guest booking, walk-in, and reschedule paths refuse identically
  * and quote the SAME live cap the guest's picker enforced — so the
@@ -2036,6 +2067,22 @@ export async function handleCreateBooking(req: any, res: any) {
   // `loadMaxStayNights`) instead of a constant. `Infinity` = the
   // admin set `0` = no limit, and `numNights > Infinity` is false, so
   // an unlimited hotel skips this branch entirely.
+  // Per Addendum No. 1 (#13, 2026-12): enforce the hotel's separate
+  // public and corporate online booking switches before any Firestore
+  // booking transaction work. Walk-ins (`handleCreateWalkin`) are exempt.
+  const isCorporateChannel = Boolean(corporateCode) || corporateFlatRate === true;
+  const bookingSwitches = await loadOnlineBookingSwitches();
+  if (
+    (isCorporateChannel && !bookingSwitches.corporateBookingEnabled)
+    || (!isCorporateChannel && !bookingSwitches.onlineBookingEnabled)
+  ) {
+    return res.status(503).json({
+      success: false,
+      code: "ONLINE_BOOKING_DISABLED",
+      error: bookingSwitches.disabledMessage
+    });
+  }
+
   const maxStayNights = await loadMaxStayNights();
   if (numNights > maxStayNights) {
     buildMaxStayNightsError(res, maxStayNights);
@@ -2988,6 +3035,19 @@ export async function handleCreateBooking(req: any, res: any) {
         const maxCapacity = Math.max(0, Number(selectionType.maxCapacity) || 0);
         const maxChildren = Math.max(0, Number(selectionType.maxChildren) || 0);
         const maxExtraBeds = Math.max(0, Number(selectionType.maxExtraBeds) || 0);
+        // Per Addendum No. 1 (#2, 2026-12): enforce optional per-room hard
+        // total occupancy cap (`adults + children <= maxTotalGuests`)
+        // alongside the existing extra-bed overflow math.
+        const totalOccupancyCheck = checkRoomTotalOccupancy({
+          numAdults,
+          numChildren,
+          maxTotalGuests: selectionType.maxTotalGuests
+        });
+        if (totalOccupancyCheck.exceedsTotalCap) {
+          throw new Error(
+            `${selectionType.label || selection.roomType} allows a maximum of ${totalOccupancyCheck.maxTotalGuests} total guest(s) per room (${totalOccupancyCheck.totalGuests} requested).`
+          );
+        }
         if (extraBedCount > maxExtraBeds) {
           throw new Error(
             `Extra person count (${extraBedCount}) exceeds ${selectionType.label || selection.roomType}'s allowance (${maxExtraBeds}).`
@@ -5865,6 +5925,18 @@ export async function handleCreateWalkin(req: any, res: any) {
         const lineExtraBedCount = assigned.extraBedCount;
         const lineMaxExtraBeds = Math.max(0, Number(lineTypeEntry.maxExtraBeds) || 0);
         const lineExtraBedRate = Math.max(0, Number(lineTypeEntry.extraBedRate) || 0);
+        // Per Addendum No. 1 (#2, 2026-12): enforce optional per-room hard
+        // total occupancy cap on walk-ins as well.
+        const lineTotalOccupancyCheck = checkRoomTotalOccupancy({
+          numAdults: assigned.numAdults,
+          numChildren: assigned.numChildren,
+          maxTotalGuests: lineTypeEntry.maxTotalGuests
+        });
+        if (lineTotalOccupancyCheck.exceedsTotalCap) {
+          throw new Error(
+            `${lineTypeEntry.label || lineTypeEntry.value || "Selected room type"} allows a maximum of ${lineTotalOccupancyCheck.maxTotalGuests} total guest(s) per room (${lineTotalOccupancyCheck.totalGuests} requested).`
+          );
+        }
         if (lineExtraBedCount > lineMaxExtraBeds) {
           throw new Error(
             `Extra person count (${lineExtraBedCount}) exceeds the room type's allowance (${lineMaxExtraBeds}).`
@@ -14648,6 +14720,18 @@ export async function handleRescheduleBooking(req: any, res: any) {
       const rescheduleMaxChildren = Math.max(0, Number(typeEntry.maxChildren) || 0);
       const rescheduleExtraBedCount = Math.max(0, Number(booking.extraBedCount) || 0);
       const rescheduleMaxExtraBeds = Math.max(0, Number(typeEntry.maxExtraBeds) || 0);
+      // Per Addendum No. 1 (#2, 2026-12): enforce optional per-room hard
+      // total occupancy cap when rescheduling to a target room type.
+      const rescheduleTotalOccupancyCheck = checkRoomTotalOccupancy({
+        numAdults: rescheduleNumAdults,
+        numChildren: rescheduleNumChildren,
+        maxTotalGuests: typeEntry.maxTotalGuests
+      });
+      if (rescheduleTotalOccupancyCheck.exceedsTotalCap) {
+        throw new Error(
+          `Booking exceeds the target room type's maximum of ${rescheduleTotalOccupancyCheck.maxTotalGuests} total guest(s) per room (${rescheduleTotalOccupancyCheck.totalGuests} on booking).`
+        );
+      }
       const rescheduleOverflow = requiredExtraBedsFor({
         numAdults: rescheduleNumAdults,
         numChildren: rescheduleNumChildren,

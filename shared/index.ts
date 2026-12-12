@@ -190,6 +190,11 @@ export * from "./utils/botProtection";
 // only an explicit `false` disables a feature.
 export * from "./utils/intercomFeatures";
 
+// Per Addendum No. 1 (#13, 2026-12): separate public & corporate online
+// booking availability switches + custom disabled notice normalizer.
+// FAIL OPEN — only an explicit `false` disables a booking channel.
+export * from "./utils/onlineBookingSwitches";
+
 // Per OCT-L3 (2026-10-20, decision #299): the single shared
 // money-rounding rule (`roundToTwoDecimals`). Lives in its own module
 // so the other-add-on path, the refund liability and the breakfast

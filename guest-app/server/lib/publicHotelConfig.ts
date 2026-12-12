@@ -30,7 +30,17 @@ import type {
   PublicVatConfig,
   SeasonalRateOverride
 } from "@spark-inn/shared";
-import { normalizeBotProtectionMode, normalizeIntercomCallsEnabled, normalizeIntercomChatEnabled, resolveHotelContact, type BotProtectionMode } from "@spark-inn/shared";
+import {
+  normalizeBotProtectionMode,
+  normalizeCorporateBookingEnabled,
+  normalizeIntercomCallsEnabled,
+  normalizeIntercomChatEnabled,
+  normalizeMaxTotalGuests,
+  normalizeOnlineBookingDisabledMessage,
+  normalizeOnlineBookingEnabled,
+  resolveHotelContact,
+  type BotProtectionMode
+} from "@spark-inn/shared";
 import { adminDb } from "./firebase-admin";
 
 const DEFAULT_VAT_ENABLED = true;
@@ -75,6 +85,7 @@ function buildRoomTypes(raw: unknown): PublicRoomType[] {
       amenities: asStringArray(type.amenities),
       maxCapacity: asNumber(type.maxCapacity, 1),
       maxChildren: asNumber(type.maxChildren, 0),
+      maxTotalGuests: normalizeMaxTotalGuests(type.maxTotalGuests),
       pricePerNight: asNumber(type.pricePerNight, 0),
       weekendRate: asNumber(type.weekendRate, 0),
       maxExtraBeds: asNumber(type.maxExtraBeds, 0),
@@ -270,7 +281,12 @@ export function buildPublicHotelConfig(
     // client and the server gate can never disagree about what "off"
     // means — and so a missing field keeps BOTH features ON.
     intercomChatEnabled: normalizeIntercomChatEnabled(config.intercomChatEnabled),
-    intercomCallsEnabled: normalizeIntercomCallsEnabled(config.intercomCallsEnabled)
+    intercomCallsEnabled: normalizeIntercomCallsEnabled(config.intercomCallsEnabled),
+    // Per Addendum No. 1 (#13, 2026-12): separate public & corporate
+    // online booking switches + optional maintenance notice.
+    onlineBookingEnabled: normalizeOnlineBookingEnabled(config.onlineBookingEnabled),
+    corporateBookingEnabled: normalizeCorporateBookingEnabled(config.corporateBookingEnabled),
+    onlineBookingDisabledMessage: normalizeOnlineBookingDisabledMessage(config.onlineBookingDisabledMessage)
   };
 }
 
