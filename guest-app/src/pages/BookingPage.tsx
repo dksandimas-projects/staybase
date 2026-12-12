@@ -5672,6 +5672,10 @@ const addOnsTotal = breakfastTotal + otherAddOnTotal;
         onClose={() => setCustomSplitModalOpen(false)}
         rooms={distributedRoomCart}
         roomTypes={roomTypes}
+        nights={nights}
+        checkIn={checkIn}
+        checkOut={checkOut}
+        seasonalRateOverrides={seasonalRateOverrides}
         currentTotalAdults={numAdults}
         currentTotalChildren={numChildren}
         isCustomActive={customGuestSplit}

@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import { Minus, Plus, RotateCcw, Users } from "lucide-react";
 import {
+  calculateSeasonalAwareRoomTotal,
   requiredExtraBedsFor,
-  type RoomTypeEntry
+  type RoomTypeEntry,
+  type SeasonalRateOverride
 } from "@spark-inn/shared";
 import { formatPrice } from "../utils/format";
 import {
@@ -16,6 +18,10 @@ export interface CustomizeGuestSplitModalProps {
   onClose: () => void;
   rooms: BookingRoomCartItem[];
   roomTypes: RoomTypeEntry[];
+  nights: number;
+  checkIn: string;
+  checkOut: string;
+  seasonalRateOverrides: SeasonalRateOverride[];
   currentTotalAdults: number;
   currentTotalChildren: number;
   isCustomActive: boolean;
@@ -28,6 +34,10 @@ export function CustomizeGuestSplitModal({
   onClose,
   rooms,
   roomTypes,
+  nights,
+  checkIn,
+  checkOut,
+  seasonalRateOverrides,
   currentTotalAdults,
   currentTotalChildren,
   isCustomActive,
@@ -77,6 +87,35 @@ export function CustomizeGuestSplitModal({
   void currentTotalAdults;
   void currentTotalChildren;
   void isCustomActive;
+
+  const safeNights = Math.max(1, Math.floor(Number(nights) || 1));
+  const roomBreakdown = draft.map((room, index) => {
+    const type = roomTypes.find((t) => t.value === room.roomType);
+    const roomCharge = type
+      ? calculateSeasonalAwareRoomTotal({
+          checkIn: `${checkIn}T00:00:00Z`,
+          checkOut: `${checkOut}T00:00:00Z`,
+          roomType: type.value,
+          baseRate: Number(type.pricePerNight) || 0,
+          weekendRate: Number(type.weekendRate) || 0,
+          seasonalRateOverrides
+        })
+      : 0;
+    const extraBedRate = Math.max(0, Number(type?.extraBedRate) || 0);
+    const extraCharge = room.extraBedCount * extraBedRate * safeNights;
+    return {
+      index,
+      bookingId: room.bookingId,
+      label: type?.label || room.roomType,
+      roomCharge,
+      extraBedCount: room.extraBedCount,
+      extraBedRate,
+      extraCharge
+    };
+  });
+  const totalRoomCharge = roomBreakdown.reduce((sum, r) => sum + r.roomCharge, 0);
+  const totalExtraCharge = roomBreakdown.reduce((sum, r) => sum + r.extraCharge, 0);
+  const estimatedGrandTotal = totalRoomCharge + totalExtraCharge;
 
   function updateRoomDraft(
     index: number,
@@ -286,6 +325,53 @@ export function CustomizeGuestSplitModal({
             );
           })}
         </div>
+
+        {/* Live price breakdown */}
+        {roomBreakdown.length > 0 && (
+          <div className="rounded-card border border-gray-200 bg-gray-50/80 p-4 text-xs">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
+              Stay breakdown
+            </p>
+            <div className="mt-2.5 space-y-1.5 text-gray-700">
+              {roomBreakdown.map((item) => (
+                <div key={item.bookingId} className="space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span>
+                      Room {item.index + 1} · {item.label}{" "}
+                      <span className="text-gray-500">
+                        ({safeNights} {safeNights === 1 ? "night" : "nights"})
+                      </span>
+                    </span>
+                    <span className="font-medium tabular-nums text-gray-900">
+                      {formatPrice(item.roomCharge)}
+                    </span>
+                  </div>
+                  {item.extraBedCount > 0 && (
+                    <div className="flex items-center justify-between gap-2 pl-3 text-[11px] text-amber-800">
+                      <span>
+                        + {item.extraBedCount} extra person{item.extraBedCount === 1 ? "" : "s"} ({formatPrice(item.extraBedRate)} &times; {safeNights} {safeNights === 1 ? "night" : "nights"})
+                      </span>
+                      <span className="font-medium tabular-nums">
+                        {formatPrice(item.extraCharge)}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+            <div className="mt-3 flex items-baseline justify-between border-t border-gray-200 pt-2.5">
+              <span className="font-semibold text-gray-900">
+                Estimated total{" "}
+                <span className="font-normal text-gray-500">
+                  ({roomBreakdown.length} rooms, {safeNights} {safeNights === 1 ? "night" : "nights"})
+                </span>
+              </span>
+              <span className="text-base font-bold tabular-nums text-gray-950">
+                {formatPrice(estimatedGrandTotal)}
+              </span>
+            </div>
+          </div>
+        )}
 
         <div className="flex flex-col-reverse gap-2 border-t border-gray-100 pt-4 sm:flex-row sm:items-center sm:justify-between">
           <button
