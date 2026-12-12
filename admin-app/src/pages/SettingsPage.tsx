@@ -7506,7 +7506,7 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                     </span>
                   </label>
                   <label className="flex flex-col gap-2 text-xs font-semibold text-gray-700">
-                    Complimentary breakfast quota (guests / room / morning)
+                    Default complimentary breakfast quota (guests / room / morning)
                     <input
                       type="number"
                       data-testid="breakfast-included-guests-per-room"
@@ -8884,6 +8884,23 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                                 </span>
                               </>
                             )}
+                            {(() => {
+                              const override = normalizeRoomTypeIncludedBreakfastOverride(type.includedBreakfastGuestsPerRoom);
+                              const hotelDefault = normalizeIncludedBreakfastGuestsPerRoom((breakfastConfig as any).defaultIncludedBreakfastGuestsPerRoom);
+                              if (override === null && hotelDefault === 0) return null;
+                              if (override !== null) {
+                                return (
+                                  <span className="mt-1 block text-[10px] font-medium text-emerald-700">
+                                    Free breakfast: {override}/morning (overrides hotel default {hotelDefault})
+                                  </span>
+                                );
+                              }
+                              return (
+                                <span className="mt-1 block text-[10px] text-gray-500">
+                                  Free breakfast: {hotelDefault}/morning (hotel default)
+                                </span>
+                              );
+                            })()}
                           </td>
                           <td className="px-4 py-3">
                             <button
@@ -9545,10 +9562,25 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
 
                 {/* Section: Complimentary Breakfast */}
                 <div className="space-y-2 rounded-lg border border-gray-200 bg-gray-50/50 p-4">
-                  <h5 className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Complimentary Breakfast</h5>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h5 className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Complimentary Breakfast</h5>
+                    {(() => {
+                      const override = normalizeRoomTypeIncludedBreakfastOverride(editType.includedBreakfastGuestsPerRoom);
+                      const hotelDefault = normalizeIncludedBreakfastGuestsPerRoom((breakfastConfig as any).defaultIncludedBreakfastGuestsPerRoom);
+                      return override !== null ? (
+                        <span className="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-800 ring-1 ring-emerald-200">
+                          Overriding hotel default ({hotelDefault}) → {override}
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center rounded-full bg-gray-100 px-2.5 py-0.5 text-[10px] font-semibold text-gray-600 ring-1 ring-gray-200">
+                          Using hotel default ({hotelDefault})
+                        </span>
+                      );
+                    })()}
+                  </div>
                   <div className="grid gap-3 sm:grid-cols-2 sm:items-center">
                     <label className="flex flex-col gap-1.5 text-xs font-semibold text-gray-700">
-                      Included guests / room / morning
+                      Room-type override (guests / room / morning)
                       <input
                         name="includedBreakfastGuestsPerRoom"
                         type="number"
