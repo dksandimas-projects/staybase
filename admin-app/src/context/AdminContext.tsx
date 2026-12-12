@@ -172,7 +172,9 @@ import {
   // list, so a redacted field is recorded in `changedFields` BY NAME
   // ONLY and never in `before` / `after`.
   buildAuditEntry,
-  type AuditAction
+  type AuditAction,
+  normalizeEmailTriggersMap,
+  type EmailTriggersMap
 } from "@spark-inn/shared";
 import config from "@config";
 import { auth } from "../firebase/auth";
@@ -1278,6 +1280,7 @@ export interface AdminContextType {
 
   // Configurations
   hotelConfig: any;
+  emailTriggers: EmailTriggersMap;
   seasonalRateOverrides: SeasonalRateOverride[];
   websiteContent: any;
   rewardsConfig: any;
@@ -1293,7 +1296,7 @@ export interface AdminContextType {
   // `onSnapshot` listener below.
   websiteContentLoading: boolean;
   seoSettings: import("@spark-inn/shared").SeoSettings;
-  updateSettings: (section: "hotelConfig" | "websiteContent" | "rewardsConfig" | "breakfastConfig" | "storeConfig" | "seo", data: any) => Promise<boolean>;
+  updateSettings: (section: "hotelConfig" | "websiteContent" | "rewardsConfig" | "breakfastConfig" | "storeConfig" | "seo" | "emailTriggers", data: any) => Promise<boolean>;
 
   // Staff Accounts
   staff: StaffMember[];
@@ -7857,6 +7860,8 @@ adminPreviousCallRoomIdRef.current = nextCall?.roomId ?? null;
     }
   });
 
+  const [emailTriggers, setEmailTriggers] = useState<EmailTriggersMap>(() => normalizeEmailTriggersMap(null));
+
   // Subscribe to all settings documents from Firestore
   useEffect(() => {
     if (!currentUser) {
@@ -7893,6 +7898,9 @@ adminPreviousCallRoomIdRef.current = nextCall?.roomId ?? null;
               break;
             case "seo":
               setSeoSettings((prev) => ({ ...prev, ...(data as import("@spark-inn/shared").SeoSettings) }));
+              break;
+            case "emailTriggers":
+              setEmailTriggers(normalizeEmailTriggersMap((data as { triggers?: unknown })?.triggers));
               break;
           }
         });
@@ -9666,6 +9674,7 @@ adminPreviousCallRoomIdRef.current = nextCall?.roomId ?? null;
         applyAudioSink: audioRoutingState.applyToElement,
         updateAudioRouting: audioRoutingState.updateRouting,
         resetAudioRouting: audioRoutingState.resetToDefault,
+        emailTriggers,
         storeOrders,
         createStoreOrder,
         updateStoreOrderStatus,

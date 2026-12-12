@@ -1,13 +1,15 @@
 import { Booking } from "../context/AdminContext";
 import { Mail, Loader2, ChevronRight } from "lucide-react";
+import { isEmailTriggerEnabled, type EmailTriggerAction, type EmailTriggersMap } from "@spark-inn/shared";
 
 interface BookingEmailActionsProps {
   booking: Booking;
   resendingAction: string | null;
   onResend: (action: string) => void;
+  emailTriggers?: EmailTriggersMap;
 }
 
-export function BookingEmailActions({ booking, resendingAction, onResend }: BookingEmailActionsProps) {
+export function BookingEmailActions({ booking, resendingAction, onResend, emailTriggers }: BookingEmailActionsProps) {
   const getRecommendedEmailAction = (status: Booking["status"]) => {
     if (status === "pending" || status === "payment-uploaded") return "booking-submitted";
     if (status === "payment-confirmed") return "payment-confirmed";
@@ -59,6 +61,7 @@ export function BookingEmailActions({ booking, resendingAction, onResend }: Book
                 recommendedAction === action ||
                 (action === "discount-rejected" && booking.discountRejected);
               const isPending = resendingAction === action;
+              const isAutoEnabled = isEmailTriggerEnabled(emailTriggers, action as EmailTriggerAction);
 
               return (
                 <button
@@ -66,17 +69,27 @@ export function BookingEmailActions({ booking, resendingAction, onResend }: Book
                   type="button"
                   disabled={resendingAction !== null}
                   onClick={() => onResend(action)}
-                  className={`min-h-[40px] px-3 rounded-lg text-[11px] font-bold transition flex items-center justify-center gap-1.5 active:scale-95 ${
+                  title={!isAutoEnabled ? "Automatic sending is off for this template. Clicking will still send manually." : undefined}
+                  className={`min-h-[40px] px-3 rounded-lg text-[11px] font-bold transition flex flex-wrap items-center justify-center gap-1.5 active:scale-95 ${
                     isRecommended
                       ? "bg-primary hover:bg-primary-dark text-white border-transparent shadow-sm"
                       : "bg-white hover:bg-gray-50 border border-gray-200 text-gray-700 disabled:opacity-50"
                   }`}
                 >
                   {isPending ? <Loader2 size={12} className="animate-spin" /> : null}
-                  {label}
+                  <span>{label}</span>
                   {isRecommended && !isPending && (
                     <span className="ml-1 rounded bg-white/20 px-1 py-0.5 text-[8px] font-semibold uppercase tracking-wider text-white">
                       Rec
+                    </span>
+                  )}
+                  {!isAutoEnabled && !isPending && (
+                    <span
+                      className={`rounded px-1 py-0.5 text-[8px] font-semibold uppercase tracking-wider ${
+                        isRecommended ? "bg-white/20 text-white" : "bg-amber-100 text-amber-800"
+                      }`}
+                    >
+                      Auto off
                     </span>
                   )}
                 </button>

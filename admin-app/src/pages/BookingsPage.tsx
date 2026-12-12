@@ -832,6 +832,7 @@ export function BookingsPage() {
     extendStaffInventoryHold,
     releaseStaffInventoryHold,
     resendBookingEmail,
+    emailTriggers,
     storeOrders,
     storeItems,
     createStoreOrder,
@@ -9086,6 +9087,7 @@ export function BookingsPage() {
                 booking={selectedBooking}
                 resendingAction={resendingEmailAction}
                 onResend={handleResendEmail}
+                emailTriggers={emailTriggers}
               />
             </BookingDrawerSectionPanel>
           </div>

@@ -144094,7 +144094,7 @@ var VERSION2;
 var init_VERSION = __esm({
   "../shared/VERSION.ts"() {
     "use strict";
-    VERSION2 = "2.61.0";
+    VERSION2 = "2.62.0";
   }
 });
 
@@ -154043,6 +154043,202 @@ var init_onlineBookingSwitches = __esm({
   }
 });
 
+// ../shared/utils/emailTriggers.ts
+function isLockedEmailTrigger(action) {
+  return LOCKED_EMAIL_TRIGGERS.has(action);
+}
+function normalizeTriggerFlag(raw) {
+  if (raw === false) return false;
+  if (typeof raw === "string" && raw.trim().toLowerCase() === "false") return false;
+  return true;
+}
+function isEmailTriggerEnabled(triggersMap, action) {
+  if (LOCKED_EMAIL_TRIGGERS.has(action)) return true;
+  if (!triggersMap || typeof triggersMap !== "object") return true;
+  return normalizeTriggerFlag(triggersMap[action]);
+}
+function normalizeEmailTriggersMap(raw) {
+  const source = raw && typeof raw === "object" ? raw : {};
+  const result = {};
+  for (const action of EMAIL_TRIGGER_ACTIONS) {
+    result[action] = isEmailTriggerEnabled(source, action);
+  }
+  return result;
+}
+function countActiveEmailTriggers(triggersMap) {
+  const normalized = normalizeEmailTriggersMap(triggersMap);
+  const total = EMAIL_TRIGGER_ACTIONS.length;
+  const active = EMAIL_TRIGGER_ACTIONS.filter((action) => normalized[action]).length;
+  return { active, total };
+}
+var LOCKED_EMAIL_TRIGGERS, EMAIL_TRIGGER_GROUPS, EMAIL_TRIGGER_ACTIONS;
+var init_emailTriggers = __esm({
+  "../shared/utils/emailTriggers.ts"() {
+    "use strict";
+    LOCKED_EMAIL_TRIGGERS = /* @__PURE__ */ new Set([
+      "booking-confirmed",
+      "spark-rewards-email-verification"
+    ]);
+    EMAIL_TRIGGER_GROUPS = [
+      {
+        label: "Bookings & payments",
+        triggers: [
+          {
+            action: "booking-submitted",
+            label: "Booking Submitted",
+            description: "Guest receives acknowledgment when a booking request is submitted"
+          },
+          {
+            action: "payment-confirmed",
+            label: "Payment Confirmed",
+            description: "Guest notified when their payment is verified and fully paid"
+          },
+          {
+            action: "payment-rejected",
+            label: "Payment Rejected",
+            description: "Guest receives the rejection reason and a link to upload a corrected proof",
+            offWarning: "Guests won't be emailed if their payment proof is rejected \u2014 contact them by phone or chat."
+          },
+          {
+            action: "booking-confirmed",
+            label: "Booking Confirmed",
+            description: "Guest notified when booking is confirmed by front desk (includes receipt PDF)",
+            locked: true,
+            lockedReason: "Required \u2014 carries the guest's booking confirmation and receipt PDF."
+          },
+          {
+            action: "booking-confirmed-with-balance",
+            label: "Booking Confirmed (Balance Due)",
+            description: "Guest notified when booking is confirmed with a remaining balance due at check-in"
+          },
+          {
+            action: "checkin-reminder",
+            label: "Check-in Reminder",
+            description: "Scheduled daily cron reminds guests checking in tomorrow"
+          },
+          {
+            action: "booking-rescheduled",
+            label: "Booking Rescheduled",
+            description: "Guest notified when their booking dates or room are updated"
+          },
+          {
+            action: "booking-cancelled",
+            label: "Booking Cancelled",
+            description: "Guest receives cancellation confirmation",
+            offWarning: "Guests won't receive written cancellation confirmation \u2014 notify them directly."
+          },
+          {
+            action: "booking-cancelled-reservation",
+            label: "Reservation Cancelled / Updated",
+            description: "Guest receives multi-room reservation cancellation or partial-cancel update",
+            offWarning: "Guests won't receive written multi-room cancellation updates \u2014 notify them directly."
+          },
+          {
+            action: "booking-refund-processed",
+            label: "Refund Processed",
+            description: "Guest notified when a cancellation refund status changes or completes"
+          },
+          {
+            action: "discount-rejected",
+            label: "Discount Rejected",
+            description: "Guest notified when their Senior/PWD ID cannot be verified"
+          }
+        ]
+      },
+      {
+        label: "Requests & promotions",
+        triggers: [
+          {
+            action: "corporate-inquiry",
+            label: "Corporate Inquiry \u2014 Staff",
+            description: "Staff notified when a new corporate inquiry is submitted"
+          },
+          {
+            action: "corporate-inquiry-confirmation",
+            label: "Corporate Inquiry \u2014 Guest",
+            description: "Submitter receives confirmation that their corporate inquiry was received"
+          },
+          {
+            action: "contact-inquiry",
+            label: "Contact Inquiry \u2014 Staff",
+            description: "Staff receives the details from a new public contact-form submission"
+          },
+          {
+            action: "contact-confirmation",
+            label: "Contact Inquiry \u2014 Guest",
+            description: "Submitter receives confirmation that their contact message was received"
+          },
+          {
+            action: "early-checkin-request",
+            label: "Early Check-in Request",
+            description: "Staff notified when a member requests early check-in"
+          },
+          {
+            action: "early-checkin-resolve",
+            label: "Early Check-in Resolution",
+            description: "Guest notified when an early check-in request is approved or declined"
+          },
+          {
+            action: "voucher-issued",
+            label: "Voucher Issued",
+            description: "Guest receives a newly issued promotional voucher and redemption details"
+          },
+          {
+            action: "spark-rewards-email-verification",
+            label: "Rewards Email Verification",
+            description: "Member receives a verification link to confirm their email address",
+            locked: true,
+            lockedReason: "Required \u2014 members cannot verify their email address without it."
+          }
+        ]
+      },
+      {
+        label: "In-room store",
+        triggers: [
+          {
+            action: "store-order-delivered",
+            label: "Store Order Delivered",
+            description: "Guest receives delivery confirmation and a feedback link"
+          },
+          {
+            action: "store-order-cancelled",
+            label: "Store Order Cancelled",
+            description: "Guest receives cancellation and payment guidance"
+          }
+        ]
+      },
+      {
+        label: "Staff alerts",
+        triggers: [
+          {
+            action: "staff-new-booking",
+            label: "New Online Booking",
+            description: "Staff notified when a guest creates a new online booking"
+          },
+          {
+            action: "staff-new-payment",
+            label: "New Payment Proof",
+            description: "Staff notified when a guest uploads a payment proof"
+          },
+          {
+            action: "staff-guest-cancellation",
+            label: "Guest Self-Cancellation",
+            description: "Staff notified when a guest cancels their own booking via My Booking"
+          },
+          {
+            action: "staff-refund-review",
+            label: "Store Refund Review",
+            description: "Staff notified when a guest cancels a paid GCash in-room store order"
+          }
+        ]
+      }
+    ];
+    EMAIL_TRIGGER_ACTIONS = EMAIL_TRIGGER_GROUPS.flatMap(
+      (group) => group.triggers.map((trigger) => trigger.action)
+    );
+  }
+});
+
 // ../shared/schemas/rewardsConfig.ts
 var LevelDefSchema, RewardsConfigSchema;
 var init_rewardsConfig = __esm({
@@ -154179,6 +154375,8 @@ __export(shared_exports, {
   DEFAULT_TERMS_VERSION: () => DEFAULT_TERMS_VERSION,
   DEFAULT_UPLOAD_TIMEOUT_MS: () => DEFAULT_UPLOAD_TIMEOUT_MS,
   DEFAULT_VAT_CONFIG: () => DEFAULT_VAT_CONFIG,
+  EMAIL_TRIGGER_ACTIONS: () => EMAIL_TRIGGER_ACTIONS,
+  EMAIL_TRIGGER_GROUPS: () => EMAIL_TRIGGER_GROUPS,
   EXPIRED_HOLD_CANCELLATION_REASON: () => EXPIRED_HOLD_CANCELLATION_REASON,
   ExtendBookingHoldSchema: () => ExtendBookingHoldSchema,
   GUEST_CANCELLABLE_STATUSES: () => GUEST_CANCELLABLE_STATUSES,
@@ -154196,6 +154394,7 @@ __export(shared_exports, {
   IN_FLOW_HOLD_STATUSES: () => IN_FLOW_HOLD_STATUSES,
   KNOWN_CONTENT_ICONS: () => KNOWN_CONTENT_ICONS,
   LEGACY_PAYMENT_METHOD_LABELS: () => LEGACY_PAYMENT_METHOD_LABELS,
+  LOCKED_EMAIL_TRIGGERS: () => LOCKED_EMAIL_TRIGGERS,
   LegacyPaymentMethodConfigSchema: () => LegacyPaymentMethodConfigSchema,
   LevelDefSchema: () => LevelDefSchema,
   MAX_ADVANCE_DAYS: () => MAX_ADVANCE_DAYS,
@@ -154322,6 +154521,7 @@ __export(shared_exports, {
   computeReservationActualDateRange: () => computeReservationActualDateRange,
   computeReservationAggregatePaymentStatus: () => computeReservationAggregatePaymentStatus,
   computeServerFolioTotals: () => computeServerFolioTotals,
+  countActiveEmailTriggers: () => countActiveEmailTriggers,
   countExtraBedsInUse: () => countExtraBedsInUse,
   countOtherAddOnDraftSelections: () => countOtherAddOnDraftSelections,
   createCancellationPolicySnapshot: () => createCancellationPolicySnapshot,
@@ -154381,8 +154581,10 @@ __export(shared_exports, {
   isBotProtectionDisabled: () => isBotProtectionDisabled,
   isBreakfastRateLine: () => isBreakfastRateLine,
   isDateInStayWindow: () => isDateInStayWindow,
+  isEmailTriggerEnabled: () => isEmailTriggerEnabled,
   isFreeNightVoucher: () => isFreeNightVoucher,
   isInFlowHoldActive: () => isInFlowHoldActive,
+  isLockedEmailTrigger: () => isLockedEmailTrigger,
   isOnlinePaymentMethod: () => isOnlinePaymentMethod,
   isOtherAddOnBookingMutable: () => isOtherAddOnBookingMutable,
   isPaymentQrMethodKey: () => isPaymentQrMethodKey,
@@ -154410,6 +154612,7 @@ __export(shared_exports, {
   normalizeCancellationPenaltyNights: () => normalizeCancellationPenaltyNights,
   normalizeCorporateBookingEnabled: () => normalizeCorporateBookingEnabled,
   normalizeDiscountScope: () => normalizeDiscountScope,
+  normalizeEmailTriggersMap: () => normalizeEmailTriggersMap,
   normalizeGuestCancellationEnabled: () => normalizeGuestCancellationEnabled,
   normalizeInFlowHoldMinutes: () => normalizeInFlowHoldMinutes,
   normalizeIncludedBreakfastGuestsPerRoom: () => normalizeIncludedBreakfastGuestsPerRoom,
@@ -154570,6 +154773,7 @@ var init_shared = __esm({
     init_botProtection();
     init_intercomFeatures();
     init_onlineBookingSwitches();
+    init_emailTriggers();
     init_money();
     init_rewardsConfig();
   }
@@ -229630,6 +229834,33 @@ var init_hotelContact2 = __esm({
   }
 });
 
+// server/lib/emailTriggers.ts
+async function isEmailTriggerEnabledServer(action, options) {
+  if (options?.bypassTriggerToggle) return true;
+  if (isLockedEmailTrigger(action)) return true;
+  try {
+    const settingsCollection = adminDb.collection("settings");
+    const docRef = settingsCollection?.doc?.("emailTriggers");
+    if (!docRef || typeof docRef.get !== "function") {
+      return true;
+    }
+    const snap = await docRef.get();
+    if (!snap?.exists) return true;
+    const data = snap.data();
+    return isEmailTriggerEnabled(data?.triggers, action);
+  } catch (error) {
+    console.warn(`[email-triggers] Failed to read settings/emailTriggers for ${action}; failing open:`, error);
+    return true;
+  }
+}
+var init_emailTriggers2 = __esm({
+  "server/lib/emailTriggers.ts"() {
+    "use strict";
+    init_shared();
+    init_firebase_admin();
+  }
+});
+
 // server/lib/notifications.ts
 var notifications_exports = {};
 __export(notifications_exports, {
@@ -230823,6 +231054,10 @@ function corporateInquiryEmail(inquiry) {
   });
 }
 async function sendCorporateInquiryTrigger(inquiry) {
+  if (!await isEmailTriggerEnabledServer("corporate-inquiry")) {
+    console.log("[email-triggers] Skipping disabled trigger: corporate-inquiry");
+    return;
+  }
   const contact = await loadHotelContact();
   await sendEmail(
     ADMIN_EMAIL,
@@ -230854,6 +231089,10 @@ function corporateInquiryConfirmationEmail(inquiry) {
 }
 async function sendCorporateInquiryConfirmationTrigger(inquiry) {
   if (!inquiry.email) return;
+  if (!await isEmailTriggerEnabledServer("corporate-inquiry-confirmation")) {
+    console.log("[email-triggers] Skipping disabled trigger: corporate-inquiry-confirmation");
+    return;
+  }
   const contact = await loadHotelContact();
   await sendEmail(
     inquiry.email,
@@ -230882,6 +231121,10 @@ function contactInquiryEmail(inquiry) {
   });
 }
 async function sendContactInquiryTrigger(inquiry) {
+  if (!await isEmailTriggerEnabledServer("contact-inquiry")) {
+    console.log("[email-triggers] Skipping disabled trigger: contact-inquiry");
+    return;
+  }
   const contact = await loadHotelContact();
   await sendEmail(
     ADMIN_EMAIL,
@@ -230907,6 +231150,10 @@ function contactConfirmationEmail(inquiry) {
 }
 async function sendContactConfirmationTrigger(inquiry) {
   if (!inquiry.email) return;
+  if (!await isEmailTriggerEnabledServer("contact-confirmation")) {
+    console.log("[email-triggers] Skipping disabled trigger: contact-confirmation");
+    return;
+  }
   const contact = await loadHotelContact();
   await sendEmail(
     inquiry.email,
@@ -230947,6 +231194,10 @@ function earlyCheckinRequestEmail(booking, request) {
   });
 }
 async function sendEarlyCheckinRequestTrigger(booking, request) {
+  if (!await isEmailTriggerEnabledServer("early-checkin-request")) {
+    console.log("[email-triggers] Skipping disabled trigger: early-checkin-request");
+    return;
+  }
   const contact = await loadHotelContact();
   const banner = {
     isTestData: booking?.isTestData === true,
@@ -230989,6 +231240,10 @@ function earlyCheckinResolveEmail(booking, status, staffNote) {
   });
 }
 async function sendEarlyCheckinResolveTrigger(booking, status, staffNote) {
+  if (!await isEmailTriggerEnabledServer("early-checkin-resolve")) {
+    console.log("[email-triggers] Skipping disabled trigger: early-checkin-resolve");
+    return;
+  }
   const contact = await loadHotelContact();
   const isStaffGranted = booking.earlyCheckIn?.source === "staff-granted";
   const subject = isStaffGranted ? `[${hotel_config_default.brandName}] Early check-in ${status === "approved" ? "added" : "updated"}: ${booking.bookingRef}` : `[${hotel_config_default.brandName}] Early check-in status: ${booking.bookingRef}`;
@@ -231042,6 +231297,10 @@ function voucherIssuedEmail(voucher) {
 }
 async function sendVoucherIssuedTrigger(voucher) {
   if (!voucher?.guestEmail) return;
+  if (!await isEmailTriggerEnabledServer("voucher-issued")) {
+    console.log("[email-triggers] Skipping disabled trigger: voucher-issued");
+    return;
+  }
   const contact = await loadHotelContact();
   await sendEmail(
     voucher.guestEmail,
@@ -231076,6 +231335,10 @@ function sparkRewardsEmailVerificationEmail(data) {
 }
 async function sendVerificationEmailTrigger(data) {
   if (!data.email) return;
+  if (!await isEmailTriggerEnabledServer("spark-rewards-email-verification")) {
+    console.log("[email-triggers] Skipping disabled trigger: spark-rewards-email-verification");
+    return;
+  }
   const contact = await loadHotelContact();
   await sendEmail(
     data.email,
@@ -231168,6 +231431,10 @@ function storeOrderCancelledEmail(order) {
 }
 async function sendStoreOrderTrigger(action, order) {
   if (!order?.guestEmail) return;
+  if (!await isEmailTriggerEnabledServer(action)) {
+    console.log(`[email-triggers] Skipping disabled trigger: ${action}`);
+    return;
+  }
   const contact = await loadHotelContact();
   const map2 = renderWithContact(contact, () => ({
     "store-order-delivered": {
@@ -231239,6 +231506,10 @@ function staffNewPaymentEmail(booking, payment) {
   });
 }
 async function sendStaffNewBookingTrigger(booking) {
+  if (!await isEmailTriggerEnabledServer("staff-new-booking")) {
+    console.log("[email-triggers] Skipping disabled trigger: staff-new-booking");
+    return;
+  }
   const contact = await loadHotelContact();
   const banner = {
     isTestData: booking?.isTestData === true,
@@ -231254,6 +231525,10 @@ async function sendStaffNewBookingTrigger(booking) {
   );
 }
 async function sendStaffNewPaymentTrigger(booking, payment) {
+  if (!await isEmailTriggerEnabledServer("staff-new-payment")) {
+    console.log("[email-triggers] Skipping disabled trigger: staff-new-payment");
+    return;
+  }
   const contact = await loadHotelContact();
   const banner = {
     isTestData: booking?.isTestData === true,
@@ -231311,6 +231586,10 @@ function staffGuestCancellationEmail(params) {
   });
 }
 async function sendStaffGuestCancellationTrigger(params) {
+  if (!await isEmailTriggerEnabledServer("staff-guest-cancellation")) {
+    console.log("[email-triggers] Skipping disabled trigger: staff-guest-cancellation");
+    return;
+  }
   const contact = await loadHotelContact();
   const booking = params.booking || {};
   const banner = {
@@ -231351,6 +231630,10 @@ function staffRefundReviewEmail(order) {
   });
 }
 async function sendStaffRefundReviewTrigger(order) {
+  if (!await isEmailTriggerEnabledServer("staff-refund-review")) {
+    console.log("[email-triggers] Skipping disabled trigger: staff-refund-review");
+    return;
+  }
   const contact = await loadHotelContact();
   await sendEmail(
     ADMIN_EMAIL,
@@ -231368,7 +231651,11 @@ async function getTomorrowConfirmedBookings() {
   const snapshot = await adminDb.collection("bookings").where("status", "==", "confirmed").where("checkIn", ">=", start).where("checkIn", "<", end).get();
   return snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
 }
-async function sendBookingTrigger(action, booking) {
+async function sendBookingTrigger(action, booking, options) {
+  if (!await isEmailTriggerEnabledServer(action, options)) {
+    console.log(`[email-triggers] Skipping disabled trigger: ${action}`);
+    return;
+  }
   const HOUSE_RULES_ACTIONS = /* @__PURE__ */ new Set([
     "payment-confirmed",
     "booking-confirmed",
@@ -231479,6 +231766,10 @@ async function sendBookingTrigger(action, booking) {
   await sendEmail(booking.guestEmail, template.subject, template.html, template.attachments, banner);
 }
 async function sendBookingConfirmedWithBalanceTrigger(booking, balance, reason) {
+  if (!await isEmailTriggerEnabledServer("booking-confirmed-with-balance")) {
+    console.log("[email-triggers] Skipping disabled trigger: booking-confirmed-with-balance");
+    return;
+  }
   const safeBalance = Number.isFinite(balance) ? Math.max(Number(balance), 0) : 0;
   const safeReason = typeof reason === "string" ? reason.trim().slice(0, 500) : "";
   const subject = `[${hotel_config_default.brandName}] Booking confirmed: ${booking.bookingRef} (\u20B1${safeBalance.toLocaleString("en-PH")} due at check-in)`;
@@ -231615,6 +231906,12 @@ async function handleEmailTrigger(req, res, action) {
       return res.status(200).json({ success: true });
     }
     if (action === "checkin-reminder" && !req.body?.bookingId && !req.body?.bookingRef) {
+      if (!await isEmailTriggerEnabledServer("checkin-reminder")) {
+        console.log("[email-triggers] Skipping disabled cron trigger: checkin-reminder");
+        const disabledData = { sent: 0, skipped: 0, disabled: true, reservations: 0, legacySingles: 0 };
+        res.status(200).json({ success: true, data: disabledData });
+        return;
+      }
       const bookings = await getTomorrowConfirmedBookings();
       const pending = bookings.filter((booking2) => !booking2?.reminderSentAt);
       const reservationGroups = /* @__PURE__ */ new Map();
@@ -231690,7 +231987,7 @@ async function handleEmailTrigger(req, res, action) {
       return res.status(404).json({ success: false, error: "Booking not found." });
     }
     const emailView = action === "booking-rescheduled" ? await buildRescheduledEmailView(booking) : booking;
-    await sendBookingTrigger(action, emailView);
+    await sendBookingTrigger(action, emailView, { bypassTriggerToggle: hasStaff });
     return res.status(200).json({ success: true });
   } catch (error) {
     console.error("Email trigger failed:", error);
@@ -231919,6 +232216,53 @@ async function handleEmailPreview(req, res) {
         case "staff-new-payment":
           html = staffNewPaymentEmail(enrichedMockBooking, mockPaymentProof);
           break;
+        case "booking-refund-processed":
+          html = bookingRefundProcessedEmail({
+            ...enrichedMockBooking,
+            liabilityProjection: {
+              state: "partially-processed",
+              stateLabel: "Partially refunded",
+              processedAmount: 2e3,
+              outstandingAmount: 2250,
+              retentionAmount: 0,
+              liability: {
+                approvedAmount: 4250,
+                policyResult: {
+                  netCollected: 8500,
+                  refundPct: 50,
+                  policyRefund: 4250,
+                  retainedAmount: 4250,
+                  policyText: "50% refundable up to 48 hours before check-in."
+                }
+              }
+            },
+            latestRefund: {
+              amount: 2e3,
+              method: "gcash",
+              transactionReference: "RF-2026-MOCK"
+            }
+          }).html;
+          break;
+        case "staff-guest-cancellation":
+          html = staffGuestCancellationEmail({
+            booking: enrichedMockBooking,
+            scope: "room",
+            cancelledCount: 1,
+            netCollected: 8500,
+            retainedAmount: 4250,
+            policyRefund: 4250,
+            reason: "Flight cancelled due to weather."
+          });
+          break;
+        case "staff-refund-review":
+          html = staffRefundReviewEmail({
+            ...mockStoreOrder,
+            guestName: "Juan Dela Cruz",
+            paymentMethod: "gcash",
+            paymentProofUrl: "https://example.com/mock-receipt.png",
+            bookingId: "booking-mock-id"
+          });
+          break;
         case "spark-rewards-email-verification":
           html = sparkRewardsEmailVerificationEmail({
             guestName: "Maria Santos",
@@ -231953,6 +232297,7 @@ var init_email = __esm({
     init_shared();
     init_shared();
     init_hotelContact2();
+    init_emailTriggers2();
     init_notifications();
     init_email_banner();
     init_test_runs();

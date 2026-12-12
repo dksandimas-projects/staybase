@@ -127,7 +127,15 @@ import {
   // `changedFields` on every row, so this writer had to move onto the
   // shared helper — a raw `addDoc` no longer produces a row the rules
   // accept.
-  buildAuditEntry
+  buildAuditEntry,
+  EMAIL_TRIGGER_GROUPS,
+  countActiveEmailTriggers,
+  isEmailTriggerEnabled,
+  isLockedEmailTrigger,
+  normalizeEmailTriggersMap,
+  type EmailTriggerAction,
+  type EmailTriggerCatalogItem,
+  type EmailTriggersMap
 } from "@spark-inn/shared";
 import {
   // Per BR-12.1 (2026-10-15, decision #247 reserved): the
@@ -186,55 +194,6 @@ import {
 type TabId = "hotel" | "payment" | "sources" | "roomtypes" | "preferences" | "branding" | "website" | "seo" | "rewards" | "breakfast" | "addons" | "store" | "email" | "intercom" | "legal" | "staff" | "environment" | "discounts" | "holds" | "cancellation";
 type SettingsSaveKey = "hotel" | "branding" | "website" | "seo" | "rewards" | "breakfast" | "store" | "intercom" | "legal" | "discounts" | "holds" | "vat" | "cancellation";
 type SettingsSaveStatus = "idle" | "saving" | "saved" | "error";
-
-interface EmailTriggerCatalogItem {
-  action: string;
-  description: string;
-  label: string;
-}
-
-const EMAIL_TRIGGER_GROUPS: Array<{ label: string; triggers: EmailTriggerCatalogItem[] }> = [
-  {
-    label: "Bookings & payments",
-    triggers: [
-      { label: "Booking Submitted", description: "Guest receives acknowledgment when a booking request is submitted", action: "booking-submitted" },
-      { label: "Payment Confirmed", description: "Guest notified when their payment is verified and fully paid", action: "payment-confirmed" },
-      { label: "Payment Rejected", description: "Guest receives the rejection reason and a link to upload a corrected proof", action: "payment-rejected" },
-      { label: "Booking Confirmed", description: "Guest notified when booking is confirmed by front desk", action: "booking-confirmed" },
-      { label: "Check-in Reminder", description: "Scheduled daily cron reminds guests checking in tomorrow", action: "checkin-reminder" },
-      { label: "Booking Rescheduled", description: "Guest notified when their booking dates or room are updated", action: "booking-rescheduled" },
-      { label: "Booking Cancelled", description: "Guest receives cancellation confirmation", action: "booking-cancelled" },
-      { label: "Discount Rejected", description: "Guest notified when their Senior/PWD ID cannot be verified", action: "discount-rejected" }
-    ]
-  },
-  {
-    label: "Requests & promotions",
-    triggers: [
-      { label: "Corporate Inquiry — Staff", description: "Staff notified when a new corporate inquiry is submitted", action: "corporate-inquiry" },
-      { label: "Corporate Inquiry — Guest", description: "Submitter receives confirmation that their corporate inquiry was received", action: "corporate-inquiry-confirmation" },
-      { label: "Contact Inquiry — Staff", description: "Staff receives the details from a new public contact-form submission", action: "contact-inquiry" },
-      { label: "Contact Inquiry — Guest", description: "Submitter receives confirmation that their contact message was received", action: "contact-confirmation" },
-      { label: "Early Check-in Request", description: "Staff notified when a member requests early check-in", action: "early-checkin-request" },
-      { label: "Early Check-in Resolution", description: "Guest notified when an early check-in request is approved or declined", action: "early-checkin-resolve" },
-      { label: "Voucher Issued", description: "Guest receives a newly issued promotional voucher and redemption details", action: "voucher-issued" },
-      { label: "Rewards Email Verification", description: "Member receives a verification link to confirm their email address", action: "spark-rewards-email-verification" }
-    ]
-  },
-  {
-    label: "In-room store",
-    triggers: [
-      { label: "Store Order Delivered", description: "Guest receives delivery confirmation and a feedback link", action: "store-order-delivered" },
-      { label: "Store Order Cancelled", description: "Guest receives cancellation and payment guidance", action: "store-order-cancelled" }
-    ]
-  },
-  {
-    label: "Staff alerts",
-    triggers: [
-      { label: "New Online Booking", description: "Staff notified when a guest creates a new online booking", action: "staff-new-booking" },
-      { label: "New Payment Proof", description: "Staff notified when a guest uploads a payment proof", action: "staff-new-payment" }
-    ]
-  }
-];
 
 const VALID_TAB_IDS: TabId[] = [
   "hotel",
@@ -2325,6 +2284,7 @@ export function SettingsPage() {
     breakfastConfig,
     storeConfig,
     seoSettings,
+    emailTriggers,
     updateSettings,
     roomTypes,
     addRoomType,
@@ -2440,6 +2400,17 @@ export function SettingsPage() {
 
   const [activeFromEmail, setActiveFromEmail] = useState<string>("");
   const [activeAdminEmail, setActiveAdminEmail] = useState<string>("");
+  const [localEmailTriggers, setLocalEmailTriggers] = useState<EmailTriggersMap>(() => normalizeEmailTriggersMap(emailTriggers));
+  const [emailTriggerToggleError, setEmailTriggerToggleError] = useState<string>("");
+  const [savingEmailTrigger, setSavingEmailTrigger] = useState<EmailTriggerAction | null>(null);
+  const prevEmailTriggersRef = useRef<EmailTriggersMap>(emailTriggers);
+
+  useEffect(() => {
+    if (prevEmailTriggersRef.current !== emailTriggers) {
+      prevEmailTriggersRef.current = emailTriggers;
+      setLocalEmailTriggers(normalizeEmailTriggersMap(emailTriggers));
+    }
+  }, [emailTriggers]);
 
   useEffect(() => {
     if (activeTab !== "email") return;
@@ -4918,6 +4889,56 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
         ? "Failed to save the guest-chat switch. The previous setting is still in effect."
         : "Failed to save the voice-calls switch. The previous setting is still in effect."
     );
+  };
+
+  const handleEmailTriggerToggle = async (item: EmailTriggerCatalogItem, next: boolean) => {
+    if (item.locked || isLockedEmailTrigger(item.action)) return;
+    setEmailTriggerToggleError("");
+    const previousMap = localEmailTriggers;
+    const previousValue = isEmailTriggerEnabled(previousMap, item.action);
+    const nextMap: EmailTriggersMap = {
+      ...previousMap,
+      [item.action]: next
+    };
+
+    setLocalEmailTriggers(nextMap);
+    setSavingEmailTrigger(item.action);
+
+    const saved = await updateSettings("emailTriggers", {
+      triggers: nextMap,
+      updatedAt: new Date().toISOString(),
+      updatedBy: currentUser?.uid || "staff"
+    });
+
+    setSavingEmailTrigger(null);
+
+    if (saved) {
+      toast.success(next ? `${item.label} automatic email enabled` : `${item.label} automatic email paused`);
+      try {
+        const entry = buildAuditEntry({
+          action: "settings.update",
+          targetCollection: "settings",
+          targetId: "emailTriggers",
+          actor: currentUser?.uid ?? "",
+          actorName: currentUser?.displayName || currentUser?.email || "Staff",
+          source: "client",
+          before: { [item.action]: previousValue },
+          after: { [item.action]: next }
+        });
+        await addDoc(collection(db, "auditLogs"), {
+          ...entry,
+          timestamp: serverTimestamp()
+        });
+      } catch (auditErr) {
+        // Best-effort audit write — never revert a committed toggle.
+        // eslint-disable-next-line no-console
+        console.warn("auditLogs write failed for emailTriggers:", auditErr);
+      }
+      return;
+    }
+
+    setLocalEmailTriggers(previousMap);
+    setEmailTriggerToggleError(`Failed to save "${item.label}". The previous setting is still in effect.`);
   };
 
   const handleSaveIntercom = async () => {
@@ -9895,12 +9916,31 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
               </div>
 
               <div className="pt-4 border-t border-gray-150">
-                <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-                  <h4 className="text-[10px] font-bold uppercase tracking-wider text-gray-400">Active Email Templates</h4>
-                  <span className="rounded-full bg-green-50 px-2.5 py-1 text-[10px] font-bold text-green-700">
-                    {EMAIL_TRIGGER_GROUPS.reduce((total, group) => total + group.triggers.length, 0)} active
-                  </span>
-                </div>
+                {(() => {
+                  const { active, total } = countActiveEmailTriggers(localEmailTriggers);
+                  return (
+                    <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h4 className="text-[10px] font-bold uppercase tracking-wider text-gray-400">Transactional Email Triggers</h4>
+                        <p className="mt-1 text-[10px] leading-relaxed text-gray-500">
+                          Changes take effect immediately when you flip a switch. Required templates stay on, and manual resends from a booking drawer still send even if automatic sending is off.
+                        </p>
+                      </div>
+                      <span
+                        className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${
+                          active === total ? "bg-green-50 text-green-700" : "bg-amber-50 text-amber-800"
+                        }`}
+                      >
+                        {active} of {total} active
+                      </span>
+                    </div>
+                  );
+                })()}
+                {emailTriggerToggleError && (
+                  <p role="alert" className="mb-3 text-xs font-semibold text-red-600">
+                    {emailTriggerToggleError}
+                  </p>
+                )}
                 <div className="space-y-6">
                   {EMAIL_TRIGGER_GROUPS.map((group) => (
                     <section key={group.label} aria-labelledby={`email-group-${group.label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}>
@@ -9911,26 +9951,76 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                         {group.label}
                       </h5>
                       <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-                        {group.triggers.map((trigger) => (
-                          <div key={trigger.action} className="flex min-h-[92px] items-start justify-between gap-3 rounded-lg border border-gray-150 bg-white p-3 shadow-sm">
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-2">
-                                <span className="h-2 w-2 shrink-0 rounded-full bg-green-500" />
-                                <span className="text-xs font-bold text-gray-800">{trigger.label}</span>
-                              </div>
-                              <p className="mt-1 text-[10px] leading-relaxed text-gray-500">{trigger.description}</p>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => void handleOpenPreview(trigger.action, trigger.label)}
-                              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-gray-400 transition hover:bg-primary-light hover:text-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
-                              title="Preview template"
-                              aria-label={`Preview ${trigger.label} email template`}
+                        {group.triggers.map((trigger) => {
+                          const enabled = isEmailTriggerEnabled(localEmailTriggers, trigger.action);
+                          const locked = Boolean(trigger.locked || isLockedEmailTrigger(trigger.action));
+                          const isSaving = savingEmailTrigger === trigger.action;
+
+                          return (
+                            <div
+                              key={trigger.action}
+                              className={`flex min-h-[100px] items-start justify-between gap-3 rounded-lg border p-3 shadow-sm transition ${
+                                enabled ? "border-gray-150 bg-white" : "border-gray-200 bg-gray-50/70"
+                              }`}
                             >
-                              <Eye size={16} />
-                            </button>
-                          </div>
-                        ))}
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-2">
+                                  <span className={`h-2 w-2 shrink-0 rounded-full ${enabled ? "bg-green-500" : "bg-gray-300"}`} />
+                                  <span className="text-xs font-bold text-gray-800">{trigger.label}</span>
+                                </div>
+                                <p className="mt-1 text-[10px] leading-relaxed text-gray-500">{trigger.description}</p>
+                                {!enabled && trigger.offWarning && (
+                                  <p className="mt-1.5 flex items-start gap-1 text-[10px] font-medium leading-snug text-amber-700">
+                                    <AlertTriangle size={12} className="mt-0.5 shrink-0" />
+                                    <span>{trigger.offWarning}</span>
+                                  </p>
+                                )}
+                              </div>
+                              <div className="flex shrink-0 items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => void handleOpenPreview(trigger.action, trigger.label)}
+                                  className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-gray-400 transition hover:bg-primary-light hover:text-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
+                                  title="Preview template"
+                                  aria-label={`Preview ${trigger.label} email template`}
+                                >
+                                  <Eye size={16} />
+                                </button>
+                                {locked ? (
+                                  <span
+                                    title={trigger.lockedReason || "Required email template"}
+                                    className="inline-flex h-7 items-center gap-1 rounded-full bg-gray-100 px-2.5 text-[10px] font-bold text-gray-600"
+                                  >
+                                    <Lock size={11} />
+                                    Required
+                                  </span>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    role="switch"
+                                    aria-checked={enabled}
+                                    aria-label={`${enabled ? "Disable" : "Enable"} ${trigger.label} automatic email`}
+                                    disabled={isSaving}
+                                    onClick={() => void handleEmailTriggerToggle(trigger, !enabled)}
+                                    className="inline-flex h-11 w-12 shrink-0 items-center justify-center rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-60"
+                                  >
+                                    <span
+                                      className={`block h-6 w-11 rounded-full p-0.5 transition ${
+                                        enabled ? "bg-primary" : "bg-gray-300"
+                                      }`}
+                                    >
+                                      <span
+                                        className={`block h-5 w-5 rounded-full bg-white shadow-sm transition ${
+                                          enabled ? "translate-x-5" : "translate-x-0"
+                                        }`}
+                                      />
+                                    </span>
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
                       </div>
                     </section>
                   ))}
