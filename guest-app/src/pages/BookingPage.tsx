@@ -5076,7 +5076,7 @@ const addOnsTotal = breakfastTotal + otherAddOnTotal;
                             typeMaxTotalGuests !== null
                             && typeQuantity > 0
                             && numAdults + numChildren > typeQuantity * typeMaxTotalGuests;
-                          const needMore = fit.roomsNeeded > typeQuantity;
+                          const needMore = fit.state === "doesnt-fit" && fit.roomsNeeded > typeQuantity;
                           return (
                             <div className="mt-3 flex flex-wrap items-center gap-2" aria-live="polite">
                               {chip}
