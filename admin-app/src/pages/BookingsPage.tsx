@@ -35,6 +35,8 @@ import {
   getBookingVatBreakdown,
   isPaymentVerified,
   requiredExtraBedsFor,
+  checkRoomTotalOccupancy,
+  normalizeMaxTotalGuests,
   generateReservationId,
   // Per VAT-01 (2026-10-12): the admin Tax (VAT) toggle gates
   // the booking drawer's `AdminPriceBreakdown` VAT sub-block
@@ -2075,6 +2077,12 @@ export function BookingsPage() {
     if (!stay.roomNumber) return "room";
     const stayType = roomTypes.find((t) => t.value === stay.roomType);
     if (!stayType) return "type";
+    const totalCapCheck = checkRoomTotalOccupancy({
+      numAdults: stay.numAdults,
+      numChildren: stay.numChildren,
+      maxTotalGuests: stayType.maxTotalGuests
+    });
+    if (totalCapCheck.exceedsTotalCap) return "max-total";
     const overflow = requiredExtraBedsFor({
       numAdults: stay.numAdults,
       numChildren: stay.numChildren,
@@ -9467,6 +9475,7 @@ export function BookingsPage() {
               const stayMaxCapacity = Number(stayTypeEntry?.maxCapacity) || 0;
               const stayMaxChildren = Number(stayTypeEntry?.maxChildren) || 0;
               const stayMaxExtraBeds = Number(stayTypeEntry?.maxExtraBeds) || 0;
+              const stayMaxTotalGuests = normalizeMaxTotalGuests(stayTypeEntry?.maxTotalGuests);
               const stayExtraBedRate = Number(stayTypeEntry?.extraBedRate) || 0;
               const stayOverflow = stayTypeEntry
                 ? requiredExtraBedsFor({
@@ -9564,15 +9573,22 @@ export function BookingsPage() {
                     <span>Occupancy</span>
                     <span className="text-gray-400 normal-case font-normal">
                       {stayGuests} guest{stayGuests === 1 ? "" : "s"} in this room
+                      {stayMaxTotalGuests !== null ? ` (max ${stayMaxTotalGuests} total)` : ""}
                     </span>
                   </div>
+
+                  {stayMaxTotalGuests !== null && stayGuests > stayMaxTotalGuests && (
+                    <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[11px] font-medium text-red-700" role="alert">
+                      This room type allows at most {stayMaxTotalGuests} total guest{stayMaxTotalGuests === 1 ? "" : "s"} ({stayGuests} selected). Reduce adults or children.
+                    </p>
+                  )}
 
                   <label className="flex items-center justify-between gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs font-semibold text-gray-700">
                     <span>Adults</span>
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
-                        className="flex h-8 w-8 items-center justify-center rounded bg-gray-100 text-gray-600"
+                        className="flex h-8 w-8 items-center justify-center rounded bg-gray-100 text-gray-600 disabled:cursor-not-allowed disabled:opacity-40"
                         aria-label={`Decrease adults in room ${stayIndex + 1}`}
                         onClick={() => updateWalkinRoomStay(stayIndex, { numAdults: Math.max(1, stay.numAdults - 1) })}
                         disabled={stay.numAdults <= 1}
@@ -9582,9 +9598,13 @@ export function BookingsPage() {
                       <span className="w-6 text-center tabular-nums">{stay.numAdults}</span>
                       <button
                         type="button"
-                        className="flex h-8 w-8 items-center justify-center rounded bg-gray-100 text-gray-600"
+                        className="flex h-8 w-8 items-center justify-center rounded bg-gray-100 text-gray-600 disabled:cursor-not-allowed disabled:opacity-40"
                         aria-label={`Increase adults in room ${stayIndex + 1}`}
-                        onClick={() => updateWalkinRoomStay(stayIndex, { numAdults: stay.numAdults + 1 })}
+                        disabled={stayMaxTotalGuests !== null && stayGuests >= stayMaxTotalGuests}
+                        onClick={() => {
+                          if (stayMaxTotalGuests !== null && stayGuests >= stayMaxTotalGuests) return;
+                          updateWalkinRoomStay(stayIndex, { numAdults: stay.numAdults + 1 });
+                        }}
                       >
                         <Plus size={14} />
                       </button>
@@ -9596,7 +9616,7 @@ export function BookingsPage() {
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
-                        className="flex h-8 w-8 items-center justify-center rounded bg-gray-100 text-gray-600"
+                        className="flex h-8 w-8 items-center justify-center rounded bg-gray-100 text-gray-600 disabled:cursor-not-allowed disabled:opacity-40"
                         aria-label={`Decrease children in room ${stayIndex + 1}`}
                         onClick={() => updateWalkinRoomStay(stayIndex, { numChildren: Math.max(0, stay.numChildren - 1) })}
                         disabled={stay.numChildren <= 0}
@@ -9606,9 +9626,13 @@ export function BookingsPage() {
                       <span className="w-6 text-center tabular-nums">{stay.numChildren}</span>
                       <button
                         type="button"
-                        className="flex h-8 w-8 items-center justify-center rounded bg-gray-100 text-gray-600"
+                        className="flex h-8 w-8 items-center justify-center rounded bg-gray-100 text-gray-600 disabled:cursor-not-allowed disabled:opacity-40"
                         aria-label={`Increase children in room ${stayIndex + 1}`}
-                        onClick={() => updateWalkinRoomStay(stayIndex, { numChildren: stay.numChildren + 1 })}
+                        disabled={stayMaxTotalGuests !== null && stayGuests >= stayMaxTotalGuests}
+                        onClick={() => {
+                          if (stayMaxTotalGuests !== null && stayGuests >= stayMaxTotalGuests) return;
+                          updateWalkinRoomStay(stayIndex, { numChildren: stay.numChildren + 1 });
+                        }}
                       >
                         <Plus size={14} />
                       </button>

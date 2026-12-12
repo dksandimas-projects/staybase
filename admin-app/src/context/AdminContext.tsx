@@ -102,6 +102,10 @@ import {
   // means. FAIL OPEN — only an explicit `false` disables a feature.
   normalizeIntercomChatEnabled,
   normalizeIntercomCallsEnabled,
+  normalizeOnlineBookingEnabled,
+  normalizeCorporateBookingEnabled,
+  normalizeOnlineBookingDisabledMessage,
+  normalizeMaxTotalGuests,
   // Per MSL-01 (2026-10-15): the stay-length cap. Stored RESOLVED
   // (`Infinity` when the admin chose "no limit"), so every admin
   // read gets a safe number. The Settings editor maps `Infinity` back
@@ -1299,6 +1303,7 @@ export interface AdminContextType {
       // can tune via the Room Types editor (CHD-03). Absent fields
       // normalize via `normalizeMaxChildren` so legacy settings hydrate.
       maxChildren?: number;
+      maxTotalGuests?: number | null;
       pricePerNight: number;
       weekendRate: number;
       corporateRate: number;
@@ -1330,6 +1335,7 @@ export interface AdminContextType {
         | "amenities"
         | "maxCapacity"
         | "maxChildren"
+        | "maxTotalGuests"
         | "pricePerNight"
         | "weekendRate"
         | "corporateRate"
@@ -7407,6 +7413,11 @@ adminPreviousCallRoomIdRef.current = nextCall?.roomId ?? null;
     // Add-Ons master switch uses (OCT-M1 / decision #295).
     intercomChatEnabled: true,
     intercomCallsEnabled: true,
+    // Per Addendum No. 1 (#13, 2026-12): separate public & corporate
+    // online booking switches + optional maintenance notice.
+    onlineBookingEnabled: true,
+    corporateBookingEnabled: true,
+    onlineBookingDisabledMessage: "",
     // Per QA-2026-10-23 §3.2 (2026-10-25): the hotel-wide
     // bot-protection mode. `"turnstile"` (the default) = the bot gate
     // is ON for every public guest write endpoint. `"disabled"` = the
@@ -7811,7 +7822,7 @@ adminPreviousCallRoomIdRef.current = nextCall?.roomId ?? null;
           const docId = docSnap.id;
           switch (docId) {
             case "hotelConfig":
-              setHotelConfig((prev) => ({ ...prev, ...(data as Partial<typeof hotelConfig>), discountScope: normalizeDiscountScope((data as Partial<typeof hotelConfig>)?.discountScope), paymentHoldWindowHours: normalizePaymentHoldWindowHours((data as Partial<typeof hotelConfig>)?.paymentHoldWindowHours), inFlowHoldMinutes: normalizeInFlowHoldMinutes((data as Partial<typeof hotelConfig>)?.inFlowHoldMinutes), vatConfig: normalizeVatConfig((data as Partial<typeof hotelConfig>)?.vatConfig), maxStayNights: resolveMaxStayNights((data as Partial<typeof hotelConfig>)?.maxStayNights), otherAddOnsEnabled: normalizeOtherAddOnsEnabled((data as Partial<typeof hotelConfig>)?.otherAddOnsEnabled), intercomChatEnabled: normalizeIntercomChatEnabled((data as Partial<typeof hotelConfig>)?.intercomChatEnabled), intercomCallsEnabled: normalizeIntercomCallsEnabled((data as Partial<typeof hotelConfig>)?.intercomCallsEnabled), botProtectionMode: normalizeBotProtectionMode((data as Partial<typeof hotelConfig>)?.botProtectionMode), botProtectionDisabledBy: String((data as Partial<typeof hotelConfig>)?.botProtectionDisabledBy || ""), botProtectionDisabledAt: String((data as Partial<typeof hotelConfig>)?.botProtectionDisabledAt || ""), botProtectionReason: String((data as Partial<typeof hotelConfig>)?.botProtectionReason || "") })); // Per DSC-01..05 (2026-08-01, per CVQ-06): always normalize the incoming scope so legacy settings without the field (or a partial scope object) hydrate to the broad default. The Settings tab is the only editor; the source of truth is `settings/hotelConfig.discountScope`. // Per PEX-01 (2026-08-01): always normalize the incoming window so legacy settings (or values outside the admin-allowed 1..72h range) hydrate to the 24h default. The per-booking `holdExpiresAt` is the only field the rest of the system reads; the Settings window is just the input. // Per VAT-01 (2026-10-12): always normalize the incoming `vatConfig` so legacy settings without the field hydrate to the BIR-compliant default (`enabled: true`); the 12% breakdown keeps showing everywhere until the admin opts out via the Settings → Discounts tab Tax card. // Per OCT-M1 (2026-10-20, decision #295): always normalize the incoming `otherAddOnsEnabled` so a legacy doc without the field hydrates to `true` and a hand-edited `"false"` string is read as the boolean it spells. // Per QA-2026-10-23 §3.2 (2026-10-25): always normalize the incoming `botProtectionMode` so a legacy doc without the field hydrates to `"turnstile"` (the bot gate ON) and a hand-edited typo never opens the gate. // The three audit fields are mirrored explicitly so the admin state mirrors the doc exactly — a doc that no longer carries them (the gate was switched back on) hydrates to an EMPTY audit trail instead of keeping the previous window's values.
+              setHotelConfig((prev) => ({ ...prev, ...(data as Partial<typeof hotelConfig>), discountScope: normalizeDiscountScope((data as Partial<typeof hotelConfig>)?.discountScope), paymentHoldWindowHours: normalizePaymentHoldWindowHours((data as Partial<typeof hotelConfig>)?.paymentHoldWindowHours), inFlowHoldMinutes: normalizeInFlowHoldMinutes((data as Partial<typeof hotelConfig>)?.inFlowHoldMinutes), vatConfig: normalizeVatConfig((data as Partial<typeof hotelConfig>)?.vatConfig), maxStayNights: resolveMaxStayNights((data as Partial<typeof hotelConfig>)?.maxStayNights), otherAddOnsEnabled: normalizeOtherAddOnsEnabled((data as Partial<typeof hotelConfig>)?.otherAddOnsEnabled), intercomChatEnabled: normalizeIntercomChatEnabled((data as Partial<typeof hotelConfig>)?.intercomChatEnabled), intercomCallsEnabled: normalizeIntercomCallsEnabled((data as Partial<typeof hotelConfig>)?.intercomCallsEnabled), onlineBookingEnabled: normalizeOnlineBookingEnabled((data as Partial<typeof hotelConfig>)?.onlineBookingEnabled), corporateBookingEnabled: normalizeCorporateBookingEnabled((data as Partial<typeof hotelConfig>)?.corporateBookingEnabled), onlineBookingDisabledMessage: normalizeOnlineBookingDisabledMessage((data as Partial<typeof hotelConfig>)?.onlineBookingDisabledMessage), botProtectionMode: normalizeBotProtectionMode((data as Partial<typeof hotelConfig>)?.botProtectionMode), botProtectionDisabledBy: String((data as Partial<typeof hotelConfig>)?.botProtectionDisabledBy || ""), botProtectionDisabledAt: String((data as Partial<typeof hotelConfig>)?.botProtectionDisabledAt || ""), botProtectionReason: String((data as Partial<typeof hotelConfig>)?.botProtectionReason || "") })); // Per DSC-01..05 (2026-08-01, per CVQ-06): always normalize the incoming scope so legacy settings without the field (or a partial scope object) hydrate to the broad default. The Settings tab is the only editor; the source of truth is `settings/hotelConfig.discountScope`. // Per PEX-01 (2026-08-01): always normalize the incoming window so legacy settings (or values outside the admin-allowed 1..72h range) hydrate to the 24h default. The per-booking `holdExpiresAt` is the only field the rest of the system reads; the Settings window is just the input. // Per VAT-01 (2026-10-12): always normalize the incoming `vatConfig` so legacy settings without the field hydrate to the BIR-compliant default (`enabled: true`); the 12% breakdown keeps showing everywhere until the admin opts out via the Settings → Discounts tab Tax card. // Per OCT-M1 (2026-10-20, decision #295): always normalize the incoming `otherAddOnsEnabled` so a legacy doc without the field hydrates to `true` and a hand-edited `"false"` string is read as the boolean it spells. // Per QA-2026-10-23 §3.2 (2026-10-25): always normalize the incoming `botProtectionMode` so a legacy doc without the field hydrates to `"turnstile"` (the bot gate ON) and a hand-edited typo never opens the gate. // The three audit fields are mirrored explicitly so the admin state mirrors the doc exactly — a doc that no longer carries them (the gate was switched back on) hydrates to an EMPTY audit trail instead of keeping the previous window's values.
               break;
             case "websiteContent":
               setWebsiteContent(mergeWebsiteContent(data as Record<string, unknown>));
@@ -8575,6 +8586,7 @@ adminPreviousCallRoomIdRef.current = nextCall?.roomId ?? null;
           // stored value with the form's 0. Preserve
           // every field the type's contract guarantees.
           maxChildren: Math.max(0, Math.floor(Number(t.maxChildren) || 0)),
+          maxTotalGuests: normalizeMaxTotalGuests(t.maxTotalGuests),
           maxExtraBeds: Math.max(0, Math.floor(Number(t.maxExtraBeds) || 0)),
           extraBedRate: Math.max(0, Number(t.extraBedRate) || 0),
           // Per SR-01..05 (2026-10-12): the per-type
@@ -8828,6 +8840,7 @@ adminPreviousCallRoomIdRef.current = nextCall?.roomId ?? null;
       // cap. `maxCapacity` is the ADULT cap. `maxChildren` is the
       // CHILD cap (0 = no children allowed, e.g. a Single).
       maxChildren?: number;
+      maxTotalGuests?: number | null;
       pricePerNight: number;
       weekendRate: number;
       corporateRate: number;
@@ -8856,6 +8869,7 @@ adminPreviousCallRoomIdRef.current = nextCall?.roomId ?? null;
       // admin can tune per-type here. The Add form's default
       // reads from the type's existing record when editing.
       maxChildren: Math.max(0, Math.floor(Number(rt.maxChildren) || 0)),
+      maxTotalGuests: normalizeMaxTotalGuests(rt.maxTotalGuests),
       pricePerNight: Math.max(0, rt.pricePerNight),
       weekendRate: Math.max(0, rt.weekendRate),
       corporateRate: Math.max(0, rt.corporateRate),
@@ -8890,6 +8904,7 @@ adminPreviousCallRoomIdRef.current = nextCall?.roomId ?? null;
         | "amenities"
         | "maxCapacity"
         | "maxChildren"
+        | "maxTotalGuests"
         | "pricePerNight"
         | "weekendRate"
         | "corporateRate"
@@ -8903,13 +8918,15 @@ adminPreviousCallRoomIdRef.current = nextCall?.roomId ?? null;
     // `bedSetupValues`, intersect the update against the live
     // catalog so a stale value (e.g. a set-up option that was
     // removed earlier) is filtered out before write.
-    const sanitizedUpdates =
-      Array.isArray(updates.bedSetupValues)
-        ? {
-            ...updates,
-            bedSetupValues: intersectBedSetupValues(updates.bedSetupValues, bedSetupsCatalog)
-          }
-        : updates;
+    const sanitizedUpdates = {
+      ...updates,
+      ...(Array.isArray(updates.bedSetupValues)
+        ? { bedSetupValues: intersectBedSetupValues(updates.bedSetupValues, bedSetupsCatalog) }
+        : {}),
+      ...("maxTotalGuests" in updates
+        ? { maxTotalGuests: normalizeMaxTotalGuests(updates.maxTotalGuests) }
+        : {})
+    };
     const updated = roomTypes.map((t) => (t.value === value ? { ...t, ...sanitizedUpdates } : t));
     await saveRoomTypes(updated);
   };

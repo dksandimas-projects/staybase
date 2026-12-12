@@ -103,6 +103,12 @@ import {
   // `false` disables a feature.
   normalizeIntercomChatEnabled,
   normalizeIntercomCallsEnabled,
+  normalizeOnlineBookingEnabled,
+  normalizeCorporateBookingEnabled,
+  normalizeOnlineBookingDisabledMessage,
+  DEFAULT_ONLINE_BOOKING_DISABLED_MESSAGE,
+  MAX_ONLINE_BOOKING_DISABLED_MESSAGE_LENGTH,
+  normalizeMaxTotalGuests,
   // Per ATR-01 (2026-11-20, `plan/features/AUDIT-TRAIL.md`): the
   // shared audit contract. `buildAuditEntry` is the ONLY sanctioned
   // way to build an `auditLogs` row — it applies the PII redaction
@@ -3513,6 +3519,52 @@ export function SettingsPage() {
     if (prev.calls !== nextCalls) setIntercomCallsEnabled(nextCalls);
   }, [hotelConfig.intercomChatEnabled, hotelConfig.intercomCallsEnabled]);
 
+  // Per Addendum No. 1 (#13, 2026-12): separate instant-persisting
+  // operational switches for Public Online Booking (`/book`) and
+  // Corporate Online Booking (`/corporate/book`), plus an optional
+  // custom disabled notice message. Mirrors the IFS-01 pattern:
+  // writes immediately on click (optimistic, revert + inline error).
+  const [onlineBookingEnabled, setOnlineBookingEnabled] = useState(
+    normalizeOnlineBookingEnabled(hotelConfig.onlineBookingEnabled)
+  );
+  const [corporateBookingEnabled, setCorporateBookingEnabled] = useState(
+    normalizeCorporateBookingEnabled(hotelConfig.corporateBookingEnabled)
+  );
+  const [onlineBookingDisabledMessage, setOnlineBookingDisabledMessage] = useState(
+    normalizeOnlineBookingDisabledMessage(hotelConfig.onlineBookingDisabledMessage)
+  );
+  const [onlineBookingSwitchesError, setOnlineBookingSwitchesError] = useState("");
+  const [savingOnlineBookingMessage, setSavingOnlineBookingMessage] = useState(false);
+  const onlineBookingSwitchesSyncRef = useRef<{
+    publicEnabled: boolean | null;
+    corporateEnabled: boolean | null;
+    disabledMessage: string | null;
+  }>({
+    publicEnabled: null,
+    corporateEnabled: null,
+    disabledMessage: null
+  });
+
+  useEffect(() => {
+    const nextPublic = normalizeOnlineBookingEnabled(hotelConfig.onlineBookingEnabled);
+    const nextCorporate = normalizeCorporateBookingEnabled(hotelConfig.corporateBookingEnabled);
+    const nextMessage = normalizeOnlineBookingDisabledMessage(hotelConfig.onlineBookingDisabledMessage);
+    const prev = onlineBookingSwitchesSyncRef.current;
+    onlineBookingSwitchesSyncRef.current = {
+      publicEnabled: nextPublic,
+      corporateEnabled: nextCorporate,
+      disabledMessage: nextMessage
+    };
+    if (prev.publicEnabled === null) return;
+    if (prev.publicEnabled !== nextPublic) setOnlineBookingEnabled(nextPublic);
+    if (prev.corporateEnabled !== nextCorporate) setCorporateBookingEnabled(nextCorporate);
+    if (prev.disabledMessage !== nextMessage) setOnlineBookingDisabledMessage(nextMessage);
+  }, [
+    hotelConfig.onlineBookingEnabled,
+    hotelConfig.corporateBookingEnabled,
+    hotelConfig.onlineBookingDisabledMessage
+  ]);
+
   // 7. Legal Content states
   const [privacyPolicyBody, setPrivacyPolicyBody] = useState(websiteContent.privacyPolicyBody || "");
   const [cancellationPolicy, setCancellationPolicy] = useState(websiteContent.cancellationPolicy || "");
@@ -4827,6 +4879,57 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
       intercomQuickRequests,
       notificationSoundUrl
     }));
+  };
+
+  // Per Addendum No. 1 (#13, 2026-12) & GOTCHAS.md IFS-01:
+  // operational booking toggles persist immediately on click.
+  const handleOnlineBookingSwitchToggle = async (
+    channel: "public" | "corporate",
+    next: boolean
+  ) => {
+    setOnlineBookingSwitchesError("");
+    const previous = channel === "public" ? onlineBookingEnabled : corporateBookingEnabled;
+    const field = channel === "public" ? "onlineBookingEnabled" : "corporateBookingEnabled";
+
+    if (channel === "public") setOnlineBookingEnabled(next);
+    else setCorporateBookingEnabled(next);
+
+    const saved = await updateSettings("hotelConfig", { [field]: next });
+    if (saved) {
+      toast.success(
+        channel === "public"
+          ? next ? "Public online booking enabled" : "Public online booking paused"
+          : next ? "Corporate online booking enabled" : "Corporate online booking paused"
+      );
+      return;
+    }
+
+    if (channel === "public") setOnlineBookingEnabled(previous);
+    else setCorporateBookingEnabled(previous);
+    setOnlineBookingSwitchesError(
+      channel === "public"
+        ? "Failed to save the public online booking switch. The previous setting is still in effect."
+        : "Failed to save the corporate online booking switch. The previous setting is still in effect."
+    );
+  };
+
+  const handleSaveOnlineBookingDisabledMessage = async () => {
+    setOnlineBookingSwitchesError("");
+    setSavingOnlineBookingMessage(true);
+    try {
+      const normalized = normalizeOnlineBookingDisabledMessage(onlineBookingDisabledMessage);
+      const saved = await updateSettings("hotelConfig", {
+        onlineBookingDisabledMessage: normalized
+      });
+      if (saved) {
+        setOnlineBookingDisabledMessage(normalized);
+        toast.success("Booking maintenance notice saved");
+      } else {
+        setOnlineBookingSwitchesError("Failed to save the disabled notice message.");
+      }
+    } finally {
+      setSavingOnlineBookingMessage(false);
+    }
   };
 
   const handleSaveLegal = async () => {
@@ -8679,6 +8782,14 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                             <span className="font-semibold text-gray-800">{type.maxCapacity}</span> adult{type.maxCapacity === 1 ? "" : "s"}
                             <span className="mx-1 text-gray-300">·</span>
                             <span className="font-semibold text-gray-800">{type.maxChildren ?? 0}</span> child{(type.maxChildren ?? 0) === 1 ? "" : "ren"}
+                            {normalizeMaxTotalGuests(type.maxTotalGuests) !== null && (
+                              <>
+                                <span className="mx-1 text-gray-300">·</span>
+                                <span className="font-semibold text-gray-800">
+                                  max {normalizeMaxTotalGuests(type.maxTotalGuests)} total
+                                </span>
+                              </>
+                            )}
                           </td>
                           <td className="px-4 py-3">
                             <button
@@ -8747,6 +8858,9 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                       0,
                       parseInt((form.elements.namedItem("maxChildren") as HTMLInputElement).value, 10) || 0
                     );
+                    const maxTotalGuests = normalizeMaxTotalGuests(
+                      (form.elements.namedItem("maxTotalGuests") as HTMLInputElement | null)?.value
+                    );
                     const pricePerNight = parseFloat((form.elements.namedItem("baseRate") as HTMLInputElement).value) || 0;
                     const weekendRate = parseFloat((form.elements.namedItem("weekendRate") as HTMLInputElement).value) || pricePerNight;
                     const corporateRate = parseFloat((form.elements.namedItem("corpRate") as HTMLInputElement).value) || pricePerNight;
@@ -8776,6 +8890,7 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                       amenities,
                       maxCapacity,
                       maxChildren,
+                      maxTotalGuests,
                       pricePerNight,
                       weekendRate,
                       corporateRate,
@@ -8892,6 +9007,21 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                       />
                       <span id="add-room-type-child-cap-help" className="text-[10px] font-normal leading-relaxed text-gray-500">
                         Children are free of the room rate. Set 0 when this room type does not accommodate children.
+                      </span>
+                    </label>
+                    <label className="flex flex-col gap-2 text-xs font-semibold text-gray-700">
+                      Max total guests (hard cap)
+                      <input
+                        name="maxTotalGuests"
+                        type="number"
+                        min={1}
+                        step={1}
+                        placeholder="No hard cap"
+                        aria-describedby="add-room-type-total-cap-help"
+                        className="min-h-[44px] w-full rounded border border-gray-250 bg-white px-3 text-sm font-medium focus:bg-white"
+                      />
+                      <span id="add-room-type-total-cap-help" className="text-[10px] font-normal leading-relaxed text-gray-500">
+                        Hard limit on adults + children combined (e.g. 5 for Deluxe). Leave blank for no extra cap.
                       </span>
                     </label>
                     <label className="flex flex-col gap-2 text-xs font-semibold text-gray-700">
@@ -9046,6 +9176,7 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                   // alongside the adult cap in the same room-types
                   // array write.
                   const maxChildren = Math.max(0, parseInt(get("maxChildren"), 10) || 0);
+                  const maxTotalGuests = normalizeMaxTotalGuests(get("maxTotalGuests"));
                   const pricePerNight = parseFloat(get("baseRate")) || 0;
                   const weekendRate = parseFloat(get("weekendRate")) || pricePerNight;
                   const corporateRate = parseFloat(get("corpRate")) || pricePerNight;
@@ -9079,6 +9210,7 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                       amenities,
                       maxCapacity,
                       maxChildren,
+                      maxTotalGuests,
                       pricePerNight,
                       weekendRate,
                       corporateRate,
@@ -9193,6 +9325,22 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                     />
                     <span id="edit-room-type-child-cap-help" className="text-[10px] font-normal leading-relaxed text-gray-500">
                       Children are free of the room rate. Set 0 when this room type does not accommodate children.
+                    </span>
+                  </label>
+                  <label className="flex flex-col gap-2 text-xs font-semibold text-gray-700">
+                    Max total guests (hard cap)
+                    <input
+                      name="maxTotalGuests"
+                      type="number"
+                      min={1}
+                      step={1}
+                      placeholder="No hard cap"
+                      defaultValue={normalizeMaxTotalGuests(editType.maxTotalGuests) ?? ""}
+                      aria-describedby="edit-room-type-total-cap-help"
+                      className="min-h-[44px] w-full rounded border border-gray-250 bg-white px-3 text-sm font-medium focus:bg-white"
+                    />
+                    <span id="edit-room-type-total-cap-help" className="text-[10px] font-normal leading-relaxed text-gray-500">
+                      Hard limit on adults + children combined (e.g. 5 for Deluxe). Leave blank for no extra cap.
                     </span>
                   </label>
                   <label className="flex flex-col gap-2 text-xs font-semibold text-gray-700">
@@ -11041,6 +11189,99 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
               promise. */}
           {activeTab === "holds" && (
             isAdmin ? (
+              <div className="space-y-6 text-xs">
+                {/* Per Addendum No. 1 (#13, 2026-12): separate instant-persisting
+                    switches for Public (`/book`) and Corporate (`/corporate/book`)
+                    online booking. `/my-booking` and Admin walk-ins stay enabled. */}
+                <div className="rounded-xl border border-gray-200 bg-white overflow-hidden">
+                  <div className="border-b border-gray-100 px-5 py-4">
+                    <h3 className="text-base font-heading text-gray-950 lowercase tracking-tight">Online Booking Availability</h3>
+                    <p className="text-[10px] text-gray-500 mt-0.5">
+                      Pause or resume online booking channels independently. Changes save immediately when toggled.
+                      Guest lookup (<code className="rounded bg-gray-100 px-1 py-0.5">/my-booking</code>) and Admin walk-ins always remain enabled.
+                    </p>
+                  </div>
+
+                  <div className="divide-y divide-gray-100">
+                    <div className="flex items-center justify-between gap-4 px-5 py-4">
+                      <div>
+                        <p className="text-xs font-bold text-gray-800">Public Online Booking (<code className="rounded bg-gray-100 px-1 py-0.5 font-normal">/book</code>)</p>
+                        <p className="mt-0.5 text-[10px] text-gray-500">
+                          {onlineBookingEnabled
+                            ? "Enabled — guests can browse rooms and complete reservations online."
+                            : "Paused — /book shows the Maintenance Card with Messenger & Phone CTAs and rejects public bookings."}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void handleOnlineBookingSwitchToggle("public", !onlineBookingEnabled)}
+                        aria-pressed={onlineBookingEnabled}
+                        aria-label={onlineBookingEnabled ? "Disable public online booking" : "Enable public online booking"}
+                        className={`h-6 w-11 shrink-0 rounded-full p-0.5 transition ${onlineBookingEnabled ? "bg-primary" : "bg-gray-200"}`}
+                      >
+                        <span className={`block h-5 w-5 rounded-full bg-white shadow-sm transition ${onlineBookingEnabled ? "translate-x-5" : "translate-x-0"}`} />
+                      </button>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-4 px-5 py-4">
+                      <div>
+                        <p className="text-xs font-bold text-gray-800">Corporate Online Booking (<code className="rounded bg-gray-100 px-1 py-0.5 font-normal">/corporate/book</code>)</p>
+                        <p className="mt-0.5 text-[10px] text-gray-500">
+                          {corporateBookingEnabled
+                            ? "Enabled — corporate clients can book with flat rates or access codes online."
+                            : "Paused — /corporate/book shows the Maintenance Card with Messenger & Phone CTAs and rejects corporate bookings."}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void handleOnlineBookingSwitchToggle("corporate", !corporateBookingEnabled)}
+                        aria-pressed={corporateBookingEnabled}
+                        aria-label={corporateBookingEnabled ? "Disable corporate online booking" : "Enable corporate online booking"}
+                        className={`h-6 w-11 shrink-0 rounded-full p-0.5 transition ${corporateBookingEnabled ? "bg-primary" : "bg-gray-200"}`}
+                      >
+                        <span className={`block h-5 w-5 rounded-full bg-white shadow-sm transition ${corporateBookingEnabled ? "translate-x-5" : "translate-x-0"}`} />
+                      </button>
+                    </div>
+
+                    <div className="px-5 py-4 space-y-2.5">
+                      <label htmlFor="onlineBookingDisabledMessage" className="block text-xs font-bold text-gray-800">
+                        Maintenance Card notice message (optional)
+                      </label>
+                      <p className="text-[10px] text-gray-500 leading-relaxed">
+                        Shown on the Maintenance Card when either online booking channel is paused. Leave blank to use the default front-desk notice.
+                      </p>
+                      <textarea
+                        id="onlineBookingDisabledMessage"
+                        rows={2}
+                        maxLength={MAX_ONLINE_BOOKING_DISABLED_MESSAGE_LENGTH}
+                        value={onlineBookingDisabledMessage}
+                        onChange={(e) => setOnlineBookingDisabledMessage(e.target.value)}
+                        placeholder={DEFAULT_ONLINE_BOOKING_DISABLED_MESSAGE}
+                        className="min-h-[64px] w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs text-gray-800 focus:outline-none focus:ring-2 focus:ring-primary/30"
+                      />
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] text-gray-400">
+                          {onlineBookingDisabledMessage.length} / {MAX_ONLINE_BOOKING_DISABLED_MESSAGE_LENGTH} characters
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => void handleSaveOnlineBookingDisabledMessage()}
+                          disabled={savingOnlineBookingMessage}
+                          className="min-h-[36px] rounded-lg bg-primary px-3.5 py-1.5 text-[11px] font-semibold text-white transition hover:opacity-95 disabled:opacity-50"
+                        >
+                          {savingOnlineBookingMessage ? "Saving..." : "Save Notice"}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {onlineBookingSwitchesError && (
+                    <div className="border-t border-red-100 bg-red-50 px-5 py-2.5 text-[11px] font-medium text-red-700" role="alert">
+                      {onlineBookingSwitchesError}
+                    </div>
+                  )}
+                </div>
+
               <form onSubmit={handleSaveHolds} className="space-y-6 text-xs">
                 <div>
                   <h3 className="text-base font-heading text-gray-950 lowercase tracking-tight">Booking &amp; Holds</h3>
@@ -11219,6 +11460,7 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                   disabled={!holdsFormValid}
                 />
               </form>
+              </div>
             ) : (
               <div className="rounded-xl border border-amber-200 bg-amber-50 p-6 text-sm text-amber-800">
                 <p className="font-semibold">Admin-only section</p>

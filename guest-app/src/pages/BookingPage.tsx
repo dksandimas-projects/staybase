@@ -70,7 +70,8 @@ import {
 // in a separate block to keep the CHD-05 import-ordering guard
 // (which requires `calculateExtraBedAddOn` + `requiredExtraBedsFor`
 // to be adjacent in the same import) intact.
-import { deriveRoomTypeCapacityFit, computeBreakfastCutoffState, recomputeBreakfastTotal, buildBreakfastRateBreakdownLines, type BreakfastSelectionEntry } from "@spark-inn/shared";
+import { deriveRoomTypeCapacityFit, checkRoomTotalOccupancy, normalizeMaxTotalGuests, computeBreakfastCutoffState, recomputeBreakfastTotal, buildBreakfastRateBreakdownLines, type BreakfastSelectionEntry } from "@spark-inn/shared";
+import { BookingMaintenanceCard } from "../components/BookingMaintenanceCard";
 // Per BR-07-P1 (2026-10-22): the CANONICAL breakfast slot-key
 // contract. The guest app builds every breakfast slot key
 // through these helpers, so the guest write path and the admin
@@ -946,11 +947,15 @@ export function BookingPage() {
   const maxGuestCapacity = useMemo(
     () =>
       Math.max(1, typeAvailability.reduce(
-        (sum, entry) => sum + entry.availableCount * (
-          (Number(entry.type.maxCapacity) || 0)
-          + (Number(entry.type.maxChildren) || 0)
-          + (Number(entry.type.maxExtraBeds) || 0)
-        ),
+        (sum, entry) => {
+          const perRoomNatural =
+            (Number(entry.type.maxCapacity) || 0)
+            + (Number(entry.type.maxChildren) || 0)
+            + (Number(entry.type.maxExtraBeds) || 0);
+          const hardCap = normalizeMaxTotalGuests(entry.type.maxTotalGuests);
+          const perRoomCap = hardCap !== null ? Math.min(perRoomNatural, hardCap) : perRoomNatural;
+          return sum + entry.availableCount * perRoomCap;
+        },
         0
       )),
     [typeAvailability]
@@ -1070,6 +1075,12 @@ export function BookingPage() {
   const cartFitsGroup = distributedRoomCart.every((room) => {
     const type = roomTypes.find((t) => t.value === room.roomType);
     if (!type) return false;
+    const totalCapCheck = checkRoomTotalOccupancy({
+      numAdults: room.numAdults,
+      numChildren: room.numChildren,
+      maxTotalGuests: type.maxTotalGuests
+    });
+    if (totalCapCheck.exceedsTotalCap) return false;
     const overflow = requiredExtraBedsFor({
       numAdults: room.numAdults,
       numChildren: room.numChildren,
@@ -1083,6 +1094,12 @@ export function BookingPage() {
     : distributedRoomCart.find((room) => {
       const type = roomTypes.find((t) => t.value === room.roomType);
       if (!type) return true;
+      const totalCapCheck = checkRoomTotalOccupancy({
+        numAdults: room.numAdults,
+        numChildren: room.numChildren,
+        maxTotalGuests: type.maxTotalGuests
+      });
+      if (totalCapCheck.exceedsTotalCap) return true;
       const overflow = requiredExtraBedsFor({
         numAdults: room.numAdults,
         numChildren: room.numChildren,
@@ -1180,6 +1197,12 @@ export function BookingPage() {
       // The room supports `N` children if the
       // overflow (with the user's `adults`) fits
       // in `maxExtraBeds`.
+      const totalCapCheck = checkRoomTotalOccupancy({
+        numAdults: adults,
+        numChildren: children,
+        maxTotalGuests: selectedTypeEntry.maxTotalGuests
+      });
+      if (totalCapCheck.exceedsTotalCap) continue;
       const overflow = requiredExtraBedsFor({
         numAdults: adults,
         numChildren: children,
@@ -3059,6 +3082,21 @@ const addOnsTotal = breakfastTotal + otherAddOnTotal;
       </p>
     );
   };
+
+  // Per Addendum No. 1 (#13, 2026-12): when public online booking is
+  // paused in Settings, render the Maintenance Card with Messenger &
+  // Phone CTAs instead of the booking flow. `/my-booking` stays active.
+  if (!settingsLoading && hotelConfig && hotelConfig.onlineBookingEnabled === false) {
+    return (
+      <BookingMaintenanceCard
+        channel="public"
+        disabledMessage={typeof hotelConfig.onlineBookingDisabledMessage === "string" ? hotelConfig.onlineBookingDisabledMessage : undefined}
+        messengerUrl={typeof hotelConfig.messengerUrl === "string" ? hotelConfig.messengerUrl : undefined}
+        facebookUrl={typeof hotelConfig.facebookUrl === "string" ? hotelConfig.facebookUrl : undefined}
+        frontDeskPhone={typeof hotelConfig.frontDeskPhone === "string" ? hotelConfig.frontDeskPhone : undefined}
+      />
+    );
+  }
 
   if (isAddOnsStep) {
     // Per AO-SKIP-01 (2026-11-18): the hotel has no add-on options

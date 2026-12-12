@@ -48,6 +48,7 @@ export interface PublicRoomType {
   amenities: string[];
   maxCapacity: number;
   maxChildren: number;
+  maxTotalGuests?: number | null;
   pricePerNight: number;
   weekendRate: number;
   maxExtraBeds: number;
@@ -181,6 +182,16 @@ export interface PublicHotelConfig {
    * `false` disables it.
    */
   intercomCallsEnabled: boolean;
+  /**
+   * Per Addendum No. 1 (#13, 2026-12): separate operational switches for
+   * public online booking (`/book`) and corporate online booking
+   * (`/corporate/book`), plus an optional custom disabled notice message.
+   * Both default to `true` (fail OPEN); `/my-booking` and Admin walk-ins
+   * always remain enabled.
+   */
+  onlineBookingEnabled: boolean;
+  corporateBookingEnabled: boolean;
+  onlineBookingDisabledMessage: string;
 }
 
 /**

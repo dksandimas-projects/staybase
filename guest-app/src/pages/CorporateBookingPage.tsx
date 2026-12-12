@@ -46,6 +46,9 @@ import {
   // "blocked by cap → add an extra bed" contextual
   // message before the user reaches the review step.
   requiredExtraBedsFor,
+  checkRoomTotalOccupancy,
+  normalizeMaxTotalGuests,
+  type PublicHotelConfig,
   staggerChild,
   staggerContainer,
   VERSION,
@@ -115,6 +118,7 @@ import { SpecialRequestsBlock } from "../components/SpecialRequestsBlock";
 // public booking page uses.
 import { usePublicSiteContent } from "../hooks/usePublicSiteContent";
 import { fetchPublicHotelConfig } from "../hooks/usePublicHotelConfig";
+import { BookingMaintenanceCard } from "../components/BookingMaintenanceCard";
 // In-flow hold (Steps 2 + 3 countdown banner). The
 // banner is a thin wrapper around `useInFlowHold` that
 // renders the live MM:SS countdown + the "Hold
@@ -610,11 +614,13 @@ const currentStepKey = normalizeCorporateStepKey(searchParams.get("step"));
       requireReferenceNumber?: boolean;
     }>
   >([]);
+  const [publicHotelConfig, setPublicHotelConfig] = useState<PublicHotelConfig | null>(null);
   useEffect(() => {
     let cancelled = false;
     void fetchPublicHotelConfig()
       .then((config) => {
         if (cancelled || !config) return;
+        setPublicHotelConfig(config);
         if (Array.isArray(config.paymentMethods)) {
           setPaymentMethodsConfig(config.paymentMethods as any);
         }
@@ -1128,12 +1134,24 @@ const currentStepKey = normalizeCorporateStepKey(searchParams.get("step"));
   // stepper persists the values to the URL params
   // (parallel to the legacy `?guests=N` for back-compat)
   // so a refresh keeps the user's choice.
+  const corpMaxTotalGuests = normalizeMaxTotalGuests(selectedTypeEntry?.maxTotalGuests);
+  const corpSingleRoomAtTotalCap =
+    distributedRoomCart.length <= 1
+    && corpMaxTotalGuests !== null
+    && numAdults + numChildren >= corpMaxTotalGuests;
+
   function setAdults(next: number) {
-    const safe = Math.max(1, Math.floor(Number(next) || 1));
+    let safe = Math.max(1, Math.floor(Number(next) || 1));
+    if (distributedRoomCart.length <= 1 && corpMaxTotalGuests !== null) {
+      safe = Math.min(safe, Math.max(1, corpMaxTotalGuests - numChildren));
+    }
     setNumAdults(safe);
   }
   function setChildren(next: number) {
-    const safe = Math.max(0, Math.floor(Number(next) || 0));
+    let safe = Math.max(0, Math.floor(Number(next) || 0));
+    if (distributedRoomCart.length <= 1 && corpMaxTotalGuests !== null) {
+      safe = Math.min(safe, Math.max(0, corpMaxTotalGuests - numAdults));
+    }
     setNumChildren(safe);
   }
   function setExtraBeds(next: number) {
@@ -1825,6 +1843,23 @@ const currentStepKey = normalizeCorporateStepKey(searchParams.get("step"));
     </main>
   );
 
+  // Per Addendum No. 1 (#13, 2026-12): when corporate online booking is
+  // paused in Settings, render the Maintenance Card with Messenger &
+  // Phone CTAs instead of the corporate booking flow.
+  if (publicHotelConfig && publicHotelConfig.corporateBookingEnabled === false) {
+    return (
+      <main className="min-h-screen bg-gray-50 font-body">
+        <BookingMaintenanceCard
+          channel="corporate"
+          disabledMessage={publicHotelConfig.onlineBookingDisabledMessage}
+          messengerUrl={publicHotelConfig.messengerUrl}
+          facebookUrl={publicHotelConfig.facebookUrl}
+          frontDeskPhone={publicHotelConfig.frontDeskPhone}
+        />
+      </main>
+    );
+  }
+
   // ==================== GATE / LANDING VIEW ====================
   if (currentStepKey === "gate") {
     return (
@@ -2045,10 +2080,11 @@ const currentStepKey = normalizeCorporateStepKey(searchParams.get("step"));
                       </button>
                       <span className="w-6 text-center tabular-nums">{numAdults}</span>
                       <button
-                        className="flex h-8 w-8 items-center justify-center rounded bg-gray-100 text-gray-600"
+                        className="flex h-8 w-8 items-center justify-center rounded bg-gray-100 text-gray-600 disabled:cursor-not-allowed disabled:opacity-40"
                         type="button"
                         aria-label="Increase adults"
                         onClick={() => setAdults(numAdults + 1)}
+                        disabled={corpSingleRoomAtTotalCap}
                       >
                         <Plus size={14} />
                       </button>
@@ -2075,7 +2111,7 @@ const currentStepKey = normalizeCorporateStepKey(searchParams.get("step"));
                         // least one adult stays — matches
                         // the guest /book picker's invariant.
                         onClick={() => setChildren(numChildren + 1)}
-                        disabled={numChildren >= Math.max(0, guests - 1)}
+                        disabled={numChildren >= Math.max(0, guests - 1) || corpSingleRoomAtTotalCap}
                       >
                         <Plus size={14} />
                       </button>

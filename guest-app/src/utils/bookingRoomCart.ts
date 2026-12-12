@@ -23,6 +23,7 @@ export interface BookingRoomCapacity {
   maxCapacity: number;
   maxChildren?: number;
   maxExtraBeds?: number;
+  maxTotalGuests?: number | null;
 }
 
 export interface GuestDistributionResult {
@@ -96,10 +97,23 @@ export function rebalanceGuestDistribution(
   let adultsRemaining = Math.max(0, Math.floor(totalAdults));
   let childrenRemaining = Math.max(0, Math.floor(totalChildren));
 
+  const getTotalCap = (roomType: string): number | null => {
+    const raw = capacities.get(roomType)?.maxTotalGuests;
+    if (raw === undefined || raw === null) return null;
+    const numeric = Number(raw);
+    return Number.isFinite(numeric) && numeric >= 1 ? Math.floor(numeric) : null;
+  };
+  const remainingTotalSlotsFor = (room: BookingRoomCartItem): number => {
+    const cap = getTotalCap(room.roomType);
+    if (cap === null) return Infinity;
+    return Math.max(0, cap - (room.numAdults + room.numChildren));
+  };
+
   // Every occupied room needs an adult. This also makes an
   // impossible "three rooms, two adults" distribution explicit.
   for (const room of nextRooms) {
     if (adultsRemaining <= 0) break;
+    if (remainingTotalSlotsFor(room) <= 0) continue;
     room.numAdults = 1;
     adultsRemaining -= 1;
   }
@@ -107,7 +121,11 @@ export function rebalanceGuestDistribution(
   for (const room of nextRooms) {
     const type = capacities.get(room.roomType);
     const adultCap = Math.max(1, Math.floor(Number(type?.maxCapacity) || 1));
-    const roomForAdults = Math.min(adultsRemaining, Math.max(adultCap - room.numAdults, 0));
+    const roomForAdults = Math.min(
+      adultsRemaining,
+      Math.max(adultCap - room.numAdults, 0),
+      remainingTotalSlotsFor(room)
+    );
     room.numAdults += roomForAdults;
     adultsRemaining -= roomForAdults;
   }
@@ -115,20 +133,26 @@ export function rebalanceGuestDistribution(
   for (const room of nextRooms) {
     const type = capacities.get(room.roomType);
     const childCap = Math.max(0, Math.floor(Number(type?.maxChildren) || 0));
-    const roomForChildren = Math.min(childrenRemaining, childCap);
+    const roomForChildren = Math.min(
+      childrenRemaining,
+      childCap,
+      remainingTotalSlotsFor(room)
+    );
     room.numChildren += roomForChildren;
     childrenRemaining -= roomForChildren;
   }
 
-  // Remaining guests may use the user-set rollaway slots.
+  // Remaining guests may use the user-set rollaway slots, still bounded
+  // by any hard `maxTotalGuests` cap on the room type.
   // Allocate adults first, then children; the bed count on
   // the room is whatever the user picked (clamped to the
   // type cap), not a derived overflow count. If the user
-  // picked fewer beds than the group needs, the overflow
-  // is surfaced as `unassignedAdults` / `unassignedChildren`
-  // and the Step 1 submit gate (per CHD-11) catches it.
+  // picked fewer beds than the group needs (or hit the hard
+  // total cap), the overflow is surfaced as `unassignedAdults` /
+  // `unassignedChildren` and the Step 1 submit gate (per CHD-11) catches it.
   for (const room of nextRooms) {
     let extraSlots = room.extraBedCount;
+    extraSlots = Math.min(extraSlots, remainingTotalSlotsFor(room));
     const overflowAdults = Math.min(adultsRemaining, extraSlots);
     room.numAdults += overflowAdults;
     adultsRemaining -= overflowAdults;
