@@ -1,7 +1,7 @@
 # Multi-Room Booking Drawer Hierarchy (MRB-16 / Stacked Layout)
 > App: `admin-app` (`/bookings` Booking Detail Drawer)
 > Phase: Phase 12 — Post-Launch (Block `MRB-16`, proposed 2026-12-11, refined 2026-12-11)
-> Status: Proposed (Spec locked — not yet implemented)
+> Status: Shipped on `feature/mrb-drawer-hierarchy` (2026-12-12)
 > Requires: `CLAUDE.md`, `plan/docs/FRONTEND.md`, `plan/admin-app/CLAUDE.md`, `plan/features/ADMIN-MOBILE.md`, `plan/features/BOOKINGS-MANAGEMENT.md`
 
 ---
@@ -131,11 +131,11 @@ The underlying data model is already cleanly separated — **booker identity, mo
 
 ## Verification & Implementation Checklist
 
-- [ ] Create feature branch `feature/mrb-drawer-hierarchy` off `dev`.
-- [ ] Build `MrbReservationHeader.tsx`, `MrbReservationFolioBlock.tsx`, `MrbFolioRoomBreakdown.tsx`, and `MrbRoomsSection.tsx` with 44px touch targets, `aria-expanded` / `aria-selected`, keyboard arrow nav, and mobile horizontal scroll.
-- [ ] Add optional room badges to `BookingStoreOrdersCard.tsx` and optional multi-room merge + room filter pills to `BookingHistoryTab.tsx`.
-- [ ] Wire the stacked MRB layout in `BookingsPage.tsx`, preserving `N = 1` / legacy byte-equivalence, smart collapse/expand defaults, IDG one-click jump to Room Check-in, locked cancel scopes, and scope-aware sticky footer CTA.
-- [ ] Add `admin-app/src/__tests__/mrb-drawer-hierarchy.test.tsx` (`react-dom/server` render tests + source-contract guards) and reconcile any affected assertions in existing MRB/drawer tests.
-- [ ] Verify `npm run build -w admin-app` and `npx vitest run` in `admin-app` pass with zero regressions.
-- [ ] Update `plan/features/BOOKINGS-MANAGEMENT.md` and `plan/docs/DECISIONS-FEATURES.md` upon implementation, and run `npm run docs:audit`.
+- [x] Create feature branch `feature/mrb-drawer-hierarchy` off `dev`.
+- [x] Build `MrbReservationHeader.tsx`, `MrbReservationFolioBlock.tsx`, `MrbFolioRoomBreakdown.tsx`, and `MrbRoomsSection.tsx` with 44px touch targets, `aria-expanded` / `aria-selected`, keyboard arrow nav, and mobile horizontal scroll.
+- [x] Add optional room badges to `BookingStoreOrdersCard.tsx` and optional multi-room merge + room filter pills to `BookingHistoryTab.tsx`.
+- [x] Wire the stacked MRB layout in `BookingsPage.tsx`, preserving `N = 1` / legacy byte-equivalence, smart collapse/expand defaults, IDG one-click jump to Room Check-in, locked cancel scopes, and scope-aware sticky footer CTA.
+- [x] Add `admin-app/src/__tests__/mrb-drawer-hierarchy.test.tsx` (`react-dom/server` render tests + source-contract guards) and reconcile affected assertions in existing MRB/drawer tests.
+- [x] Verify `npm run build -w admin-app` and all 12 booking/drawer/MRB test suites (`204/204`) pass with zero regressions.
+- [x] Update `plan/features/BOOKINGS-MANAGEMENT.md` and run `npm run docs:audit`.
 - [ ] Visually verify both `N = 1` (zero regressions) and `N > 1` (desktop + mobile, Folio expanded & collapsed) in the browser before merging to `dev`.

@@ -34,7 +34,7 @@
 // verifier, `createdBy` for the creator, `handledBy` as the documented
 // fallback for a record written before those stamps existed.
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import {
   History,
   Receipt,
@@ -72,11 +72,13 @@ import { formatPrice } from "../utils/format";
 
 interface BookingHistoryTabProps {
   booking: Booking;
+  /** Optional sibling rooms list for MRB Reservation History mode (enables room filter pills). */
+  rooms?: Booking[];
   /** The drawer's already-loaded incidental charges (reservation-scoped). */
   charges: IncidentalCharge[];
   /** The drawer's already-loaded onsite payments and refunds (reservation-scoped). */
   payments?: OnsitePayment[];
-  /** Spark Essentials store orders linked to this booking (already hydrated in AdminContext). */
+  /** Spark Essentials store orders linked to this booking or reservation (already hydrated in AdminContext). */
   storeOrders?: StoreOrder[];
   /** Only read the trails while the History section is actually visible. */
   active: boolean;
@@ -137,6 +139,7 @@ function formatServiceDate(iso: string): string {
 
 export function BookingHistoryTab({
   booking,
+  rooms,
   charges,
   payments = [],
   storeOrders = [],
@@ -144,7 +147,20 @@ export function BookingHistoryTab({
 }: BookingHistoryTabProps) {
   const { staff } = useAdmin();
   const staffNameMap = useMemo(() => buildStaffNameMap(staff), [staff]);
-  const { events: trailEvents, loading, error } = useBookingHistory(booking.id, active);
+  const isMultiRoom = Boolean(rooms && rooms.length > 1);
+  const [roomFilter, setRoomFilter] = useState<string>("all");
+
+  // Keep a single active audit listener — never multiply listeners across N rooms.
+  const activeTrailBookingId =
+    isMultiRoom && roomFilter !== "all" ? roomFilter : booking.id;
+  const { events: trailEvents, loading, error } = useBookingHistory(activeTrailBookingId, active);
+
+  const scopedRooms = useMemo(() => {
+    if (!isMultiRoom || !rooms) return [booking];
+    if (roomFilter === "all") return rooms;
+    const match = rooms.find((r) => r.id === roomFilter);
+    return match ? [match] : [booking];
+  }, [isMultiRoom, rooms, roomFilter, booking]);
 
   const chargeEvents = useMemo(
     () =>
@@ -162,30 +178,76 @@ export function BookingHistoryTab({
     [payments]
   );
 
+  const scopedStoreOrders = useMemo(() => {
+    if (!isMultiRoom || roomFilter === "all") return storeOrders;
+    return storeOrders.filter((order) => order.bookingId === roomFilter);
+  }, [isMultiRoom, roomFilter, storeOrders]);
+
   const storeOrderEvents = useMemo(
-    () => storeOrders.flatMap((order) => storeOrderHistoryEvents(order)),
-    [storeOrders]
+    () => scopedStoreOrders.flatMap((order) => storeOrderHistoryEvents(order)),
+    [scopedStoreOrders]
   );
 
-  const milestoneEvents = useMemo(() => bookingMilestoneEvents(booking), [booking]);
+  const milestoneEvents = useMemo(
+    () =>
+      scopedRooms.flatMap((room) =>
+        bookingMilestoneEvents(room).map((event) =>
+          isMultiRoom
+            ? {
+                ...event,
+                id: `${room.id}:${event.id}`,
+                subject: event.subject
+                  ? `Room ${room.roomNumber} · ${event.subject}`
+                  : `Room ${room.roomNumber}`
+              }
+            : event
+        )
+      ),
+    [scopedRooms, isMultiRoom]
+  );
 
   // Per ATR-10 (2026-11-21): the ROOM CHANGE trail. It lives on the
   // booking document itself (`rescheduleHistory[]`), server-written
   // inside the transaction that moved the room — so there is no
   // second listener to attach and no extra read.
-  const rescheduleEvents = useMemo(() => rescheduleHistoryEvents(booking), [booking]);
+  const rescheduleEvents = useMemo(
+    () =>
+      scopedRooms.flatMap((room) =>
+        rescheduleHistoryEvents(room).map((event) =>
+          isMultiRoom
+            ? {
+                ...event,
+                id: `${room.id}:${event.id}`,
+                subject: event.subject
+                  ? `Room ${room.roomNumber} · ${event.subject}`
+                  : `Room ${room.roomNumber}`
+              }
+            : event
+        )
+      ),
+    [scopedRooms, isMultiRoom]
+  );
 
   const timeline = useMemo(
     () =>
       mergeBookingHistoryEvents(
         trailEvents,
-        chargeEvents,
-        paymentEvents,
+        isMultiRoom && roomFilter !== "all" ? [] : chargeEvents,
+        isMultiRoom && roomFilter !== "all" ? [] : paymentEvents,
         storeOrderEvents,
         milestoneEvents,
         rescheduleEvents
       ),
-    [trailEvents, chargeEvents, paymentEvents, storeOrderEvents, milestoneEvents, rescheduleEvents]
+    [
+      trailEvents,
+      isMultiRoom,
+      roomFilter,
+      chargeEvents,
+      paymentEvents,
+      storeOrderEvents,
+      milestoneEvents,
+      rescheduleEvents
+    ]
   );
 
   /**
@@ -232,7 +294,9 @@ export function BookingHistoryTab({
             Activity history
           </h3>
           <p className="mt-1 text-[11px] text-gray-500">
-            Who changed this booking, and when.
+            {isMultiRoom
+              ? "Who changed this reservation and its rooms, and when."
+              : "Who changed this booking, and when."}
           </p>
         </div>
         {!loading && timeline.length > 0 && (
@@ -241,6 +305,45 @@ export function BookingHistoryTab({
           </span>
         )}
       </div>
+
+      {isMultiRoom && rooms && (
+        <div
+          data-testid="booking-history-room-filters"
+          className="mt-3 flex flex-wrap items-center gap-1.5"
+          role="group"
+          aria-label="Filter history by room"
+        >
+          <button
+            type="button"
+            data-testid="history-room-filter-all"
+            aria-pressed={roomFilter === "all"}
+            onClick={() => setRoomFilter("all")}
+            className={`min-h-[34px] rounded-full px-3 text-[11px] font-bold transition ${
+              roomFilter === "all"
+                ? "bg-primary text-white shadow-sm"
+                : "bg-gray-100 text-gray-600 hover:bg-gray-200"
+            }`}
+          >
+            All rooms
+          </button>
+          {rooms.map((room) => (
+            <button
+              key={room.id}
+              type="button"
+              data-testid={`history-room-filter-${room.roomNumber}`}
+              aria-pressed={roomFilter === room.id}
+              onClick={() => setRoomFilter(room.id)}
+              className={`min-h-[34px] rounded-full px-3 text-[11px] font-bold transition ${
+                roomFilter === room.id
+                  ? "bg-primary text-white shadow-sm"
+                  : "bg-gray-100 text-gray-600 hover:bg-gray-200"
+              }`}
+            >
+              Room {room.roomNumber}
+            </button>
+          ))}
+        </div>
+      )}
 
       {discountVerifier && (
         <p className="mt-3 rounded-lg bg-gray-50 px-3 py-2 text-[11px] text-gray-600">
