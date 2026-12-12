@@ -144094,7 +144094,7 @@ var VERSION2;
 var init_VERSION = __esm({
   "../shared/VERSION.ts"() {
     "use strict";
-    VERSION2 = "2.64.0";
+    VERSION2 = "2.65.0";
   }
 });
 
@@ -240804,15 +240804,17 @@ async function handleVerifyAndRecordPayment(req, res) {
   }
 }
 async function handleConfirmBooking(req, res) {
-  const { bookingId } = req.body || {};
+  const { bookingId, scope } = req.body || {};
   if (!bookingId || typeof bookingId !== "string" || bookingId.length > 64) {
     return res.status(400).json({ success: false, error: "Booking ID is required." });
   }
+  const requestedScope = String(scope || "").trim().toLowerCase() === "reservation" ? "reservation" : "room";
   try {
     const bookingRef2 = adminDb.collection("bookings").doc(bookingId);
     const confirmedBy = req.staff?.uid || "staff";
     let bookingData = null;
     let alreadyConfirmed = false;
+    let siblingConfirmedCount = 0;
     const now = /* @__PURE__ */ new Date();
     const auditActor = await resolveServerAuditActor(req.staff);
     await adminDb.runTransaction(async (transaction) => {
@@ -240822,31 +240824,70 @@ async function handleConfirmBooking(req, res) {
       }
       const data = bookingDoc.data();
       bookingData = data;
-      if (data.status === "confirmed") {
-        alreadyConfirmed = true;
-        return;
-      }
+      const bookingReservationId = String(data.reservationId || "").trim();
+      const isReservationScope = requestedScope === "reservation" && bookingReservationId.length > 0;
+      const siblingChildBookings = isReservationScope ? await preReadSiblingChildren(
+        transaction,
+        adminDb,
+        bookingReservationId,
+        (d) => {
+          const childData = d.data() || {};
+          return {
+            id: d.id,
+            status: String(childData.status || ""),
+            bookingRef: String(childData.bookingRef || d.id)
+          };
+        }
+      ) : [];
       const allowedStatuses = ["pending", "payment-uploaded", "payment-confirmed"];
-      if (!allowedStatuses.includes(data.status)) {
+      const confirmableSiblings = isReservationScope ? siblingChildBookings.filter(
+        (c2) => c2.id !== bookingId && allowedStatuses.includes(c2.status)
+      ) : [];
+      if (data.status === "confirmed") {
+        if (confirmableSiblings.length === 0) {
+          alreadyConfirmed = true;
+          return;
+        }
+      } else if (!allowedStatuses.includes(data.status)) {
         throw new Error(`INVALID_STATUS:${data.status}`);
       }
-      const bookingReservationId = String(data.reservationId || "").trim();
-      const auditEntry = buildServerAuditEntry({
-        actor: auditActor,
-        action: "bookings.confirm",
-        targetId: bookingId,
-        targetLabel: `${data.bookingRef || bookingId}`,
-        before: { status: data.status },
-        after: { status: "confirmed" },
-        timestamp: now
-      });
-      if (auditEntry) stageServerAuditRow(transaction, auditEntry);
-      transaction.update(bookingRef2, {
-        status: "confirmed",
-        confirmedAt: now,
-        confirmedBy,
-        updatedAt: now
-      });
+      if (data.status !== "confirmed") {
+        const auditEntry = buildServerAuditEntry({
+          actor: auditActor,
+          action: "bookings.confirm",
+          targetId: bookingId,
+          targetLabel: `${data.bookingRef || bookingId}`,
+          before: { status: data.status },
+          after: { status: "confirmed" },
+          timestamp: now
+        });
+        if (auditEntry) stageServerAuditRow(transaction, auditEntry);
+        transaction.update(bookingRef2, {
+          status: "confirmed",
+          confirmedAt: now,
+          confirmedBy,
+          updatedAt: now
+        });
+      }
+      for (const sibling of confirmableSiblings) {
+        const siblingAuditEntry = buildServerAuditEntry({
+          actor: auditActor,
+          action: "bookings.confirm",
+          targetId: sibling.id,
+          targetLabel: sibling.bookingRef,
+          before: { status: sibling.status },
+          after: { status: "confirmed" },
+          timestamp: now
+        });
+        if (siblingAuditEntry) stageServerAuditRow(transaction, siblingAuditEntry);
+        transaction.update(adminDb.collection("bookings").doc(sibling.id), {
+          status: "confirmed",
+          confirmedAt: now,
+          confirmedBy,
+          updatedAt: now
+        });
+        siblingConfirmedCount += 1;
+      }
       if (bookingReservationId.length > 0) {
         const reservationRef = adminDb.collection("reservations").doc(bookingReservationId);
         transaction.update(reservationRef, {
@@ -240876,6 +240917,9 @@ async function handleConfirmBooking(req, res) {
       roomNumber: bookingData.roomNumber || null,
       bookingRef: bookingData.bookingRef || null
     });
+    if (siblingConfirmedCount > 0) {
+      return res.status(200).json({ success: true, data: { status: "confirmed", emailQueued, siblingConfirmedCount } });
+    }
     return res.status(200).json({ success: true, data: { status: "confirmed", emailQueued } });
   } catch (error) {
     if (error?.message === "BOOKING_NOT_FOUND") {
@@ -240893,10 +240937,11 @@ async function handleConfirmBooking(req, res) {
 }
 var CONFIRM_WITH_BALANCE_REASON_MAX_LENGTH = 500;
 async function handleConfirmBookingWithBalance(req, res) {
-  const { bookingId, reason } = req.body || {};
+  const { bookingId, reason, scope } = req.body || {};
   if (!bookingId || typeof bookingId !== "string" || bookingId.length > 64) {
     return res.status(400).json({ success: false, error: "Booking ID is required." });
   }
+  const requestedScope = String(scope || "").trim().toLowerCase() === "room" ? "room" : "reservation";
   const safeReason = typeof reason === "string" ? reason.trim().slice(0, CONFIRM_WITH_BALANCE_REASON_MAX_LENGTH) : "";
   if (!safeReason) {
     return res.status(400).json({
@@ -240914,6 +240959,7 @@ async function handleConfirmBookingWithBalance(req, res) {
   let balance = 0;
   let needsAdminApproval = false;
   let balanceThreshold = unpaidCheckoutThreshold;
+  let siblingConfirmedCount = 0;
   try {
     const bookingRef2 = adminDb.collection("bookings").doc(bookingId);
     const now = /* @__PURE__ */ new Date();
@@ -240924,7 +240970,25 @@ async function handleConfirmBookingWithBalance(req, res) {
       }
       const data = bookingDoc.data();
       bookingData = data;
-      if (data.status !== "payment-uploaded" && data.status !== "payment-confirmed") {
+      const bookingReservationId = String(data.reservationId || "").trim();
+      const isReservationScope = requestedScope === "reservation" && bookingReservationId.length > 0;
+      const siblingChildBookings = isReservationScope ? await preReadSiblingChildren(
+        transaction,
+        adminDb,
+        bookingReservationId,
+        (d) => {
+          const childData = d.data() || {};
+          return {
+            id: d.id,
+            status: String(childData.status || ""),
+            bookingRef: String(childData.bookingRef || d.id)
+          };
+        }
+      ) : [];
+      const confirmableSiblings = isReservationScope ? siblingChildBookings.filter(
+        (c2) => c2.id !== bookingId && (c2.status === "payment-uploaded" || c2.status === "payment-confirmed")
+      ) : [];
+      if (data.status !== "payment-uploaded" && data.status !== "payment-confirmed" && !(data.status === "confirmed" && confirmableSiblings.length > 0)) {
         throw new Error(`INVALID_STATUS:${data.status}`);
       }
       const txHotelConfigDoc = await transaction.get(adminDb.collection("settings").doc("hotelConfig"));
@@ -240943,25 +241007,13 @@ async function handleConfirmBookingWithBalance(req, res) {
         needsAdminApproval = true;
         throw new Error(`THRESHOLD_EXCEEDED:${txThreshold}:${computedBalance}`);
       }
-      const bookingReservationId = String(data.reservationId || "").trim();
       if (bookingReservationId.length > 0) {
         const reservationRef = adminDb.collection("reservations").doc(bookingReservationId);
         transaction.update(reservationRef, {
           updatedAt: now
         });
       }
-      const auditEntry = buildServerAuditEntry({
-        actor: auditActor,
-        action: "bookings.confirm",
-        targetId: bookingId,
-        targetLabel: `${data.bookingRef || bookingId}`,
-        before: { status: data.status },
-        after: { status: "confirmed", confirmedWithBalance: computedBalance },
-        reason: safeReason,
-        timestamp: now
-      });
-      if (auditEntry) stageServerAuditRow(transaction, auditEntry);
-      transaction.update(bookingRef2, {
+      const confirmWithBalancePayload = {
         status: "confirmed",
         // Stamps the original balance at confirm time —
         // never rewritten as the guest settles onsite. The
@@ -240986,7 +241038,36 @@ async function handleConfirmBookingWithBalance(req, res) {
         paymentConfirmedByName: auditActor.name || null,
         handledBy: confirmedBy,
         updatedAt: now
-      });
+      };
+      if (data.status !== "confirmed") {
+        const auditEntry = buildServerAuditEntry({
+          actor: auditActor,
+          action: "bookings.confirm",
+          targetId: bookingId,
+          targetLabel: `${data.bookingRef || bookingId}`,
+          before: { status: data.status },
+          after: { status: "confirmed", confirmedWithBalance: computedBalance },
+          reason: safeReason,
+          timestamp: now
+        });
+        if (auditEntry) stageServerAuditRow(transaction, auditEntry);
+        transaction.update(bookingRef2, confirmWithBalancePayload);
+      }
+      for (const sibling of confirmableSiblings) {
+        const siblingAuditEntry = buildServerAuditEntry({
+          actor: auditActor,
+          action: "bookings.confirm",
+          targetId: sibling.id,
+          targetLabel: sibling.bookingRef,
+          before: { status: sibling.status },
+          after: { status: "confirmed", confirmedWithBalance: computedBalance },
+          reason: safeReason,
+          timestamp: now
+        });
+        if (siblingAuditEntry) stageServerAuditRow(transaction, siblingAuditEntry);
+        transaction.update(adminDb.collection("bookings").doc(sibling.id), confirmWithBalancePayload);
+        siblingConfirmedCount += 1;
+      }
     });
     try {
       await sendBookingConfirmedWithBalanceTrigger(
@@ -241015,7 +241096,8 @@ async function handleConfirmBookingWithBalance(req, res) {
         status: "confirmed",
         balance,
         confirmedWithBalanceReason: safeReason,
-        threshold: balanceThreshold
+        threshold: balanceThreshold,
+        ...siblingConfirmedCount > 0 ? { siblingConfirmedCount } : {}
       }
     });
   } catch (error) {

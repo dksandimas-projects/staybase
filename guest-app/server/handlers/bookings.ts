@@ -12476,16 +12476,19 @@ export async function handleVerifyAndRecordPayment(req: any, res: any) {
 }
 
 export async function handleConfirmBooking(req: any, res: any) {
-  const { bookingId } = req.body || {};
+  const { bookingId, scope } = req.body || {};
   if (!bookingId || typeof bookingId !== "string" || bookingId.length > 64) {
     return res.status(400).json({ success: false, error: "Booking ID is required." });
   }
+  const requestedScope: "room" | "reservation" =
+    String(scope || "").trim().toLowerCase() === "reservation" ? "reservation" : "room";
 
   try {
     const bookingRef = adminDb.collection("bookings").doc(bookingId);
     const confirmedBy = req.staff?.uid || "staff";
     let bookingData: any = null;
     let alreadyConfirmed = false;
+    let siblingConfirmedCount = 0;
 
     // Per MRB-05 (2026-08-02, per decision #159): the
     // canonical `now` for the booking update AND the
@@ -12516,51 +12519,91 @@ export async function handleConfirmBooking(req: any, res: any) {
       const data = bookingDoc.data()!;
       bookingData = data;
 
-      if (data.status === "confirmed") {
-        // Idempotent: already confirmed by another staff
-        // member. Return success without re-firing the
-        // email.
-        alreadyConfirmed = true;
-        return;
-      }
+      const bookingReservationId = String((data as any).reservationId || "").trim();
+      const isReservationScope = requestedScope === "reservation" && bookingReservationId.length > 0;
+
+      // FOL-03 reads-before-writes: pre-read sibling rooms before any
+      // transaction.update / audit writes when confirming at reservation scope.
+      const siblingChildBookings = isReservationScope
+        ? await preReadSiblingChildren(
+            transaction,
+            adminDb,
+            bookingReservationId,
+            (d) => {
+              const childData = d.data() || {};
+              return {
+                id: d.id,
+                status: String(childData.status || ""),
+                bookingRef: String(childData.bookingRef || d.id)
+              };
+            }
+          )
+        : [];
 
       const allowedStatuses = ["pending", "payment-uploaded", "payment-confirmed"];
-      if (!allowedStatuses.includes(data.status)) {
+      const confirmableSiblings = isReservationScope
+        ? siblingChildBookings.filter(
+            (c) => c.id !== bookingId && allowedStatuses.includes(c.status)
+          )
+        : [];
+
+      if (data.status === "confirmed") {
+        if (confirmableSiblings.length === 0) {
+          // Idempotent: already confirmed by another staff
+          // member. Return success without re-firing the
+          // email.
+          alreadyConfirmed = true;
+          return;
+        }
+      } else if (!allowedStatuses.includes(data.status)) {
         throw new Error(`INVALID_STATUS:${data.status}`);
       }
 
-      // Per MRB-05 (2026-08-02, per decision #159):
-      // the canonical `reservationId` derivation for
-      // the reservation header mirror. Same
-      // defensive coercion as the other Phase 3/5
-      // handlers — `String(...).trim()` collapses
-      // legacy null / undefined / whitespace to `""`
-      // so the legacy-skip guard below is a clean
-      // `length === 0` check.
-      const bookingReservationId = String((data as any).reservationId || "").trim();
+      if (data.status !== "confirmed") {
+        // Per ATR-02 (2026-11-21, `plan/features/AUDIT-TRAIL.md`):
+        // the forensic audit row for the confirmation. Built
+        // after the reads (so `before` / `after` carry the real
+        // values) and staged in this transaction, so the row
+        // commits atomically with the status change.
+        const auditEntry = buildServerAuditEntry({
+          actor: auditActor,
+          action: "bookings.confirm",
+          targetId: bookingId,
+          targetLabel: `${data.bookingRef || bookingId}`,
+          before: { status: data.status },
+          after: { status: "confirmed" },
+          timestamp: now
+        });
+        if (auditEntry) stageServerAuditRow(transaction, auditEntry);
 
-      // Per ATR-02 (2026-11-21, `plan/features/AUDIT-TRAIL.md`):
-      // the forensic audit row for the confirmation. Built
-      // after the reads (so `before` / `after` carry the real
-      // values) and staged in this transaction, so the row
-      // commits atomically with the status change.
-      const auditEntry = buildServerAuditEntry({
-        actor: auditActor,
-        action: "bookings.confirm",
-        targetId: bookingId,
-        targetLabel: `${data.bookingRef || bookingId}`,
-        before: { status: data.status },
-        after: { status: "confirmed" },
-        timestamp: now
-      });
-      if (auditEntry) stageServerAuditRow(transaction, auditEntry);
+        transaction.update(bookingRef, {
+          status: "confirmed",
+          confirmedAt: now,
+          confirmedBy,
+          updatedAt: now
+        });
+      }
 
-      transaction.update(bookingRef, {
-        status: "confirmed",
-        confirmedAt: now,
-        confirmedBy,
-        updatedAt: now
-      });
+      for (const sibling of confirmableSiblings) {
+        const siblingAuditEntry = buildServerAuditEntry({
+          actor: auditActor,
+          action: "bookings.confirm",
+          targetId: sibling.id,
+          targetLabel: sibling.bookingRef,
+          before: { status: sibling.status },
+          after: { status: "confirmed" },
+          timestamp: now
+        });
+        if (siblingAuditEntry) stageServerAuditRow(transaction, siblingAuditEntry);
+
+        transaction.update(adminDb.collection("bookings").doc(sibling.id), {
+          status: "confirmed",
+          confirmedAt: now,
+          confirmedBy,
+          updatedAt: now
+        });
+        siblingConfirmedCount += 1;
+      }
 
       // Per MRB-05 (2026-08-02, per decision #159):
       // the reservation header's `paymentStatus`
@@ -12664,6 +12707,9 @@ export async function handleConfirmBooking(req: any, res: any) {
       bookingRef: bookingData.bookingRef || null
     });
 
+    if (siblingConfirmedCount > 0) {
+      return res.status(200).json({ success: true, data: { status: "confirmed", emailQueued, siblingConfirmedCount } });
+    }
     return res.status(200).json({ success: true, data: { status: "confirmed", emailQueued } });
   } catch (error: any) {
     if (error?.message === "BOOKING_NOT_FOUND") {
@@ -12700,10 +12746,12 @@ export async function handleConfirmBooking(req: any, res: any) {
 // (operational clarity).
 const CONFIRM_WITH_BALANCE_REASON_MAX_LENGTH = 500;
 export async function handleConfirmBookingWithBalance(req: any, res: any) {
-  const { bookingId, reason } = req.body || {};
+  const { bookingId, reason, scope } = req.body || {};
   if (!bookingId || typeof bookingId !== "string" || bookingId.length > 64) {
     return res.status(400).json({ success: false, error: "Booking ID is required." });
   }
+  const requestedScope: "room" | "reservation" =
+    String(scope || "").trim().toLowerCase() === "room" ? "room" : "reservation";
 
   const safeReason = typeof reason === "string" ? reason.trim().slice(0, CONFIRM_WITH_BALANCE_REASON_MAX_LENGTH) : "";
   if (!safeReason) {
@@ -12730,6 +12778,7 @@ export async function handleConfirmBookingWithBalance(req: any, res: any) {
   let balance = 0;
   let needsAdminApproval = false;
   let balanceThreshold = unpaidCheckoutThreshold;
+  let siblingConfirmedCount = 0;
 
   try {
     const bookingRef = adminDb.collection("bookings").doc(bookingId);
@@ -12782,7 +12831,36 @@ export async function handleConfirmBookingWithBalance(req: any, res: any) {
       // the outstanding add-on balance now goes through the
       // same reason + threshold contract as every other
       // outstanding balance.
-      if (data.status !== "payment-uploaded" && data.status !== "payment-confirmed") {
+      const bookingReservationId = String((data as any).reservationId || "").trim();
+      const isReservationScope = requestedScope === "reservation" && bookingReservationId.length > 0;
+      const siblingChildBookings = isReservationScope
+        ? await preReadSiblingChildren(
+            transaction,
+            adminDb,
+            bookingReservationId,
+            (d) => {
+              const childData = d.data() || {};
+              return {
+                id: d.id,
+                status: String(childData.status || ""),
+                bookingRef: String(childData.bookingRef || d.id)
+              };
+            }
+          )
+        : [];
+      const confirmableSiblings = isReservationScope
+        ? siblingChildBookings.filter(
+            (c) =>
+              c.id !== bookingId &&
+              (c.status === "payment-uploaded" || c.status === "payment-confirmed")
+          )
+        : [];
+
+      if (
+        data.status !== "payment-uploaded" &&
+        data.status !== "payment-confirmed" &&
+        !(data.status === "confirmed" && confirmableSiblings.length > 0)
+      ) {
         throw new Error(`INVALID_STATUS:${data.status}`);
       }
 
@@ -12829,13 +12907,6 @@ export async function handleConfirmBookingWithBalance(req: any, res: any) {
       }
 
       // Per MRB-05 (2026-08-02, per decision #159):
-      // the canonical `reservationId` derivation for
-      // the reservation header mirror. Same
-      // defensive coercion as the other Phase 3/5
-      // handlers.
-      const bookingReservationId = String((data as any).reservationId || "").trim();
-
-      // Per MRB-05 (2026-08-02, per decision #159):
       // the reservation header's `paymentStatus`
       // mirror. The booking just transitioned to
       // Per BAR-02 (2026-08-08, per decision #203):
@@ -12862,19 +12933,7 @@ export async function handleConfirmBookingWithBalance(req: any, res: any) {
       // balance reason is the staff member's own free text, so it
       // is recorded as the row's `reason` (the deliberate channel
       // for operational prose) rather than as a changed VALUE.
-      const auditEntry = buildServerAuditEntry({
-        actor: auditActor,
-        action: "bookings.confirm",
-        targetId: bookingId,
-        targetLabel: `${data.bookingRef || bookingId}`,
-        before: { status: data.status },
-        after: { status: "confirmed", confirmedWithBalance: computedBalance },
-        reason: safeReason,
-        timestamp: now
-      });
-      if (auditEntry) stageServerAuditRow(transaction, auditEntry);
-
-      transaction.update(bookingRef, {
+      const confirmWithBalancePayload = {
         status: "confirmed",
         // Stamps the original balance at confirm time —
         // never rewritten as the guest settles onsite. The
@@ -12899,7 +12958,40 @@ export async function handleConfirmBookingWithBalance(req: any, res: any) {
         paymentConfirmedByName: auditActor.name || null,
         handledBy: confirmedBy,
         updatedAt: now
-      });
+      };
+
+      if (data.status !== "confirmed") {
+        const auditEntry = buildServerAuditEntry({
+          actor: auditActor,
+          action: "bookings.confirm",
+          targetId: bookingId,
+          targetLabel: `${data.bookingRef || bookingId}`,
+          before: { status: data.status },
+          after: { status: "confirmed", confirmedWithBalance: computedBalance },
+          reason: safeReason,
+          timestamp: now
+        });
+        if (auditEntry) stageServerAuditRow(transaction, auditEntry);
+
+        transaction.update(bookingRef, confirmWithBalancePayload);
+      }
+
+      for (const sibling of confirmableSiblings) {
+        const siblingAuditEntry = buildServerAuditEntry({
+          actor: auditActor,
+          action: "bookings.confirm",
+          targetId: sibling.id,
+          targetLabel: sibling.bookingRef,
+          before: { status: sibling.status },
+          after: { status: "confirmed", confirmedWithBalance: computedBalance },
+          reason: safeReason,
+          timestamp: now
+        });
+        if (siblingAuditEntry) stageServerAuditRow(transaction, siblingAuditEntry);
+
+        transaction.update(adminDb.collection("bookings").doc(sibling.id), confirmWithBalancePayload);
+        siblingConfirmedCount += 1;
+      }
     });
 
     // Fire the dedicated trigger — it carries the original
@@ -12938,7 +13030,8 @@ export async function handleConfirmBookingWithBalance(req: any, res: any) {
         status: "confirmed",
         balance,
         confirmedWithBalanceReason: safeReason,
-        threshold: balanceThreshold
+        threshold: balanceThreshold,
+        ...(siblingConfirmedCount > 0 ? { siblingConfirmedCount } : {})
       }
     });
   } catch (error: any) {

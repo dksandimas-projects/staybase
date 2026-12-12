@@ -3983,21 +3983,25 @@ export function AdminProvider({ children, idleTimeoutMs }: { children: ReactNode
       const isStatusChanging = currentBooking ? currentBooking.status !== status : true;
       const bookingDocRef = doc(db, "bookings", bookingId);
 
+      const isReservationConfirm = status === "confirmed" && options?.scope === "reservation";
+
       if (!isStatusChanging) {
-        await updateDoc(bookingDocRef, {
-          ...details,
-          updatedAt: serverTimestamp(),
-          // Per ATR-07 / finding 7: the CALLER's own uid, never an
-          // email — the `bookings` update rule pins `handledBy` to
-          // `request.auth.uid`.
-          handledBy: currentUser?.uid || ""
-        });
-        // Per Decision #345 (2026-11-25): the promise resolves with an
-        // OBJECT on success and `null` on failure, so a caller can tell
-        // "saved" from "failed" without a second channel. There is no
-        // server round-trip here, so there is no `emailQueued` flag to
-        // surface — the caller can ignore it.
-        return {};
+        if (!isReservationConfirm) {
+          await updateDoc(bookingDocRef, {
+            ...details,
+            updatedAt: serverTimestamp(),
+            // Per ATR-07 / finding 7: the CALLER's own uid, never an
+            // email — the `bookings` update rule pins `handledBy` to
+            // `request.auth.uid`.
+            handledBy: currentUser?.uid || ""
+          });
+          // Per Decision #345 (2026-11-25): the promise resolves with an
+          // OBJECT on success and `null` on failure, so a caller can tell
+          // "saved" from "failed" without a second channel. There is no
+          // server round-trip here, so there is no `emailQueued` flag to
+          // surface — the caller can ignore it.
+          return {};
+        }
       }
 
       if (status === "cancelled") {
@@ -4026,13 +4030,14 @@ export function AdminProvider({ children, idleTimeoutMs }: { children: ReactNode
         return data?.data ?? {};
       } else if (status === "confirmed") {
         const token = await auth.currentUser?.getIdToken(true);
+        const confirmScope: "room" | "reservation" = options?.scope === "reservation" ? "reservation" : "room";
         const res = await fetch(`${getApiBaseUrl().replace(/\/$/, "")}/api/bookings/confirm`, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
             "Authorization": token ? `Bearer ${token}` : ""
           },
-          body: JSON.stringify({ bookingId })
+          body: JSON.stringify({ bookingId, scope: confirmScope })
         });
         const data = await res.json();
         if (!res.ok || !data.success) {

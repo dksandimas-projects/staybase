@@ -320,6 +320,126 @@ describe("/api/bookings/confirm", () => {
       data: { status: "confirmed", emailQueued: false }
     });
   });
+
+  test("confirms all confirmable sibling rooms in an MRB when scope is reservation", async () => {
+    mockBookings["booking_1"] = {
+      bookingRef: "SI-20260615-010",
+      reservationId: "res_mrb_1",
+      guestName: "Maria Santos",
+      guestEmail: "maria@example.test",
+      status: "payment-confirmed",
+      totalPrice: 5000
+    };
+    mockBookings["booking_2"] = {
+      bookingRef: "SI-20260615-011",
+      reservationId: "res_mrb_1",
+      guestName: "Maria Santos",
+      guestEmail: "maria@example.test",
+      status: "payment-confirmed",
+      totalPrice: 5000
+    };
+    mockBookings["booking_3"] = {
+      bookingRef: "SI-20260615-012",
+      reservationId: "res_mrb_1",
+      guestName: "Maria Santos",
+      guestEmail: "maria@example.test",
+      status: "cancelled",
+      totalPrice: 5000
+    };
+
+    const res = mockResponse();
+    await handleConfirmBooking(
+      {
+        method: "POST",
+        staff: { uid: "staff_1", email: "staff@sparkinn.com", role: "front-desk" },
+        body: { bookingId: "booking_1", scope: "reservation" }
+      },
+      res
+    );
+
+    expect(mockBookings["booking_1"].status).toBe("confirmed");
+    expect(mockBookings["booking_2"].status).toBe("confirmed");
+    expect(mockBookings["booking_3"].status).toBe("cancelled");
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(res.json).toHaveBeenCalledWith({
+      success: true,
+      data: { status: "confirmed", emailQueued: true, siblingConfirmedCount: 1 }
+    });
+  });
+
+  test("confirms only the target room in an MRB when scope is room (default)", async () => {
+    mockBookings["booking_1"] = {
+      bookingRef: "SI-20260615-010",
+      reservationId: "res_mrb_1",
+      guestName: "Maria Santos",
+      guestEmail: "maria@example.test",
+      status: "payment-confirmed",
+      totalPrice: 5000
+    };
+    mockBookings["booking_2"] = {
+      bookingRef: "SI-20260615-011",
+      reservationId: "res_mrb_1",
+      guestName: "Maria Santos",
+      guestEmail: "maria@example.test",
+      status: "payment-confirmed",
+      totalPrice: 5000
+    };
+
+    const res = mockResponse();
+    await handleConfirmBooking(
+      {
+        method: "POST",
+        staff: { uid: "staff_1", email: "staff@sparkinn.com", role: "front-desk" },
+        body: { bookingId: "booking_1", scope: "room" }
+      },
+      res
+    );
+
+    expect(mockBookings["booking_1"].status).toBe("confirmed");
+    expect(mockBookings["booking_2"].status).toBe("payment-confirmed");
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(res.json).toHaveBeenCalledWith({
+      success: true,
+      data: { status: "confirmed", emailQueued: true }
+    });
+  });
+
+  test("confirms remaining payment-confirmed sibling rooms even when target room is already confirmed", async () => {
+    mockBookings["booking_1"] = {
+      bookingRef: "SI-20260615-010",
+      reservationId: "res_mrb_1",
+      guestName: "Maria Santos",
+      guestEmail: "maria@example.test",
+      status: "confirmed",
+      totalPrice: 5000
+    };
+    mockBookings["booking_2"] = {
+      bookingRef: "SI-20260615-011",
+      reservationId: "res_mrb_1",
+      guestName: "Maria Santos",
+      guestEmail: "maria@example.test",
+      status: "payment-confirmed",
+      totalPrice: 5000
+    };
+
+    const res = mockResponse();
+    await handleConfirmBooking(
+      {
+        method: "POST",
+        staff: { uid: "staff_1", email: "staff@sparkinn.com", role: "front-desk" },
+        body: { bookingId: "booking_1", scope: "reservation" }
+      },
+      res
+    );
+
+    expect(mockBookings["booking_1"].status).toBe("confirmed");
+    expect(mockBookings["booking_2"].status).toBe("confirmed");
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(res.json).toHaveBeenCalledWith({
+      success: true,
+      data: { status: "confirmed", emailQueued: true, siblingConfirmedCount: 1 }
+    });
+  });
 });
 
 describe("/api/bookings/mark-payment-confirmed", () => {

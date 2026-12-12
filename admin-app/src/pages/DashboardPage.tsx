@@ -1095,7 +1095,7 @@ export function DashboardPage() {
       // point. The pre-#11 happy-path toast text is
       // preserved when `emailQueued` is `true` (or `null`
       // from an older server build).
-      const result = await updateBookingStatus(verifySuccess.booking.id, "confirmed");
+      const result = await updateBookingStatus(verifySuccess.booking.id, "confirmed", undefined, { scope: "reservation" });
       if (result && result.emailQueued === false) {
         toast.warning(
           "Email delivery failed",
