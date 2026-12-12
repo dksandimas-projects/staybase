@@ -33,6 +33,8 @@ import { GhostButton } from "../components/GhostButton";
 // Per decision #342 (2026-11-23): the Spark Essentials item photo —
 // the grid crop is the thumbnail, tapping it opens the full photo.
 import { StoreItemImage } from "../components/StoreItemImage";
+import { ActiveOrderWidget, type GuestActiveOrder } from "../components/ActiveOrderWidget";
+import { OrderSuccessModal } from "../components/OrderSuccessModal";
 import { getEffectiveStorePaymentMethods, resolveHotelContact, resolveInRoomChatTabSurface, everyInRoomFeatureIsOff as everyInRoomFeatureIsOffResolver, type EffectiveStorePaymentMethod, type HotelContact } from "@spark-inn/shared";
 import { fetchPublicHotelConfig } from "../hooks/usePublicHotelConfig";
 import { resolveIntercomTab, withIntercomTab, resolveIntercomLandingTab, type IntercomTab } from "../utils/intercomTab";
@@ -137,15 +139,7 @@ type StorePaymentMethod = string;
 // for backwards compat with the rest of the file.
 type StorePaymentMethodConfig = EffectiveStorePaymentMethod;
 
-interface ActiveOrder {
-  orderId: string;
-  orderRef: string;
-  items: CartItem[];
-  totalAmount: number;
-  paymentMethod: string;
-  status: "placed" | "confirmed" | "out-for-delivery" | "delivered" | "cancelled";
-  estimatedDelivery: string;
-}
+type ActiveOrder = GuestActiveOrder;
 
 /**
  * Per IFS-01 (2026-11-20, decision #318): the fallback card the guest
@@ -239,6 +233,7 @@ export function IntercomPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const shopScrollRef = useRef<HTMLDivElement>(null);
 
   // Guest Identity States
   const [guestName, setGuestName] = useState<string>("");
@@ -437,8 +432,10 @@ export function IntercomPage() {
   const [gcashPreview, setGcashPreview] = useState<string | null>(null);
   const [isUploadingProof, setIsUploadingProof] = useState<boolean>(false);
 
-  // Active Order Tracker States
+  // Active Order Tracker & Success Modal States
   const [activeOrder, setActiveOrder] = useState<ActiveOrder | null>(null);
+  const [showOrderSuccessModal, setShowOrderSuccessModal] = useState<boolean>(false);
+  const [isCancellingOrder, setIsCancellingOrder] = useState<boolean>(false);
 
   // Voice Call States
   const [callState, setCallState] = useState<"idle" | "requesting" | "ringing" | "connected" | "ended">("idle");
@@ -1405,7 +1402,7 @@ export function IntercomPage() {
     // used generically now (works for GCash, Maya, PayPal,
     // bank transfer, etc.).
     if (isOnlinePaymentMethod(paymentMethod) && !gcashFile) {
-      alert("Please upload your payment confirmation screenshot.");
+      setStoreError("Please upload your payment confirmation screenshot before placing your order.");
       return;
     }
 
@@ -1464,6 +1461,7 @@ export function IntercomPage() {
         items: [...cart],
         totalAmount: total,
         paymentMethod: paymentLabel,
+        paymentMethodKey: paymentMethod,
         status: "placed",
         estimatedDelivery: "15-20 mins"
       };
@@ -1475,12 +1473,13 @@ export function IntercomPage() {
         { isStoreOrder: true, orderRef }
       );
 
-      // Clean cart drawer and states
+      // Clean cart drawer and states, then open celebratory confirmation modal
       setCart([]);
       setGcashFile(null);
       setGcashPreview(null);
       setShowCartDrawer(false);
       setCheckoutStep("cart");
+      setShowOrderSuccessModal(true);
     } catch (error: any) {
       console.error("Failed to place store order:", error);
       setStoreError(error.message || "Unable to place order. Please try again.");
@@ -1490,8 +1489,9 @@ export function IntercomPage() {
 
   // Cancel order
   const handleCancelOrder = async () => {
-    if (!activeOrder) return;
+    if (!activeOrder || isCancellingOrder) return;
 
+    setIsCancellingOrder(true);
     setStoreError("");
 
     try {
@@ -1525,15 +1525,19 @@ export function IntercomPage() {
     } catch (error: any) {
       console.error("Failed to cancel store order:", error);
       setStoreError(error.message || "Unable to cancel order. Please contact the front desk.");
+    } finally {
+      setIsCancellingOrder(false);
     }
   };
 
-  const getStatusStepIndex = (status: ActiveOrder["status"]) => {
-    if (status === "placed") return 0;
-    if (status === "confirmed") return 1;
-    if (status === "out-for-delivery") return 2;
-    if (status === "delivered") return 3;
-    return -1; // Cancelled
+  const handleTrackOrderFromModal = () => {
+    setShowOrderSuccessModal(false);
+    shopScrollRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const handleViewOrderInChat = () => {
+    setShowOrderSuccessModal(false);
+    handleTabChange("chat", "guest");
   };
 
   const displayMessages: Message[] = messages.length > 0
@@ -1966,80 +1970,17 @@ export function IntercomPage() {
 
           {/* Active Store Tab */}
           {activeTab === "shop" && (
-            <div className="flex-1 flex flex-col justify-between overflow-y-auto p-4 space-y-6">
+            <div ref={shopScrollRef} className="flex-1 flex flex-col justify-between overflow-y-auto p-4 space-y-5">
               
               {/* Active Delivery Status Tracker (If Order Exists) */}
               {activeOrder && (
-                <div className="rounded-card bg-gradient-to-br from-primary-light/40 to-primary-light/10 border border-primary/20 p-5 space-y-4">
-                  <div className="flex justify-between items-start">
-                    <div>
-                      <p className="text-[10px] font-mono text-primary-dark font-bold uppercase tracking-wider">
-                        Active In-Room Delivery
-                      </p>
-                      <h3 className="font-heading text-lg lowercase mt-0.5">
-                        Ref: {activeOrder.orderRef}
-                      </h3>
-                    </div>
-                    <span className="text-xs bg-primary/20 text-primary-dark font-bold px-2 py-0.5 rounded">
-                      {activeOrder.status.replace("-", " ")}
-                    </span>
-                  </div>
-
-                  {activeOrder.status !== "cancelled" ? (
-                    <div className="space-y-4">
-                      {/* Stepper tracker */}
-                      <div className="relative flex justify-between items-center mt-2 px-2">
-                        {/* Connecting track line */}
-                        <div className="absolute top-1/2 left-0 right-0 h-1 bg-gray-200 -translate-y-1/2 z-0" />
-                        <div 
-                          className="absolute top-1/2 left-0 h-1 bg-primary -translate-y-1/2 z-0 transition-all duration-500" 
-                          style={{ width: `${(getStatusStepIndex(activeOrder.status) / 3) * 100}%` }}
-                        />
-
-                        {/* Step Dots */}
-                        {["Placed", "Confirmed", "On Way", "Delivered"].map((step, idx) => {
-                          const activeIdx = getStatusStepIndex(activeOrder.status);
-                          const isDone = idx <= activeIdx;
-                          return (
-                            <div key={step} className="relative z-10 flex flex-col items-center gap-1">
-                              <div 
-                                className={`h-6 w-6 rounded-full flex items-center justify-center text-[10px] font-bold border-2 transition ${
-                                  isDone 
-                                    ? "bg-primary border-primary text-white" 
-                                    : "bg-white border-gray-200 text-gray-400"
-                                }`}
-                              >
-                                {isDone ? <Check size={10} /> : idx + 1}
-                              </div>
-                              <span className="text-[9px] font-bold text-gray-500">{step}</span>
-                            </div>
-                          );
-                        })}
-                      </div>
-
-                      <div className="flex items-center gap-2 text-xs text-gray-600 bg-white/50 p-2.5 rounded-lg border border-primary/10">
-                        <Info size={14} className="text-primary" />
-                        <span>Est. Delivery: <strong>{activeOrder.estimatedDelivery}</strong></span>
-                      </div>
-
-                      {activeOrder.status === "placed" && (
-                        <div className="flex gap-2 pt-1.5 justify-end">
-                          <button
-                            type="button"
-                            onClick={handleCancelOrder}
-                            className="min-h-[36px] px-3 rounded-lg border border-red-200 text-xs font-semibold text-red-600 hover:bg-red-50 transition"
-                          >
-                            Cancel Order
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  ) : (
-                    <div className="text-xs text-red-700 font-medium">
-                      This order was cancelled. Your bill has been adjusted.
-                    </div>
-                  )}
-                </div>
+                <ActiveOrderWidget
+                  order={activeOrder}
+                  roomNumber={roomNumber || roomId || ""}
+                  isCancelling={isCancellingOrder}
+                  onCancelOrder={handleCancelOrder}
+                  onDismiss={() => setActiveOrder(null)}
+                />
               )}
 
               {/* Shop Header Intro */}
@@ -2238,12 +2179,12 @@ export function IntercomPage() {
                   return (
                     <div
                       key={item.id}
-                      className="rounded-card bg-white p-5 shadow-sm ring-1 ring-gray-200 flex flex-col justify-between gap-3 transition hover:shadow-md"
+                      className="rounded-card bg-white p-4 shadow-sm ring-1 ring-gray-200/80 flex flex-col justify-between gap-3 transition hover:shadow-md"
                     >
-                      <div className="space-y-2">
+                      <div className="space-y-2.5">
                         {/* Item photo — the crop is the thumbnail, the tap
                             opens the full photo (decision #342). */}
-                        <div className="h-28 w-full rounded-lg overflow-hidden bg-gray-100 border border-gray-100 relative">
+                        <div className="h-32 w-full rounded-lg overflow-hidden bg-gray-100 border border-gray-100 relative">
                           {item.imageUrl ? (
                             <StoreItemImage name={item.name} imageUrl={item.imageUrl} />
                           ) : (
@@ -2255,15 +2196,15 @@ export function IntercomPage() {
                               swallow the tap that opens the full view. */}
                           <div className="pointer-events-none absolute top-2 left-2">
                             {isOutOfStock ? (
-                              <span className="inline-flex items-center rounded bg-red-50 px-1.5 py-0.5 text-[9px] font-bold text-red-700 ring-1 ring-inset ring-red-600/10">
+                              <span className="inline-flex items-center rounded-full bg-red-50/95 px-2 py-0.5 text-[10px] font-bold text-red-700 ring-1 ring-inset ring-red-600/15 shadow-sm">
                                 Out of Stock
                               </span>
                             ) : item.stock !== null ? (
-                              <span className="inline-flex items-center rounded bg-amber-50 px-1.5 py-0.5 text-[9px] font-bold text-amber-700 ring-1 ring-inset ring-amber-600/10">
+                              <span className="inline-flex items-center rounded-full bg-amber-50/95 px-2 py-0.5 text-[10px] font-bold text-amber-800 ring-1 ring-inset ring-amber-600/15 shadow-sm">
                                 {item.stock} Left
                               </span>
                             ) : (
-                              <span className="inline-flex items-center rounded bg-green-50 px-1.5 py-0.5 text-[9px] font-bold text-green-700 ring-1 ring-inset ring-green-600/10">
+                              <span className="inline-flex items-center rounded-full bg-green-50/95 px-2 py-0.5 text-[10px] font-bold text-green-700 ring-1 ring-inset ring-green-600/15 shadow-sm">
                                 Available
                               </span>
                             )}
@@ -2272,36 +2213,40 @@ export function IntercomPage() {
 
                         <div>
                           <h3 className="text-sm font-bold text-gray-900 leading-snug">{item.name}</h3>
-                          <p className="text-[11px] text-gray-500 mt-0.5 leading-relaxed">{item.description}</p>
+                          {item.description && (
+                            <p className="text-xs text-gray-500 mt-1 leading-relaxed line-clamp-2">{item.description}</p>
+                          )}
                         </div>
                       </div>
 
                       <div className="flex items-center justify-between border-t border-gray-100 pt-3">
-                        <span className="text-sm font-bold text-gray-900">
+                        <span className="text-sm font-bold text-gray-950">
                           {formatPrice(item.price)}
                         </span>
 
                         {isOutOfStock ? (
                           <button
                             disabled
-                            className="min-h-[32px] px-3.5 rounded-lg bg-gray-100 text-xs font-semibold text-gray-400 cursor-not-allowed"
+                            className="min-h-[36px] px-3.5 rounded-lg bg-gray-100 text-xs font-semibold text-gray-400 cursor-not-allowed"
                           >
                             Sold Out
                           </button>
                         ) : cartQty > 0 ? (
-                          <div className="flex items-center gap-2.5 bg-primary-light px-2 py-1.5 rounded-lg border border-primary/20">
+                          <div className="flex items-center gap-2 bg-primary-light px-1.5 py-1 rounded-lg border border-primary/20">
                             <button
                               type="button"
+                              aria-label={`Decrease ${item.name} quantity`}
                               onClick={() => updateCartQuantity(item.id, -1)}
-                              className="text-primary hover:text-primary-dark"
+                              className="flex h-7 w-7 items-center justify-center rounded-md text-primary-dark hover:bg-white/70 transition"
                             >
                               <Minus size={14} />
                             </button>
-                            <span className="text-xs font-bold text-primary-dark">{cartQty}</span>
+                            <span className="min-w-[1.25rem] text-center text-xs font-bold text-primary-dark">{cartQty}</span>
                             <button
                               type="button"
+                              aria-label={`Increase ${item.name} quantity`}
                               onClick={() => addToCart(item)}
-                              className="text-primary hover:text-primary-dark"
+                              className="flex h-7 w-7 items-center justify-center rounded-md text-primary-dark hover:bg-white/70 transition disabled:opacity-40"
                               disabled={item.stock !== null && cartQty >= item.stock}
                             >
                               <Plus size={14} />
@@ -2311,7 +2256,7 @@ export function IntercomPage() {
                           <button
                             type="button"
                             onClick={() => addToCart(item)}
-                            className="min-h-[32px] px-3.5 rounded-lg bg-primary hover:bg-primary-dark text-xs font-semibold text-white shadow-sm transition active:scale-95"
+                            className="min-h-[36px] px-4 rounded-lg bg-primary hover:bg-primary-dark text-xs font-semibold text-white shadow-sm transition active:scale-95"
                           >
                             Add
                           </button>
@@ -2415,14 +2360,15 @@ export function IntercomPage() {
             <div className="w-full bg-white rounded-t-card-lg max-h-[85vh] overflow-y-auto flex flex-col justify-between shadow-2xl border-t border-gray-150">
               
               {/* Header */}
-              <div className="flex items-center justify-between px-5 py-4 border-b border-gray-150">
+              <div className="sticky top-0 z-10 flex items-center justify-between px-5 py-4 bg-white border-b border-gray-150">
                 <h3 className="font-bold text-sm text-gray-900">
                   {checkoutStep === "cart" ? "Your Basket" : "Payment & Checkout"}
                 </h3>
                 <button
                   type="button"
+                  aria-label="Close basket"
                   onClick={() => setShowCartDrawer(false)}
-                  className="p-1 rounded-lg text-gray-400 hover:bg-gray-100 transition"
+                  className="flex h-9 w-9 items-center justify-center rounded-lg text-gray-400 hover:bg-gray-100 hover:text-gray-700 transition"
                 >
                   <X size={20} />
                 </button>
@@ -2632,6 +2578,13 @@ export function IntercomPage() {
                     </div>
                   )}
 
+                  {/* Inline error inside payment drawer */}
+                  {storeError && (
+                    <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-xs font-medium text-red-700">
+                      {storeError}
+                    </div>
+                  )}
+
                   {/* Action buttons */}
                   <div className="flex gap-3 pt-2">
                     <GhostButton 
@@ -2662,6 +2615,17 @@ export function IntercomPage() {
             </div>
           </div>
         )}
+
+        {/* Order Submitted Success Modal */}
+        <OrderSuccessModal
+          order={activeOrder}
+          roomNumber={roomNumber || roomId || ""}
+          open={showOrderSuccessModal}
+          showChatAction={intercomChatEnabled}
+          onTrackOrder={handleTrackOrderFromModal}
+          onViewInChat={handleViewOrderInChat}
+          onClose={() => setShowOrderSuccessModal(false)}
+        />
 
       </div>
     </main>
