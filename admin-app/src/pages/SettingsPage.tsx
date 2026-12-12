@@ -183,8 +183,8 @@ import {
   type AdminStoreStockFilter
 } from "../utils/storeCatalogView";
 
-type TabId = "hotel" | "payment" | "sources" | "roomtypes" | "preferences" | "branding" | "website" | "seo" | "rewards" | "breakfast" | "addons" | "store" | "email" | "intercom" | "legal" | "staff" | "environment" | "discounts" | "holds";
-type SettingsSaveKey = "hotel" | "branding" | "website" | "seo" | "rewards" | "breakfast" | "store" | "intercom" | "legal" | "discounts" | "holds" | "vat";
+type TabId = "hotel" | "payment" | "sources" | "roomtypes" | "preferences" | "branding" | "website" | "seo" | "rewards" | "breakfast" | "addons" | "store" | "email" | "intercom" | "legal" | "staff" | "environment" | "discounts" | "holds" | "cancellation";
+type SettingsSaveKey = "hotel" | "branding" | "website" | "seo" | "rewards" | "breakfast" | "store" | "intercom" | "legal" | "discounts" | "holds" | "vat" | "cancellation";
 type SettingsSaveStatus = "idle" | "saving" | "saved" | "error";
 
 interface EmailTriggerCatalogItem {
@@ -262,6 +262,7 @@ const VALID_TAB_IDS: TabId[] = [
   "environment",
   "discounts",
   "holds",
+  "cancellation",
   // Per BR-12.1 (2026-10-15, decision #247 reserved): the
   // new "Other Add-Ons" catalog management tab. Without
   // this whitelist entry, the deep-link `?tab=addons`
@@ -282,7 +283,7 @@ type SettingsGroup = {
 
 const SETTINGS_GROUPS: readonly SettingsGroup[] = [
   { id: "property",  label: "Property",             tabs: ["hotel", "roomtypes", "branding"] },
-  { id: "bookings",  label: "Bookings & Revenue",   tabs: ["preferences", "sources", "holds", "payment", "discounts"] },
+  { id: "bookings",  label: "Bookings & Revenue",   tabs: ["preferences", "sources", "holds", "cancellation", "payment", "discounts"] },
   { id: "guest",     label: "Guest Experience",     tabs: ["rewards", "breakfast", "addons", "store", "intercom"] },
   { id: "reach",     label: "Marketing & Reach",    tabs: ["website", "seo", "email"] },
   { id: "admin",     label: "Admin",                tabs: ["staff", "legal", "environment"] }
@@ -4992,7 +4993,7 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
     );
   };
 
-  const handleSaveLegal = async () => {
+  const handleSaveCancellation = async () => {
     const cutoff = parseInt(cancellationCutoffHours);
     const before = parseFloat(cancellationRefundPctBefore);
     const after = parseFloat(cancellationRefundPctAfter);
@@ -5015,15 +5016,21 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
       return;
     }
 
-    const saved = await runSettingsSave("legal", "Legal content saved", () => updateSettings("websiteContent", {
+    await runSettingsSave("cancellation", "Cancellation policy saved", () => updateSettings("websiteContent", {
       ...websiteContent,
-      privacyPolicyBody,
       cancellationPolicy,
       cancellationCutoffHours: cutoff,
       cancellationRefundPctBefore: before,
       cancellationRefundPctAfter: after,
       cancellationPenaltyMode,
-      cancellationPenaltyNightsAfter: normalizeCancellationPenaltyNights(penaltyNights),
+      cancellationPenaltyNightsAfter: normalizeCancellationPenaltyNights(penaltyNights)
+    }));
+  };
+
+  const handleSaveLegal = async () => {
+    const saved = await runSettingsSave("legal", "Legal content saved", () => updateSettings("websiteContent", {
+      ...websiteContent,
+      privacyPolicyBody,
       houseRules,
       privacyPolicyLastUpdated: new Date().toISOString().slice(0, 10)
     }));
@@ -5590,7 +5597,8 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
     { id: "environment" as const, label: "Environment Testing", icon: FlaskConical },
     { id: "staff" as const, label: "Staff Accounts", icon: UserCog },
     { id: "discounts" as const, label: "Discounts", icon: Percent },
-    { id: "holds" as const, label: "Booking & Holds", icon: Clock4 }
+    { id: "holds" as const, label: "Booking & Holds", icon: Clock4 },
+    { id: "cancellation" as const, label: "Cancellation Policy", icon: ShieldAlert }
   ];
 
   if (settingsLoading) {
@@ -10116,163 +10124,6 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                 </div>
 
                 <div className="space-y-4">
-                  <h4 className="text-[10px] text-gray-400 font-bold uppercase tracking-wider">Cancellation Policy</h4>
-
-                  {/* Instant-persisting Guest Self-Cancellation Switch (Addendum #4) */}
-                  <div className="rounded-lg border border-gray-200 bg-gray-50/70 p-4">
-                    <div className="flex items-start justify-between gap-4">
-                      <div>
-                        <p className="text-xs font-bold text-gray-900">Allow Guest Self-Cancellation</p>
-                        <p className="mt-0.5 text-[11px] text-gray-600 leading-relaxed">
-                          {guestCancellationEnabled
-                            ? "Guests can cancel eligible bookings directly on /my-booking. Every guest cancellation alerts the desk."
-                            : "Online self-cancellation is hidden on /my-booking and guests are asked to contact the front desk. Staff can still cancel bookings in Admin."}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => void handleGuestCancellationSwitchToggle(!guestCancellationEnabled)}
-                        aria-pressed={guestCancellationEnabled}
-                        aria-label={guestCancellationEnabled ? "Disable guest self-cancellation" : "Enable guest self-cancellation"}
-                        className={`h-6 w-11 shrink-0 rounded-full p-0.5 transition ${guestCancellationEnabled ? "bg-primary" : "bg-gray-200"}`}
-                      >
-                        <span className={`block h-5 w-5 rounded-full bg-white shadow-sm transition ${guestCancellationEnabled ? "translate-x-5" : "translate-x-0"}`} />
-                      </button>
-                    </div>
-                    {guestCancellationSwitchError && (
-                      <p className="mt-2 text-xs font-medium text-red-600">{guestCancellationSwitchError}</p>
-                    )}
-                  </div>
-
-                  {/* Late Cancellation Penalty Mode */}
-                  <div className="space-y-2">
-                    <span className="text-xs font-semibold text-gray-750 block">Late Cancellation Penalty Mode</span>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      <button
-                        type="button"
-                        onClick={() => setCancellationPenaltyMode("percentage")}
-                        className={`min-h-[44px] rounded-lg border px-3 py-2 text-left transition ${
-                          cancellationPenaltyMode === "percentage"
-                            ? "border-primary bg-primary/5 text-gray-900"
-                            : "border-gray-200 bg-white text-gray-600 hover:border-gray-300"
-                        }`}
-                      >
-                        <p className="text-xs font-bold">Percentage Refund</p>
-                        <p className="text-[11px] text-gray-500">Refund a fixed % of collected payment after cutoff.</p>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setCancellationPenaltyMode("nights")}
-                        className={`min-h-[44px] rounded-lg border px-3 py-2 text-left transition ${
-                          cancellationPenaltyMode === "nights"
-                            ? "border-primary bg-primary/5 text-gray-900"
-                            : "border-gray-200 bg-white text-gray-600 hover:border-gray-300"
-                        }`}
-                      >
-                        <p className="text-xs font-bold">N-Night Charge</p>
-                        <p className="text-[11px] text-gray-500">Charge first N night(s) per cancelled room after cutoff (capped at paid amount).</p>
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                    <label className="flex flex-col gap-2 text-xs font-semibold text-gray-750">
-                      Cutoff Window (hours)
-                      <input
-                        type="number"
-                        min="0"
-                        value={cancellationCutoffHours}
-                        onChange={(e) => setCancellationCutoffHours(e.target.value)}
-                        className="w-full min-h-[44px] rounded border border-gray-250 bg-gray-50/50 p-2.5 text-sm font-medium focus:bg-white focus:outline-none"
-                        placeholder="72"
-                      />
-                      <span className="text-[10px] font-normal text-gray-500">
-                        {(() => {
-                          const h = parseInt(cancellationCutoffHours, 10);
-                          if (!Number.isFinite(h) || h < 0) return "e.g., 72 hours = 3 days before check-in";
-                          if (h % 24 === 0 && h > 0) return `${h} hours = ${h / 24} day${h / 24 === 1 ? "" : "s"} before check-in`;
-                          return `${h} hours before check-in`;
-                        })()}
-                      </span>
-                    </label>
-                    <label className="flex flex-col gap-2 text-xs font-semibold text-gray-750">
-                      Refund % Before Cutoff
-                      <input
-                        type="number"
-                        min="0"
-                        max="100"
-                        step="0.01"
-                        value={cancellationRefundPctBefore}
-                        onChange={(e) => setCancellationRefundPctBefore(e.target.value)}
-                        className="w-full min-h-[44px] rounded border border-gray-250 bg-gray-50/50 p-2.5 text-sm font-medium focus:bg-white focus:outline-none"
-                        placeholder="100"
-                      />
-                    </label>
-                    {cancellationPenaltyMode === "nights" ? (
-                      <label className="flex flex-col gap-2 text-xs font-semibold text-gray-750">
-                        Penalty Nights After Cutoff
-                        <input
-                          type="number"
-                          min="1"
-                          max="30"
-                          step="1"
-                          value={cancellationPenaltyNightsAfter}
-                          onChange={(e) => setCancellationPenaltyNightsAfter(e.target.value)}
-                          className="w-full min-h-[44px] rounded border border-gray-250 bg-gray-50/50 p-2.5 text-sm font-medium focus:bg-white focus:outline-none"
-                          placeholder="1"
-                        />
-                        <span className="text-[10px] font-normal text-gray-500">
-                          Uses first night&apos;s room rate per cancelled room, capped at booking total &amp; paid amount.
-                        </span>
-                      </label>
-                    ) : (
-                      <label className="flex flex-col gap-2 text-xs font-semibold text-gray-750">
-                        Refund % After Cutoff
-                        <input
-                          type="number"
-                          min="0"
-                          max="100"
-                          step="0.01"
-                          value={cancellationRefundPctAfter}
-                          onChange={(e) => setCancellationRefundPctAfter(e.target.value)}
-                          className="w-full min-h-[44px] rounded border border-gray-250 bg-gray-50/50 p-2.5 text-sm font-medium focus:bg-white focus:outline-none"
-                          placeholder="0"
-                        />
-                      </label>
-                    )}
-                  </div>
-
-                  {/* Live Policy Summary Preview */}
-                  <div className="rounded-lg border border-blue-100 bg-blue-50/60 p-3 text-xs text-blue-950">
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-blue-700">Live Policy Preview</p>
-                    <p className="mt-1 leading-relaxed">
-                      {buildLiveCancellationPolicyText({
-                        cutoffHours: Math.max(0, parseInt(cancellationCutoffHours, 10) || 0),
-                        refundPctBefore: Math.min(100, Math.max(0, parseFloat(cancellationRefundPctBefore) || 0)),
-                        refundPctAfter: Math.min(100, Math.max(0, parseFloat(cancellationRefundPctAfter) || 0)),
-                        penaltyMode: cancellationPenaltyMode,
-                        penaltyNightsAfter: normalizeCancellationPenaltyNights(parseInt(cancellationPenaltyNightsAfter, 10))
-                      })}
-                    </p>
-                    <p className="mt-1 text-[10px] text-blue-700/80">
-                      Applies retroactively to un-cancelled bookings (excluding corporate-override policies).
-                    </p>
-                  </div>
-
-                  <label className="flex flex-col gap-2 text-xs font-semibold text-gray-700">
-                    Custom Cancellation Policy Copy (Optional)
-                    <textarea
-                      value={cancellationPolicy}
-                      onChange={(e) => setCancellationPolicy(e.target.value)}
-                      rows={4}
-                      placeholder="Leave blank to use the live policy summary above..."
-                      className="w-full rounded border border-gray-250 bg-gray-50/50 p-3 text-sm font-medium focus:bg-white leading-relaxed"
-                    />
-                  </label>
-                  <p className="text-[10px] text-gray-500">Shown at booking Step 3 and in confirmation emails. If left blank, the live policy summary above is used.</p>
-                </div>
-
-                <div className="space-y-4">
                   <h4 className="text-[10px] text-gray-400 font-bold uppercase tracking-wider">House Rules</h4>
                   <label className="flex flex-col gap-2 text-xs font-semibold text-gray-700">
                     House Rules
@@ -10295,6 +10146,173 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                 </div>
 
                 <SaveActionFooter label="Save Legal Content" status={getSaveStatus("legal")} />
+              </form>
+            </div>
+          )}
+
+          {/* TAB: CANCELLATION POLICY (under Bookings & Revenue) */}
+          {activeTab === "cancellation" && (
+            <div className="space-y-6 text-xs">
+              <div>
+                <h3 className="text-base font-heading text-gray-950 lowercase tracking-tight">Cancellation Policy</h3>
+                <p className="text-[10px] text-gray-500 mt-0.5">Configure guest self-cancellation availability, cutoff window, and late cancellation penalty rules.</p>
+              </div>
+
+              {/* Instant-persisting Guest Self-Cancellation Switch (Addendum #4) */}
+              <div className="rounded-lg border border-gray-200 bg-gray-50/70 p-4">
+                <div className="flex items-start justify-between gap-4">
+                  <div>
+                    <p className="text-xs font-bold text-gray-900">Allow Guest Self-Cancellation</p>
+                    <p className="mt-0.5 text-[11px] text-gray-600 leading-relaxed">
+                      {guestCancellationEnabled
+                        ? "Guests can cancel eligible bookings directly on /my-booking. Every guest cancellation alerts the desk."
+                        : "Online self-cancellation is hidden on /my-booking and guests are asked to contact the front desk. Staff can still cancel bookings in Admin."}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleGuestCancellationSwitchToggle(!guestCancellationEnabled)}
+                    aria-pressed={guestCancellationEnabled}
+                    aria-label={guestCancellationEnabled ? "Disable guest self-cancellation" : "Enable guest self-cancellation"}
+                    className={`h-6 w-11 shrink-0 rounded-full p-0.5 transition ${guestCancellationEnabled ? "bg-primary" : "bg-gray-200"}`}
+                  >
+                    <span className={`block h-5 w-5 rounded-full bg-white shadow-sm transition ${guestCancellationEnabled ? "translate-x-5" : "translate-x-0"}`} />
+                  </button>
+                </div>
+                {guestCancellationSwitchError && (
+                  <p className="mt-2 text-xs font-medium text-red-600">{guestCancellationSwitchError}</p>
+                )}
+              </div>
+
+              <form onSubmit={(e) => { e.preventDefault(); void handleSaveCancellation(); }} className="space-y-6">
+                {/* Late Cancellation Penalty Mode */}
+                <div className="space-y-2">
+                  <span className="text-xs font-semibold text-gray-750 block">Late Cancellation Penalty Mode</span>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setCancellationPenaltyMode("percentage")}
+                      className={`min-h-[44px] rounded-lg border px-3 py-2 text-left transition ${
+                        cancellationPenaltyMode === "percentage"
+                          ? "border-primary bg-primary/5 text-gray-900"
+                          : "border-gray-200 bg-white text-gray-600 hover:border-gray-300"
+                      }`}
+                    >
+                      <p className="text-xs font-bold">Percentage Refund</p>
+                      <p className="text-[11px] text-gray-500">Refund a fixed % of collected payment after cutoff.</p>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCancellationPenaltyMode("nights")}
+                      className={`min-h-[44px] rounded-lg border px-3 py-2 text-left transition ${
+                        cancellationPenaltyMode === "nights"
+                          ? "border-primary bg-primary/5 text-gray-900"
+                          : "border-gray-200 bg-white text-gray-600 hover:border-gray-300"
+                      }`}
+                    >
+                      <p className="text-xs font-bold">N-Night Charge</p>
+                      <p className="text-[11px] text-gray-500">Charge first N night(s) per cancelled room after cutoff (capped at paid amount).</p>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <label className="flex flex-col gap-2 text-xs font-semibold text-gray-750">
+                    Cutoff Window (hours)
+                    <input
+                      type="number"
+                      min="0"
+                      value={cancellationCutoffHours}
+                      onChange={(e) => setCancellationCutoffHours(e.target.value)}
+                      className="w-full min-h-[44px] rounded border border-gray-250 bg-gray-50/50 p-2.5 text-sm font-medium focus:bg-white focus:outline-none"
+                      placeholder="72"
+                    />
+                    <span className="text-[10px] font-normal text-gray-500">
+                      {(() => {
+                        const h = parseInt(cancellationCutoffHours, 10);
+                        if (!Number.isFinite(h) || h < 0) return "e.g., 72 hours = 3 days before check-in";
+                        if (h % 24 === 0 && h > 0) return `${h} hours = ${h / 24} day${h / 24 === 1 ? "" : "s"} before check-in`;
+                        return `${h} hours before check-in`;
+                      })()}
+                    </span>
+                  </label>
+                  <label className="flex flex-col gap-2 text-xs font-semibold text-gray-750">
+                    Refund % Before Cutoff
+                    <input
+                      type="number"
+                      min="0"
+                      max="100"
+                      step="0.01"
+                      value={cancellationRefundPctBefore}
+                      onChange={(e) => setCancellationRefundPctBefore(e.target.value)}
+                      className="w-full min-h-[44px] rounded border border-gray-250 bg-gray-50/50 p-2.5 text-sm font-medium focus:bg-white focus:outline-none"
+                      placeholder="100"
+                    />
+                  </label>
+                  {cancellationPenaltyMode === "nights" ? (
+                    <label className="flex flex-col gap-2 text-xs font-semibold text-gray-750">
+                      Penalty Nights After Cutoff
+                      <input
+                        type="number"
+                        min="1"
+                        max="30"
+                        step="1"
+                        value={cancellationPenaltyNightsAfter}
+                        onChange={(e) => setCancellationPenaltyNightsAfter(e.target.value)}
+                        className="w-full min-h-[44px] rounded border border-gray-250 bg-gray-50/50 p-2.5 text-sm font-medium focus:bg-white focus:outline-none"
+                        placeholder="1"
+                      />
+                      <span className="text-[10px] font-normal text-gray-500">
+                        Uses first night&apos;s room rate per cancelled room, capped at booking total &amp; paid amount.
+                      </span>
+                    </label>
+                  ) : (
+                    <label className="flex flex-col gap-2 text-xs font-semibold text-gray-750">
+                      Refund % After Cutoff
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        step="0.01"
+                        value={cancellationRefundPctAfter}
+                        onChange={(e) => setCancellationRefundPctAfter(e.target.value)}
+                        className="w-full min-h-[44px] rounded border border-gray-250 bg-gray-50/50 p-2.5 text-sm font-medium focus:bg-white focus:outline-none"
+                        placeholder="0"
+                      />
+                    </label>
+                  )}
+                </div>
+
+                {/* Live Policy Summary Preview */}
+                <div className="rounded-lg border border-blue-100 bg-blue-50/60 p-3 text-xs text-blue-950">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-blue-700">Live Policy Preview</p>
+                  <p className="mt-1 leading-relaxed">
+                    {buildLiveCancellationPolicyText({
+                      cutoffHours: Math.max(0, parseInt(cancellationCutoffHours, 10) || 0),
+                      refundPctBefore: Math.min(100, Math.max(0, parseFloat(cancellationRefundPctBefore) || 0)),
+                      refundPctAfter: Math.min(100, Math.max(0, parseFloat(cancellationRefundPctAfter) || 0)),
+                      penaltyMode: cancellationPenaltyMode,
+                      penaltyNightsAfter: normalizeCancellationPenaltyNights(parseInt(cancellationPenaltyNightsAfter, 10))
+                    })}
+                  </p>
+                  <p className="mt-1 text-[10px] text-blue-700/80">
+                    Applies retroactively to un-cancelled bookings (excluding corporate-override policies).
+                  </p>
+                </div>
+
+                <label className="flex flex-col gap-2 text-xs font-semibold text-gray-700">
+                  Custom Cancellation Policy Copy (Optional)
+                  <textarea
+                    value={cancellationPolicy}
+                    onChange={(e) => setCancellationPolicy(e.target.value)}
+                    rows={4}
+                    placeholder="Leave blank to use the live policy summary above..."
+                    className="w-full rounded border border-gray-250 bg-gray-50/50 p-3 text-sm font-medium focus:bg-white leading-relaxed"
+                  />
+                </label>
+                <p className="text-[10px] text-gray-500">Shown at booking Step 3 and in confirmation emails. If left blank, the live policy summary above is used.</p>
+
+                <SaveActionFooter label="Save Cancellation Policy" status={getSaveStatus("cancellation")} />
               </form>
             </div>
           )}

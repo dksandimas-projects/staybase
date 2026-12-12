@@ -2113,6 +2113,18 @@ export function BookingsPage() {
   // fields are removed by BR-08; the walk-in grid is the
   // single source of truth for the add-on.
   const breakfastAddOn = walkinBreakfast?.breakfastTotal || 0;
+  const walkinIncludedBreakfastQuota = useMemo(() => {
+    const hotelDefault = Number((breakfastConfig as any)?.defaultIncludedBreakfastGuestsPerRoom || 0);
+    if (walkinRoomStays.length === 0) return hotelDefault;
+    return walkinRoomStays.reduce((sum, stay) => {
+      const rt = roomTypes.find((t) => t.value === stay.roomType);
+      const override = rt?.includedBreakfastGuestsPerRoom;
+      const quota = typeof override === "number" && Number.isFinite(override) && override >= 0
+        ? Math.floor(override)
+        : hotelDefault;
+      return sum + quota;
+    }, 0);
+  }, [breakfastConfig, walkinRoomStays, roomTypes]);
   const totalPrice = roomChargeTotal + breakfastAddOn;
 
   // Table Columns Setup
@@ -9726,18 +9738,7 @@ export function BookingsPage() {
                 onOverrideReasonChange={setWalkinBreakfastOverrideReason}
                 onChange={setWalkinBreakfast}
                 timezone={config.timezone}
-                includedQuotaPerMorning={(() => {
-                  const hotelDefault = Number((breakfastConfig as any)?.defaultIncludedBreakfastGuestsPerRoom || 0);
-                  if (walkinRoomStays.length === 0) return hotelDefault;
-                  return walkinRoomStays.reduce((sum, stay) => {
-                    const rt = roomTypes.find((t) => t.value === stay.roomType);
-                    const override = rt?.includedBreakfastGuestsPerRoom;
-                    const quota = typeof override === "number" && Number.isFinite(override) && override >= 0
-                      ? Math.floor(override)
-                      : hotelDefault;
-                    return sum + quota;
-                  }, 0);
-                })()}
+                includedQuotaPerMorning={walkinIncludedBreakfastQuota}
               />
 
               {/* Per BR-12.1 (2026-10-15, decision #247):

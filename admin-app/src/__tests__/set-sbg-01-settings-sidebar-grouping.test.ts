@@ -52,7 +52,7 @@ const EXPECTED_GROUP_LABELS = [
 // asserted against the source), never as the assertion's input.
 const EXPECTED_GROUP_TABS: Record<string, string[]> = {
   Property: ["hotel", "roomtypes", "branding"],
-  "Bookings & Revenue": ["preferences", "sources", "holds", "payment", "discounts"],
+  "Bookings & Revenue": ["preferences", "sources", "holds", "cancellation", "payment", "discounts"],
   "Guest Experience": ["rewards", "breakfast", "addons", "store", "intercom"],
   "Marketing & Reach": ["website", "seo", "email"],
   Admin: ["staff", "legal", "environment"]
