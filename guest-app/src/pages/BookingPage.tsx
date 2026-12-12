@@ -394,21 +394,37 @@ function enumerateBreakfastDates(checkIn: string, checkOut: string): string[] {
 // same key from the same 0-based index, so the guest
 // write path and every admin read path address the
 // SAME slot.
-function enumerateGuestSlots(roomCart: Array<{ numAdults: number; numChildren?: number }>): Array<{ id: string; label: string; index: number }> {
-  const slots: Array<{ id: string; label: string; index: number }> = [];
+function enumerateGuestSlots(
+  roomCart: Array<{ roomType?: string; numAdults: number; numChildren?: number }>
+): Array<{ id: string; label: string; index: number; roomIndex: number; roomType: string }> {
+  const slots: Array<{ id: string; label: string; index: number; roomIndex: number; roomType: string }> = [];
+  const isMultiRoom = roomCart.length > 1;
   let counter = 0;
-  for (const room of roomCart) {
+  roomCart.forEach((room, roomIndex) => {
+    const roomType = String(room.roomType || "");
     const adults = Math.max(0, Number(room.numAdults) || 0);
     for (let i = 0; i < adults; i += 1) {
-      slots.push({ id: buildBreakfastSlotId(counter), index: counter, label: `Guest ${counter + 1} (Adult)` });
+      slots.push({
+        id: buildBreakfastSlotId(counter),
+        index: counter,
+        label: isMultiRoom ? `Adult ${i + 1}` : `Guest ${counter + 1} (Adult)`,
+        roomIndex,
+        roomType
+      });
       counter += 1;
     }
     const children = Math.max(0, Number(room.numChildren) || 0);
     for (let i = 0; i < children; i += 1) {
-      slots.push({ id: buildBreakfastSlotId(counter), index: counter, label: `Child ${i + 1}` });
+      slots.push({
+        id: buildBreakfastSlotId(counter),
+        index: counter,
+        label: `Child ${i + 1}`,
+        roomIndex,
+        roomType
+      });
       counter += 1;
     }
-  }
+  });
   return slots;
 }
 
@@ -2233,10 +2249,9 @@ export function BookingPage() {
           // (total) + optional `numAdults` + `numChildren`
           // (split). We send the total from the Step 2 field
           // (or the derived `guests = adults + numChildren`).
-          guests:
-            distributedRoomCart.reduce((sum, room) => sum + room.numAdults + room.numChildren, 0) ||
-            Number(guestDetails.guestCount) ||
-            guests,
+          guests: Number(guestDetails.guestCount) === distributedRoomCart.reduce((sum, room) => sum + room.numAdults + room.numChildren, 0)
+            ? Number(guestDetails.guestCount)
+            : (distributedRoomCart.reduce((sum, room) => sum + room.numAdults + room.numChildren, 0) || guests),
           // Per BR-03 (2026-10-12, decision #232): the
           // legacy top-level `hasBreakfast` +
           // `breakfastIncludesChildren` fields are NOT
@@ -3062,26 +3077,19 @@ const addOnsTotal = breakfastTotal + otherAddOnTotal;
                       {breakfastCopyNotice.message}
                     </p>
                   ) : null}
-                  <div className="mt-3 space-y-2">
-                    {slots.map((slot) => {
+                  {(() => {
+                    const renderSlotRow = (slot: (typeof slots)[number]) => {
                       const key = buildBreakfastSlotKey(date, slot.index);
                       const selected = breakfastSelections[key]?.mealId || "";
                       const isComplimentarySlot = Boolean(effectiveBreakfastSelections[key]?.isComplimentary);
-                      // Per MBUX-05: the pre-MBUX-05 row was a fixed
-                      // `min-w-[160px]` label beside a `flex-1` select. At
-                      // 360px that left the native select roughly 150px
-                      // wide, so the option text truncated and the whole
-                      // control read as broken. Stacked on mobile (label
-                      // above, full-width select) and side-by-side from
-                      // `sm:` up, where there is room for the old shape.
                       return (
                         <div key={key} className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-3">
-                          <label className="flex items-center gap-2 text-sm text-gray-700 sm:min-w-[160px]" htmlFor={`bf-${key}`}>
+                          <label className="flex items-center gap-2 text-sm text-gray-700 sm:w-52 sm:shrink-0" htmlFor={`bf-${key}`}>
                             <span>{slot.label}</span>
                             {isComplimentarySlot && (
                               <span
                                 data-testid={`breakfast-complimentary-badge-${key}`}
-                                className="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-emerald-200"
+                                className="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-emerald-200 whitespace-nowrap"
                               >
                                 Included (₱0)
                               </span>
@@ -3107,17 +3115,6 @@ const addOnsTotal = breakfastTotal + otherAddOnTotal;
                                 } else {
                                   const meal = (breakfastConfig.meals || []).find((m) => m.id === mealId);
                                   if (!meal) return prev;
-                                  // Per BR-01 (2026-10-12, decision
-                                  // #231): the `serviceDate` and
-                                  // `guestSlot` live in the
-                                  // composite KEY (`${date}-${slot.id}`),
-                                  // NOT in the entry. The entry
-                                  // carries the snapshot
-                                  // (`mealId` + `mealName` +
-                                  // `price`) + the audit fields.
-                                  // The server parses the date +
-                                  // slot from the key when it
-                                  // validates / recomputes.
                                   const nowIso = new Date().toISOString();
                                   next[key] = {
                                     mealId: meal.id,
@@ -3146,8 +3143,47 @@ const addOnsTotal = breakfastTotal + otherAddOnTotal;
                           </select>
                         </div>
                       );
-                    })}
-                  </div>
+                    };
+
+                    if (distributedRoomCart.length <= 1) {
+                      return <div className="mt-3 space-y-2">{slots.map(renderSlotRow)}</div>;
+                    }
+
+                    const hotelDefaultQuota = (breakfastConfig as any)?.defaultIncludedBreakfastGuestsPerRoom ?? 0;
+                    return (
+                      <div className="mt-3 space-y-4">
+                        {distributedRoomCart.map((room, roomIdx) => {
+                          const roomSlots = slots.filter((s) => s.roomIndex === roomIdx);
+                          if (roomSlots.length === 0) return null;
+                          const matchedType = roomTypes.find((t) => t.value === room.roomType);
+                          const roomLabel = matchedType?.label || room.roomType || `Room ${roomIdx + 1}`;
+                          const roomQuota = resolveIncludedBreakfastQuota(
+                            matchedType?.includedBreakfastGuestsPerRoom,
+                            hotelDefaultQuota
+                          );
+                          return (
+                            <div
+                              key={`${date}-room-${roomIdx}`}
+                              data-testid={`breakfast-room-group-${date}-${roomIdx}`}
+                              className="rounded-lg border border-gray-100 bg-gray-50/70 p-3"
+                            >
+                              <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-gray-200/70 pb-2">
+                                <p className="text-xs font-bold text-gray-800">
+                                  Room {roomIdx + 1} · {roomLabel}
+                                </p>
+                                {roomQuota > 0 && (
+                                  <span className="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-emerald-200">
+                                    {roomQuota} complimentary / morning
+                                  </span>
+                                )}
+                              </div>
+                              <div className="space-y-2">{roomSlots.map(renderSlotRow)}</div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    );
+                  })()}
                 </div>
               );
             })}
