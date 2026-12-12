@@ -91,6 +91,7 @@ export function useRoomTypes(): UseRoomTypesResult {
             : (fallback?.amenities ?? []),
           maxCapacity: Number(entry.maxCapacity) || fallback?.maxCapacity || 1,
           maxChildren: entry.maxChildren,
+          maxTotalGuests: entry.maxTotalGuests ?? fallback?.maxTotalGuests ?? null,
           pricePerNight: Number(entry.pricePerNight) || fallback?.pricePerNight || 0,
           weekendRate: Number(entry.weekendRate) || fallback?.weekendRate || 0,
           // Per F09 / SEC-6 (2026-10-22): the public projection

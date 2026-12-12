@@ -152,6 +152,14 @@ describe("Addendum No. 1 (#13): Separate Public & Corporate Online Booking Toggl
     expect(adminContextSource).toContain("corporateBookingEnabled: normalizeCorporateBookingEnabled");
   });
 
+  it("pins guest useRoomTypes hydration for maxTotalGuests", () => {
+    const useRoomTypesSource = fs.readFileSync(
+      path.resolve(__dirname, "../../src/hooks/useRoomTypes.ts"),
+      "utf8"
+    );
+    expect(useRoomTypesSource).toContain("maxTotalGuests: entry.maxTotalGuests");
+  });
+
   it("pins SettingsPage instant-persisting toggles for public & corporate online booking", () => {
     const settingsSource = fs.readFileSync(
       path.resolve(__dirname, "../../../admin-app/src/pages/SettingsPage.tsx"),
