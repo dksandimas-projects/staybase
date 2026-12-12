@@ -402,14 +402,11 @@ export function DateRangePicker({
         )}
       </div>
 
-      <p className="text-sm font-medium text-gray-700">
+      <p className="text-xs font-medium text-gray-500">
         {nights > 0 ? (
-          <>
-            {formatStayDate(checkInIso)} — {formatStayDate(checkOutIso)}
-            <span className="ml-2 font-normal text-gray-500">
-              · {nights} {nights === 1 ? "night" : "nights"}
-            </span>
-          </>
+          <span>
+            {nights} {nights === 1 ? "night" : "nights"}
+          </span>
         ) : (
           <span className="font-normal text-gray-500">
             Select a check-in and check-out date.
