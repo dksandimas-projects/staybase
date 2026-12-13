@@ -787,15 +787,6 @@ export async function handleCreateStoreOrder(req: any, res: any) {
       });
     }
 
-    if (justDelivered && deliveredOrderSnapshot) {
-      await pushStoreOrderStatusToIntercom({
-        roomNumber: String((deliveredOrderSnapshot as any).roomNumber || ""),
-        bookingId: (deliveredOrderSnapshot as any).bookingId || null,
-        orderRef: String((deliveredOrderSnapshot as any).orderRef || orderId),
-        status: "delivered"
-      });
-    }
-
     return res.status(200).json({ success: true, data: responseData });
   } catch (error: any) {
     console.error("Store order creation failed:", error);

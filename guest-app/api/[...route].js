@@ -144094,7 +144094,7 @@ var VERSION2;
 var init_VERSION = __esm({
   "../shared/VERSION.ts"() {
     "use strict";
-    VERSION2 = "2.68.0";
+    VERSION2 = "2.69.0";
   }
 });
 
@@ -247675,17 +247675,17 @@ async function handleDeliverStoreOrder(req, res) {
     return res.status(405).json({ success: false, error: "Method not allowed." });
   }
   const body = req.body || {};
-  const orderId2 = typeof body.orderId === "string" ? body.orderId.trim() : "";
-  if (!orderId2 || orderId2.length > 64) {
+  const orderId = typeof body.orderId === "string" ? body.orderId.trim() : "";
+  if (!orderId || orderId.length > 64) {
     return res.status(400).json({ success: false, error: "A valid store order ID is required." });
   }
   const providedRef = typeof body.paymentReferenceNumber === "string" ? body.paymentReferenceNumber.trim().slice(0, MAX_STORE_PAYMENT_REFERENCE_LENGTH) : "";
   try {
     let responseData = {};
-    let justDelivered2 = false;
-    let deliveredOrderSnapshot2 = null;
+    let justDelivered = false;
+    let deliveredOrderSnapshot = null;
     await adminDb.runTransaction(async (transaction) => {
-      const orderRef = adminDb.collection("storeOrders").doc(orderId2);
+      const orderRef = adminDb.collection("storeOrders").doc(orderId);
       const hotelConfigRef = adminDb.collection("settings").doc("hotelConfig");
       const [orderDoc, hotelConfigDoc] = await Promise.all([
         transaction.get(orderRef),
@@ -247697,7 +247697,7 @@ async function handleDeliverStoreOrder(req, res) {
       const order = orderDoc.data();
       if (order.status === "delivered") {
         responseData = {
-          orderId: orderId2,
+          orderId,
           status: "delivered",
           tenderRecorded: order.paymentMethod !== "add-to-bill",
           isBilled: order.isBilled === true
@@ -247762,11 +247762,11 @@ async function handleDeliverStoreOrder(req, res) {
         }
       }
       transaction.update(orderRef, orderUpdate);
-      justDelivered2 = true;
-      deliveredOrderSnapshot2 = order;
+      justDelivered = true;
+      deliveredOrderSnapshot = order;
       if (isDirectPaid) {
         const tenderRef = orderRef.collection("payments").doc(STORE_TENDER_DOC_ID);
-        const tenderNote = isCod && cashAmountReceived !== null && cashChangeAmount !== null ? `Direct store payment for ${String(order.orderRef || orderId2)} (Received: ${cashAmountReceived}, Change: ${cashChangeAmount})`.slice(0, 500) : `Direct store payment for ${String(order.orderRef || orderId2)}`.slice(0, 500);
+        const tenderNote = isCod && cashAmountReceived !== null && cashChangeAmount !== null ? `Direct store payment for ${String(order.orderRef || orderId)} (Received: ${cashAmountReceived}, Change: ${cashChangeAmount})`.slice(0, 500) : `Direct store payment for ${String(order.orderRef || orderId)}`.slice(0, 500);
         transaction.set(tenderRef, {
           type: "payment",
           amount: totalAmount,
@@ -247782,15 +247782,15 @@ async function handleDeliverStoreOrder(req, res) {
           recordedBy: staffUid2,
           recordedAt: deliveredAt,
           source: "store-order",
-          sourceId: orderId2,
-          orderRef: String(order.orderRef || orderId2),
+          sourceId: orderId,
+          orderRef: String(order.orderRef || orderId),
           bookingId: order.bookingId || null,
           roomNumber: String(order.roomNumber || ""),
           guestName: String(order.guestName || "")
         });
       }
       responseData = {
-        orderId: orderId2,
+        orderId,
         status: "delivered",
         tenderRecorded: isDirectPaid,
         isBilled: autoBillToFolio || order.isBilled === true,
@@ -247799,7 +247799,7 @@ async function handleDeliverStoreOrder(req, res) {
       };
     });
     try {
-      const order = justDelivered2 && responseData.orderId ? (await adminDb.collection("storeOrders").doc(String(responseData.orderId)).get()).data() : null;
+      const order = justDelivered && responseData.orderId ? (await adminDb.collection("storeOrders").doc(String(responseData.orderId)).get()).data() : null;
       let guestEmail = "";
       if (order?.bookingId) {
         const bookingDoc = await adminDb.collection("bookings").doc(order.bookingId).get();
@@ -247817,11 +247817,11 @@ async function handleDeliverStoreOrder(req, res) {
     } catch (emailErr) {
       console.error("Failed to send store-order-delivered email:", emailErr);
     }
-    if (justDelivered2 && deliveredOrderSnapshot2) {
+    if (justDelivered && deliveredOrderSnapshot) {
       await pushStoreOrderStatusToIntercom({
-        roomNumber: String(deliveredOrderSnapshot2.roomNumber || ""),
-        bookingId: deliveredOrderSnapshot2.bookingId || null,
-        orderRef: String(deliveredOrderSnapshot2.orderRef || orderId2),
+        roomNumber: String(deliveredOrderSnapshot.roomNumber || ""),
+        bookingId: deliveredOrderSnapshot.bookingId || null,
+        orderRef: String(deliveredOrderSnapshot.orderRef || orderId),
         status: "delivered"
       });
     }
@@ -248078,14 +248078,6 @@ async function handleCreateStoreOrder(req, res) {
         bookingRef: null
       });
     }
-    if (justDelivered && deliveredOrderSnapshot) {
-      await pushStoreOrderStatusToIntercom({
-        roomNumber: String(deliveredOrderSnapshot.roomNumber || ""),
-        bookingId: deliveredOrderSnapshot.bookingId || null,
-        orderRef: String(deliveredOrderSnapshot.orderRef || orderId),
-        status: "delivered"
-      });
-    }
     return res.status(200).json({ success: true, data: responseData });
   } catch (error) {
     console.error("Store order creation failed:", error);
@@ -248119,10 +248111,10 @@ async function handleConfirmStoreOrder(req, res) {
     return res.status(400).json({ success: false, error: "Missing required confirmation fields." });
   }
   const providedRef = typeof body.paymentReferenceNumber === "string" ? body.paymentReferenceNumber.trim().slice(0, MAX_STORE_PAYMENT_REFERENCE_LENGTH) : "";
-  const orderId2 = String(body.orderId).trim();
+  const orderId = String(body.orderId).trim();
   const roomNumber = String(body.roomNumber).trim();
   const orderRef = String(body.orderRef).trim();
-  if (orderId2.length === 0 || orderId2.length > 64) {
+  if (orderId.length === 0 || orderId.length > 64) {
     return res.status(400).json({ success: false, error: "Invalid order id." });
   }
   if (roomNumber.length === 0 || roomNumber.length > MAX_ROOM_NUMBER_LENGTH) {
@@ -248136,7 +248128,7 @@ async function handleConfirmStoreOrder(req, res) {
     let confirmedOrder = null;
     let justConfirmed = false;
     await adminDb.runTransaction(async (transaction) => {
-      const orderRefDoc = adminDb.collection("storeOrders").doc(orderId2);
+      const orderRefDoc = adminDb.collection("storeOrders").doc(orderId);
       const hotelConfigRef = adminDb.collection("settings").doc("hotelConfig");
       const orderDoc = await transaction.get(orderRefDoc);
       const hotelConfigDoc = await transaction.get(hotelConfigRef);
@@ -248208,7 +248200,7 @@ async function handleConfirmStoreOrder(req, res) {
     return res.status(200).json({
       success: true,
       data: {
-        orderId: orderId2,
+        orderId,
         status: "confirmed",
         idempotentReplay: confirmedOrder ? !confirmedOrder.stockDecrementedAt || false : false
       }
@@ -248247,11 +248239,11 @@ async function handleCancelStoreOrder(req, res) {
   if (!body || !body.orderId || !body.roomNumber || !body.orderRef) {
     return res.status(400).json({ success: false, error: "Missing required cancellation fields." });
   }
-  const orderId2 = String(body.orderId).trim();
+  const orderId = String(body.orderId).trim();
   const roomNumber = String(body.roomNumber).trim();
   const orderRef = String(body.orderRef).trim();
   const cancellationReason = typeof body.cancellationReason === "string" ? body.cancellationReason.trim().slice(0, MAX_REASON_LENGTH) : "";
-  if (orderId2.length === 0 || orderId2.length > 64) {
+  if (orderId.length === 0 || orderId.length > 64) {
     return res.status(400).json({ success: false, error: "Invalid order id." });
   }
   if (roomNumber.length === 0 || roomNumber.length > MAX_ROOM_NUMBER_LENGTH) {
@@ -248263,7 +248255,7 @@ async function handleCancelStoreOrder(req, res) {
   try {
     let cancelledOrder = null;
     await adminDb.runTransaction(async (transaction) => {
-      const orderRefDoc = adminDb.collection("storeOrders").doc(orderId2);
+      const orderRefDoc = adminDb.collection("storeOrders").doc(orderId);
       const orderDoc = await transaction.get(orderRefDoc);
       if (!orderDoc.exists) {
         throw new Error("ORDER_NOT_FOUND");
@@ -248315,11 +248307,11 @@ async function handleCancelStoreOrder(req, res) {
           }
         }
         if (guestEmail) {
-          const freshDoc2 = await adminDb.collection("storeOrders").doc(orderId2).get();
+          const freshDoc2 = await adminDb.collection("storeOrders").doc(orderId).get();
           const fresh2 = freshDoc2.exists ? freshDoc2.data() : cancelledOrder;
           await sendStoreOrderTrigger("store-order-cancelled", {
             orderRef: fresh2.orderRef,
-            orderId: orderId2,
+            orderId,
             roomNumber,
             guestEmail,
             guestName: fresh2.guestName,
@@ -248330,13 +248322,13 @@ async function handleCancelStoreOrder(req, res) {
             cancellationReason: cancellationReason || "Guest cancelled from intercom"
           });
         }
-        const freshDoc = await adminDb.collection("storeOrders").doc(orderId2).get();
+        const freshDoc = await adminDb.collection("storeOrders").doc(orderId).get();
         const fresh = freshDoc.exists ? freshDoc.data() : cancelledOrder;
         if (fresh && fresh.paymentMethod === "gcash" && fresh.paymentProofUrl) {
           try {
             await sendStaffRefundReviewTrigger({
               orderRef: fresh.orderRef,
-              orderId: orderId2,
+              orderId,
               roomNumber,
               guestName: fresh.guestName,
               totalAmount: fresh.totalAmount,
@@ -248374,8 +248366,8 @@ async function handleStaffStoreOrderStatus(req, res) {
     return res.status(405).json({ success: false, error: "Method not allowed." });
   }
   const body = req.body || {};
-  const orderId2 = typeof body.orderId === "string" ? body.orderId.trim() : "";
-  if (!orderId2 || orderId2.length > 64) {
+  const orderId = typeof body.orderId === "string" ? body.orderId.trim() : "";
+  if (!orderId || orderId.length > 64) {
     return res.status(400).json({ success: false, error: "A valid store order ID is required." });
   }
   const targetStatus = typeof body.status === "string" ? body.status.trim() : "";
@@ -248387,7 +248379,7 @@ async function handleStaffStoreOrderStatus(req, res) {
   try {
     let transitioned = null;
     await adminDb.runTransaction(async (transaction) => {
-      const orderRef = adminDb.collection("storeOrders").doc(orderId2);
+      const orderRef = adminDb.collection("storeOrders").doc(orderId);
       const orderDoc = await transaction.get(orderRef);
       if (!orderDoc.exists) {
         throw new Error("ORDER_NOT_FOUND");
@@ -248447,7 +248439,7 @@ async function handleStaffStoreOrderStatus(req, res) {
         if (targetStatus === "cancelled") {
           await sendStoreOrderTrigger("store-order-cancelled", {
             orderRef: transitioned.orderRef,
-            orderId: orderId2,
+            orderId,
             roomNumber: transitioned.roomNumber,
             guestEmail,
             guestName: transitioned.guestName,
@@ -248461,7 +248453,7 @@ async function handleStaffStoreOrderStatus(req, res) {
             try {
               await sendStaffRefundReviewTrigger({
                 orderRef: transitioned.orderRef,
-                orderId: orderId2,
+                orderId,
                 roomNumber: transitioned.roomNumber,
                 guestName: transitioned.guestName,
                 totalAmount: transitioned.totalAmount,
@@ -248483,12 +248475,12 @@ async function handleStaffStoreOrderStatus(req, res) {
       await pushStoreOrderStatusToIntercom({
         roomNumber: String(transitioned.roomNumber || ""),
         bookingId: transitioned.bookingId || null,
-        orderRef: String(transitioned.orderRef || orderId2),
+        orderRef: String(transitioned.orderRef || orderId),
         status: targetStatus,
         cancellationReason: targetStatus === "cancelled" ? cancellationReason || "Cancelled by the front desk" : void 0
       });
     }
-    return res.status(200).json({ success: true, data: { orderId: orderId2, status: targetStatus } });
+    return res.status(200).json({ success: true, data: { orderId, status: targetStatus } });
   } catch (error) {
     const knownErrors = {
       ORDER_NOT_FOUND: { status: 404, message: "Store order was not found." },
@@ -248517,10 +248509,10 @@ async function handleGetStoreOrderStatus(req, res) {
   if (!body || !body.orderId || !body.roomNumber || !body.orderRef) {
     return res.status(400).json({ success: false, error: "Missing required order status fields." });
   }
-  const orderId2 = String(body.orderId).trim();
+  const orderId = String(body.orderId).trim();
   const roomNumber = String(body.roomNumber).trim();
   const orderRef = String(body.orderRef).trim();
-  if (orderId2.length === 0 || orderId2.length > 64) {
+  if (orderId.length === 0 || orderId.length > 64) {
     return res.status(400).json({ success: false, error: "Invalid order id." });
   }
   if (roomNumber.length === 0 || roomNumber.length > MAX_ROOM_NUMBER_LENGTH) {
@@ -248530,7 +248522,7 @@ async function handleGetStoreOrderStatus(req, res) {
     return res.status(400).json({ success: false, error: "Invalid order reference." });
   }
   try {
-    const orderDoc = await adminDb.collection("storeOrders").doc(orderId2).get();
+    const orderDoc = await adminDb.collection("storeOrders").doc(orderId).get();
     if (!orderDoc.exists) {
       return res.status(404).json({ success: false, error: "Store order was not found." });
     }
