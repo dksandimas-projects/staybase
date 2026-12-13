@@ -1679,6 +1679,52 @@ export function IntercomPage() {
     }, 50);
   };
 
+  const handleOpenOrderByRef = (orderRef: string) => {
+    const existing = activeOrders.find((o) => o.orderRef === orderRef);
+    if (existing) {
+      handleOpenOrderInShop(existing.orderId);
+      return;
+    }
+    const statusFromChat = orderStatusByRef.get(orderRef) || "delivered";
+    const syntheticOrder: ActiveOrder = {
+      orderId: orderRef,
+      orderRef,
+      status: statusFromChat,
+      items: [],
+      totalAmount: 0,
+      paymentMethod: "cod",
+      estimatedDelivery: "",
+    };
+    setActiveOrders((prev) =>
+      prev.some((o) => o.orderRef === orderRef) ? prev : [syntheticOrder, ...prev]
+    );
+    handleOpenOrderInShop(orderRef);
+  };
+
+  const renderMessageTextWithOrderLinks = (text: string, isDarkBg: boolean) => {
+    const parts = text.split(/(\bSO-\d{8}-\d+\b)/g);
+    if (parts.length === 1) return text;
+    return parts.map((part, idx) => {
+      if (/^SO-\d{8}-\d+$/.test(part)) {
+        return (
+          <button
+            key={`${part}-${idx}`}
+            type="button"
+            onClick={() => handleOpenOrderByRef(part)}
+            className={`inline font-bold underline underline-offset-2 transition ${
+              isDarkBg
+                ? "text-white decoration-white/70 hover:decoration-white"
+                : "text-primary decoration-primary/50 hover:decoration-primary"
+            }`}
+          >
+            {part}
+          </button>
+        );
+      }
+      return part;
+    });
+  };
+
   const handleTrackOrderFromModal = () => {
     setShowOrderSuccessModal(false);
     shopScrollRef.current?.scrollTo({ top: 0, behavior: "smooth" });
@@ -2067,7 +2113,10 @@ export function IntercomPage() {
                             )}
                           </div>
                         )}
-                        {msg.text}
+                        {renderMessageTextWithOrderLinks(
+                          msg.text,
+                          msg.sender === "guest" && !msg.isQuickRequest && !msg.isCancelledOrder
+                        )}
                       </div>
 
                       {/* Timestamp */}

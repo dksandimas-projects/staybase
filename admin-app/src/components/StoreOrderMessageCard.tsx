@@ -14,9 +14,10 @@ const paymentLabels: Record<StorePaymentMethod, string> = {
 interface StoreOrderMessageCardProps {
   message: IntercomMessage;
   order?: StoreOrder;
+  onTrackOrder?: (orderRef: string) => void;
 }
 
-export function StoreOrderMessageCard({ message, order }: StoreOrderMessageCardProps) {
+export function StoreOrderMessageCard({ message, order, onTrackOrder }: StoreOrderMessageCardProps) {
   const itemRows = order?.items ?? [];
   const orderRef = order?.orderRef || message.orderRef || "Pending ref";
   const paymentLabel = order
@@ -33,7 +34,17 @@ export function StoreOrderMessageCard({ message, order }: StoreOrderMessageCardP
           </span>
           <div>
             <span className="block text-[9px] font-bold uppercase tracking-wider text-primary-dark">Store order</span>
-            <p className="font-bold text-gray-950">{orderRef}</p>
+            {onTrackOrder && orderRef !== "Pending ref" ? (
+              <button
+                type="button"
+                onClick={() => onTrackOrder(orderRef)}
+                className="font-bold text-primary underline underline-offset-2 hover:text-primary-dark"
+              >
+                {orderRef}
+              </button>
+            ) : (
+              <p className="font-bold text-gray-950">{orderRef}</p>
+            )}
           </div>
         </div>
         {order?.status && (

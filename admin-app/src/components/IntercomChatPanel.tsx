@@ -1,19 +1,26 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import {
   ArchiveRestore,
+  Check,
   CheckCheck,
+  ExternalLink,
   MessageSquare,
   Phone,
   PhoneMissed,
   PhoneOff,
   RotateCcw,
   Send,
+  ShoppingBag,
   User,
   Volume2,
+  XCircle,
   type LucideIcon
 } from "lucide-react";
 import { cn } from "../utils/cn";
+import { formatPrice } from "../utils/format";
 import { useBreakpoint } from "../utils/useBreakpoint";
+import { Modal } from "./Modal";
 import { StoreOrderMessageCard } from "./StoreOrderMessageCard";
 import type { IntercomMessage, StoreOrder } from "../context/AdminContext";
 
@@ -66,6 +73,34 @@ export function IntercomChatPanel({
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ block: "end" });
   }, [messages, roomNumber]);
+
+  const [trackedOrderRef, setTrackedOrderRef] = useState<string | null>(null);
+  const trackedOrder = trackedOrderRef ? storeOrdersByRef.get(trackedOrderRef) : undefined;
+
+  const renderTextWithOrderLinks = (text: string, isDarkBg: boolean) => {
+    const parts = text.split(/(\bSO-\d{8}-\d+\b)/g);
+    if (parts.length === 1) return text;
+    return parts.map((part, idx) => {
+      if (/^SO-\d{8}-\d+$/.test(part)) {
+        return (
+          <button
+            key={`${part}-${idx}`}
+            type="button"
+            onClick={() => setTrackedOrderRef(part)}
+            className={cn(
+              "inline font-bold underline underline-offset-2 transition",
+              isDarkBg
+                ? "text-white decoration-white/70 hover:decoration-white"
+                : "text-primary decoration-primary/50 hover:decoration-primary"
+            )}
+          >
+            {part}
+          </button>
+        );
+      }
+      return part;
+    });
+  };
 
   return (
     <div
@@ -241,7 +276,11 @@ export function IntercomChatPanel({
 
                 <div className="space-y-1">
                   {msg.isStoreOrder && !isFd ? (
-                    <StoreOrderMessageCard message={msg} order={storeOrder} />
+                    <StoreOrderMessageCard
+                      message={msg}
+                      order={storeOrder}
+                      onTrackOrder={(ref) => setTrackedOrderRef(ref)}
+                    />
                   ) : (
                     <div
                       className={cn(
@@ -256,7 +295,7 @@ export function IntercomChatPanel({
                       {msg.isQuickRequest && !isFd && (
                         <span className="mb-1 block text-[9px] uppercase tracking-wider opacity-70">Quick request</span>
                       )}
-                      {msg.text}
+                      {renderTextWithOrderLinks(msg.text, isFd)}
                     </div>
                   )}
 
@@ -314,6 +353,120 @@ export function IntercomChatPanel({
           Send
         </button>
       </form>
+
+      <Modal
+        open={Boolean(trackedOrderRef)}
+        onClose={() => setTrackedOrderRef(null)}
+        title={`Order ${trackedOrderRef || ""}`}
+        className="max-w-md"
+        footer={
+          trackedOrderRef ? (
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setTrackedOrderRef(null)}
+                className="min-h-[44px] rounded-lg border border-gray-250 bg-white px-4 text-xs font-bold text-gray-700 hover:bg-gray-50"
+              >
+                Close
+              </button>
+              <Link
+                to={`/bookings?tab=store&orderRef=${encodeURIComponent(trackedOrderRef)}`}
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-primary px-4 text-xs font-bold text-white hover:bg-primary-dark"
+              >
+                Manage in Store
+                <ExternalLink size={13} aria-hidden="true" />
+              </Link>
+            </div>
+          ) : null
+        }
+      >
+        {trackedOrder ? (
+          <div className="space-y-4 text-xs">
+            <div className="flex items-center justify-between gap-3 rounded-lg border border-gray-150 bg-gray-50/70 p-3">
+              <div className="flex items-center gap-2.5">
+                <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary-light text-primary">
+                  <ShoppingBag size={15} aria-hidden="true" />
+                </span>
+                <div>
+                  <p className="font-bold text-gray-900">{trackedOrder.orderRef}</p>
+                  <p className="text-[11px] text-gray-500">
+                    Room {trackedOrder.roomNumber || roomNumber} · {trackedOrder.paymentMethod}
+                  </p>
+                </div>
+              </div>
+              <span className="rounded-full border border-primary/20 bg-white px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-primary-dark">
+                {trackedOrder.status.replace(/-/g, " ")}
+              </span>
+            </div>
+
+            {trackedOrder.status === "cancelled" ? (
+              <div className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-red-700 font-semibold">
+                <XCircle size={16} aria-hidden="true" />
+                Order was cancelled
+              </div>
+            ) : (
+              <ol className="grid grid-cols-4 gap-1 pt-1">
+                {[
+                  { key: "placed", label: "Placed" },
+                  { key: "confirmed", label: "Confirmed" },
+                  { key: "out-for-delivery", label: "On the way" },
+                  { key: "delivered", label: "Delivered" },
+                ].map((step, index) => {
+                  const statusOrder = ["placed", "confirmed", "out-for-delivery", "delivered"];
+                  const currentIdx = Math.max(0, statusOrder.indexOf(trackedOrder.status));
+                  const complete = index < currentIdx || trackedOrder.status === "delivered";
+                  const current = index === currentIdx && trackedOrder.status !== "delivered";
+                  return (
+                    <li key={step.key} className="relative text-center">
+                      <div
+                        className={cn(
+                          "mx-auto flex h-6 w-6 items-center justify-center rounded-full border text-[11px] font-bold",
+                          complete && "border-primary bg-primary text-white",
+                          current && "border-primary bg-primary-light text-primary-dark",
+                          !complete && !current && "border-gray-200 bg-white text-gray-400"
+                        )}
+                      >
+                        {complete ? <Check size={12} aria-hidden="true" /> : index + 1}
+                      </div>
+                      <p
+                        className={cn(
+                          "mt-1 text-[11px] font-semibold",
+                          current ? "text-primary-dark" : complete ? "text-gray-700" : "text-gray-400"
+                        )}
+                      >
+                        {step.label}
+                      </p>
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
+
+            <div className="space-y-2 rounded-lg border border-gray-200 bg-white p-3">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400">Items</p>
+              {trackedOrder.items.map((item) => (
+                <div key={`${item.itemId}-${item.name}`} className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-gray-700">
+                    {item.quantity}x {item.name}
+                  </span>
+                  <span className="font-bold text-gray-900">
+                    {formatPrice(item.price * item.quantity)}
+                  </span>
+                </div>
+              ))}
+              <div className="flex items-center justify-between border-t border-gray-100 pt-2 font-bold text-gray-950">
+                <span>Total</span>
+                <span className="text-primary-dark">{formatPrice(trackedOrder.totalAmount)}</span>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <p className="text-xs text-gray-500">
+            Order details for <span className="font-bold text-gray-800">{trackedOrderRef}</span> are not loaded yet. Click{" "}
+            <span className="font-semibold">Manage in Store</span> below to view it.
+          </p>
+        )}
+      </Modal>
     </div>
   );
 }
