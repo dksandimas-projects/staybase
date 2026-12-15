@@ -271,7 +271,11 @@ export function WalkinBreakfastGrid({
     }
     const effectiveQuota = Math.max(
       0,
-      Number(includedQuotaPerMorning) || Number(config.defaultIncludedBreakfastGuestsPerRoom || 0)
+      includedQuotaPerMorning !== undefined &&
+      includedQuotaPerMorning !== null &&
+      Number.isFinite(Number(includedQuotaPerMorning))
+        ? Number(includedQuotaPerMorning)
+        : Number(config.defaultIncludedBreakfastGuestsPerRoom || 0)
     );
     const pricedOut = effectiveQuota > 0
       ? applyComplimentaryBreakfastQuota(out, effectiveQuota)

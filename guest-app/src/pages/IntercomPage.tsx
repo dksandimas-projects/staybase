@@ -143,7 +143,7 @@ type StorePaymentMethod = string;
 // for backwards compat with the rest of the file.
 type StorePaymentMethodConfig = EffectiveStorePaymentMethod;
 
-type ActiveOrder = GuestActiveOrder;
+type ActiveOrder = GuestActiveOrder & { isSynthetic?: boolean };
 
 /**
  * Per IFS-01 (2026-11-20, decision #318): the fallback card the guest
@@ -490,9 +490,11 @@ export function IntercomPage() {
 
   // Persist active orders whenever non-empty so a refresh doesn't drop them
   useEffect(() => {
-    if (!activeOrdersStorageKey || activeOrders.length === 0) return;
+    if (!activeOrdersStorageKey) return;
+    const persistable = activeOrders.filter((o) => !o.isSynthetic && o.orderId !== o.orderRef);
+    if (persistable.length === 0) return;
     try {
-      localStorage.setItem(activeOrdersStorageKey, JSON.stringify(activeOrders));
+      localStorage.setItem(activeOrdersStorageKey, JSON.stringify(persistable));
     } catch {
       // Ignore storage quota / privacy mode errors
     }
@@ -504,10 +506,12 @@ export function IntercomPage() {
     for (const msg of messages) {
       if (msg.orderRef && msg.orderStatus) {
         map.set(msg.orderRef, msg.orderStatus);
+      } else if (msg.orderRef && msg.isStoreOrder && !map.has(msg.orderRef)) {
+        map.set(msg.orderRef, "placed");
       }
     }
     for (const order of activeOrders) {
-      if (order.orderRef) {
+      if (order.orderRef && !order.isSynthetic) {
         map.set(order.orderRef, order.status);
       }
     }
@@ -1022,7 +1026,7 @@ export function IntercomPage() {
     if (!roomNumber || !inProgressOrdersKey) return;
 
     const ordersToPoll = activeOrders.filter(
-      (o) => o.status !== "delivered" && o.status !== "cancelled"
+      (o) => !o.isSynthetic && o.orderId !== o.orderRef && o.status !== "delivered" && o.status !== "cancelled"
     );
     if (ordersToPoll.length === 0) return;
 
@@ -1615,7 +1619,7 @@ export function IntercomPage() {
 
   // Cancel order
   const handleCancelOrder = async (orderToCancel: ActiveOrder | null = selectedActiveOrder) => {
-    if (!orderToCancel || isCancellingOrder) return;
+    if (!orderToCancel || orderToCancel.isSynthetic || orderToCancel.orderId === orderToCancel.orderRef || isCancellingOrder) return;
 
     setIsCancellingOrder(true);
     setStoreError("");
@@ -1685,7 +1689,7 @@ export function IntercomPage() {
       handleOpenOrderInShop(existing.orderId);
       return;
     }
-    const statusFromChat = orderStatusByRef.get(orderRef) || "delivered";
+    const statusFromChat = orderStatusByRef.get(orderRef) || "placed";
     const syntheticOrder: ActiveOrder = {
       orderId: orderRef,
       orderRef,
@@ -1693,7 +1697,8 @@ export function IntercomPage() {
       items: [],
       totalAmount: 0,
       paymentMethod: "cod",
-      estimatedDelivery: "",
+      estimatedDelivery: "15-20 mins",
+      isSynthetic: true,
     };
     setActiveOrders((prev) =>
       prev.some((o) => o.orderRef === orderRef) ? prev : [syntheticOrder, ...prev]
@@ -2115,7 +2120,7 @@ export function IntercomPage() {
                         )}
                         {renderMessageTextWithOrderLinks(
                           msg.text,
-                          msg.sender === "guest" && !msg.isQuickRequest && !msg.isCancelledOrder
+                          msg.sender === "guest" && !msg.isQuickRequest && !msg.isCancelledOrder && !msg.isStoreOrder
                         )}
                       </div>
 

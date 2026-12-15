@@ -1,0 +1,55 @@
+name: CI Quality Gates
+
+on:
+  push:
+    branches:
+      - main
+      - dev
+      - "feature/*"
+      - "fix/*"
+  pull_request:
+    branches:
+      - main
+      - dev
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Typecheck, API Bundle & Regression Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Verify API bundle is up to date
+        run: npm run check:api-bundle
+
+      - name: Typecheck guest-app & admin-app
+        run: npm run typecheck
+
+      - name: Typecheck server handlers (baseline gate)
+        run: npm run typecheck:server
+
+      - name: Run shared unit tests
+        run: npm run test -w shared
+
+      - name: Run critical API invariant & audit regression tests
+        run: >-
+          npx vitest run
+          guest-app/tests/api/fol-03-booking-transaction-read-order.test.ts
+          guest-app/tests/api/promotions.test.ts
+          guest-app/tests/api/dec-2026-audit-regressions.test.ts

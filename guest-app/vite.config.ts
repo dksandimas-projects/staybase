@@ -266,6 +266,11 @@ function transformHtmlForRoute(html: string, route: keyof typeof routeMeta) {
       `<link rel="preload" as="image" fetchpriority="high" href="${escapeHtml(routeHeroUrl)}" data-hero-image-preload="true" />`,
       /<link rel="preload" as="image"[^>]*data-hero-image-preload="true"[^>]*\/>/i
     );
+  } else {
+    nextHtml = nextHtml.replace(
+      /\s*<link rel="preload" as="image"[^>]*data-hero-image-preload="true"[^>]*\/>/i,
+      ""
+    );
   }
   if (Object.keys(effectiveHeroUrls).length > 0) {
     const seedTag = `<script type="application/json" id="preloaded-hero-urls">${JSON.stringify(effectiveHeroUrls).replace(/</g, "\\u003c")}</script>`;

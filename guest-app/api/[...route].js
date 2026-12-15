@@ -144094,7 +144094,7 @@ var VERSION2;
 var init_VERSION = __esm({
   "../shared/VERSION.ts"() {
     "use strict";
-    VERSION2 = "2.70.0";
+    VERSION2 = "2.71.3";
   }
 });
 
@@ -151560,20 +151560,20 @@ function buildAppliedPromotionSnapshot(input) {
 function evaluateSeniorVsPromoBestOfTwo(input) {
   const promoChain = calculateDiscountChain({
     roomTotal: input.promoRoomSubtotal,
-    breakfastTotal: input.breakfastTotal,
+    breakfastTotal: input.promoBreakfastTotal ?? input.breakfastTotal,
     extraBedTotal: input.promoExtraBedTotal,
     seniorPct: 0,
-    voucherAmount: input.allowVoucherStacking ? input.voucherAmount : 0,
+    voucherAmount: input.allowVoucherStacking ? input.promoVoucherAmount ?? input.voucherAmount : 0,
     memberPct: input.allowMemberDiscountStacking ? input.memberPct : 0,
     scope: input.scope,
     round: true
   });
   const seniorChain = calculateDiscountChain({
     roomTotal: input.regularRoomSubtotal,
-    breakfastTotal: input.breakfastTotal,
+    breakfastTotal: input.regularBreakfastTotal ?? input.breakfastTotal,
     extraBedTotal: input.regularExtraBedTotal,
     seniorPct: input.seniorPct,
-    voucherAmount: input.voucherAmount,
+    voucherAmount: input.regularVoucherAmount ?? input.voucherAmount,
     memberPct: input.memberPct,
     scope: input.scope,
     round: true
@@ -153655,14 +153655,15 @@ function createCancellationPolicySnapshot(params) {
   let penaltyNightsAfter = normalizeCancellationPenaltyNights(
     params.websiteContent.cancellationPenaltyNightsAfter
   );
-  let policyText = params.websiteContent.cancellationPolicy || (penaltyMode === "nights" ? buildLiveCancellationPolicyText({
+  const hasConfiguredPolicyFields = typeof params.websiteContent.cancellationCutoffHours === "number" || typeof params.websiteContent.cancellationRefundPctBefore === "number" || typeof params.websiteContent.cancellationRefundPctAfter === "number" || params.websiteContent.cancellationPenaltyMode === "nights";
+  let policyText = params.websiteContent.cancellationPolicy || (hasConfiguredPolicyFields ? buildLiveCancellationPolicyText({
     cutoffHours,
     penaltyMode,
     refundPctBefore,
     refundPctAfter,
     penaltyNightsAfter
   }) : getLegacyCancellationPolicy());
-  let source = params.websiteContent.cancellationPolicy || params.websiteContent.cancellationPenaltyMode === "nights" ? "settings" : "legacy-fallback";
+  let source = params.websiteContent.cancellationPolicy || hasConfiguredPolicyFields ? "settings" : "legacy-fallback";
   if (params.corporateCodeData) {
     let hasOverride = false;
     const corp = params.corporateCodeData;
@@ -232695,7 +232696,7 @@ async function handleEmailTrigger(req, res, action) {
       try {
         const staffUid2 = String(req.staff?.uid || "");
         const staffEmail = String(req.staff?.email || "Staff");
-        const sentByName = staffUid2 ? await resolveStaffDisplayName(staffUid2, staffEmail) : staffEmail;
+        const sentByName = (staffUid2 ? await resolveStaffDisplayName(staffUid2) : "") || staffEmail;
         await adminDb.collection("bookings").doc(String(booking.id)).update({
           emailResendHistory: FieldValue.arrayUnion({
             action,
@@ -234721,7 +234722,11 @@ function isExpectedBookingUploadPath(path, bookingId, folder) {
   return path.startsWith(prefix) && /^[A-Za-z0-9][A-Za-z0-9._-]{0,159}$/.test(fileName);
 }
 function sumLedgerAmounts(snapshot) {
-  return snapshot.docs.reduce((sum, docSnap) => sum + Number(docSnap.data()?.amount || 0), 0);
+  return snapshot.docs.reduce((sum, docSnap) => {
+    const data = docSnap.data();
+    if (data?.voided === true) return sum;
+    return sum + Number(data?.amount || 0);
+  }, 0);
 }
 function sumRefundAmounts(snapshot) {
   return snapshot.docs.reduce((sum, docSnap) => {
@@ -235881,6 +235886,14 @@ async function handleCreateBooking(req, res) {
       const breakfastConfig = breakfastConfigDoc.exists ? breakfastConfigDoc.data() : { isEnabled: false, ratePerPersonPerNight: 0 };
       const actualBreakfastRate = 0;
       const breakfastIncludesChildrenDefault = true;
+      const regularIncludedBreakfastQuotaPerMorning = assignedRooms.reduce((sum, assigned) => {
+        const rtName = String(assigned.selection?.roomType || assigned.data?.type || "");
+        const matchedRt = roomTypesArr.find((rt3) => rt3?.value === rtName);
+        return sum + resolveIncludedBreakfastQuota(
+          matchedRt?.includedBreakfastGuestsPerRoom,
+          breakfastConfig.defaultIncludedBreakfastGuestsPerRoom
+        );
+      }, 0);
       const includedBreakfastQuotaPerMorning = assignedRooms.reduce((sum, assigned) => {
         const rtName = String(assigned.selection?.roomType || assigned.data?.type || "");
         const matchedRt = roomTypesArr.find((rt3) => rt3?.value === rtName);
@@ -235902,12 +235915,18 @@ async function handleCreateBooking(req, res) {
           breakfastConfig.defaultIncludedBreakfastGuestsPerRoom
         );
       }, 0);
-      const validatedBreakfastSelections = validateBreakfastSelections({
+      let validatedBreakfastSelections = validateBreakfastSelections({
         selections: body.breakfastSelections,
         breakfastConfig,
         now,
         includedQuotaPerMorning: includedBreakfastQuotaPerMorning
       });
+      const regularValidatedBreakfastSelections = regularIncludedBreakfastQuotaPerMorning !== includedBreakfastQuotaPerMorning ? validateBreakfastSelections({
+        selections: body.breakfastSelections,
+        breakfastConfig,
+        now,
+        includedQuotaPerMorning: regularIncludedBreakfastQuotaPerMorning
+      }) : validatedBreakfastSelections;
       const rawOtherAddOns = body.otherAddOnSelections;
       let validatedOtherAddOnSelections = null;
       let validatedOtherAddOnTotal = 0;
@@ -236155,7 +236174,7 @@ async function handleCreateBooking(req, res) {
           seasonalRateOverrides
         }) : stayRoomBreakdown;
         const breakfastSelectionsActive = validatedBreakfastSelections !== null;
-        const stayHasBreakfast = breakfastSelectionsActive ? validatedBreakfastSelections.hasAny : false;
+        const stayHasBreakfast = breakfastSelectionsActive ? Boolean(validatedBreakfastSelections?.hasAny) : false;
         const stayBreakfastTotal = 0;
         const stayPromoExtraBedRate = stayRoomBreakdown.winningPromotion?.extraBedRateOverride !== void 0 && stayRoomBreakdown.winningPromotion?.extraBedRateOverride !== null ? Number(stayRoomBreakdown.winningPromotion.extraBedRateOverride) : stay.extraBedRate;
         const stayExtraBedTotal = calculateExtraBedAddOn({
@@ -236180,6 +236199,8 @@ async function handleCreateBooking(req, res) {
           breakfastTotal: stayBreakfastTotal,
           extraBedTotal: stayExtraBedTotal,
           regularExtraBedTotal: stayRegularExtraBedTotal,
+          promoExtraBedRate: stayPromoExtraBedRate,
+          regularExtraBedRate: stay.extraBedRate,
           subtotal: stayRoomBreakdown.roomSubtotal + stayBreakfastTotal + stayExtraBedTotal
         };
       });
@@ -236193,7 +236214,7 @@ async function handleCreateBooking(req, res) {
         )
       };
       const roomTotal = roomBreakdown.roomSubtotal;
-      const breakfastTotal = validatedBreakfastSelections !== null ? validatedBreakfastSelections.total : roomStayPricing.reduce((sum, stay) => sum + stay.breakfastTotal, 0);
+      let breakfastTotal = validatedBreakfastSelections !== null ? validatedBreakfastSelections.total : roomStayPricing.reduce((sum, stay) => sum + stay.breakfastTotal, 0);
       const extraBedTotal = roomStayPricing.reduce((sum, stay) => sum + stay.extraBedTotal, 0);
       const subtotal = roomTotal + breakfastTotal + extraBedTotal;
       const finalHasBreakfast = validatedBreakfastSelections !== null ? validatedBreakfastSelections.hasAny : roomStayPricing[0].finalHasBreakfast;
@@ -236206,6 +236227,7 @@ async function handleCreateBooking(req, res) {
       }
       let voucherDiscount = 0;
       let appliedVoucherCode = "";
+      let appliedVoucherMeta = null;
       let voucherUsageUpdate = null;
       if (voucherCode && !corporateDetails.isCorporate) {
         const childrenWithVoucherCount = resolvedRoomSelections.length;
@@ -236237,12 +236259,13 @@ async function handleCreateBooking(req, res) {
           allSelectedTypesApplicable && assignedTypesMatchChosen;
           if (isValid2) {
             appliedVoucherCode = formattedCode;
-            const seniorPwdDiscountForVoucher = Math.round(calculatePercentDiscount(subtotal, discountPct));
-            const voucherBase = calculateVoucherBase(subtotal, seniorPwdDiscountForVoucher);
-            voucherDiscount = Math.round(calculateVoucherDiscount({
+            appliedVoucherMeta = {
               discountType: vData.discountType === "percent" ? "percent" : "flat",
               discountValue: Number(vData.discountValue) || 0
-            }, voucherBase));
+            };
+            const seniorPwdDiscountForVoucher = Math.round(calculatePercentDiscount(subtotal, discountPct));
+            const voucherBase = calculateVoucherBase(subtotal, seniorPwdDiscountForVoucher);
+            voucherDiscount = Math.round(calculateVoucherDiscount(appliedVoucherMeta, voucherBase));
             voucherUsageUpdate = {
               ref: voucherRef,
               data: {
@@ -236278,6 +236301,7 @@ async function handleCreateBooking(req, res) {
       const reservationPromo = roomStayPricing.find((s4) => s4.winningPromotion)?.winningPromotion ?? null;
       const regularRoomSubtotal = roomStayPricing.reduce((sum, stay) => sum + stay.regularRoomTotal, 0);
       const regularExtraBedTotal = roomStayPricing.reduce((sum, stay) => sum + stay.regularExtraBedTotal, 0);
+      const regularBreakfastTotal = regularValidatedBreakfastSelections !== null ? regularValidatedBreakfastSelections.total : breakfastTotal;
       let effectiveDiscountPct = discountPct;
       let effectiveDiscountType = discountType;
       let effectiveVoucherDiscount = voucherDiscount;
@@ -236290,6 +236314,14 @@ async function handleCreateBooking(req, res) {
       let seniorBestOfTwoWinner = null;
       let appliedPromotionSnapshot = null;
       if (reservationPromo) {
+        const promoSubtotalForVoucher = roomTotal + breakfastTotal + extraBedTotal;
+        const regularSubtotalForVoucher = regularRoomSubtotal + regularBreakfastTotal + regularExtraBedTotal;
+        const promoVoucherAmount = appliedVoucherMeta ? Math.round(calculateVoucherDiscount(appliedVoucherMeta, promoSubtotalForVoucher)) : voucherDiscount;
+        const regularVoucherBase = calculateVoucherBase(
+          regularSubtotalForVoucher,
+          Math.round(calculatePercentDiscount(regularSubtotalForVoucher, discountPct))
+        );
+        const regularVoucherAmount = appliedVoucherMeta ? Math.round(calculateVoucherDiscount(appliedVoucherMeta, regularVoucherBase)) : voucherDiscount;
         if (discountPct > 0) {
           const bestOfTwo = evaluateSeniorVsPromoBestOfTwo({
             promoRoomSubtotal: roomTotal,
@@ -236297,8 +236329,12 @@ async function handleCreateBooking(req, res) {
             promoExtraBedTotal: extraBedTotal,
             regularExtraBedTotal,
             breakfastTotal,
+            promoBreakfastTotal: breakfastTotal,
+            regularBreakfastTotal,
             seniorPct: discountPct,
             voucherAmount: voucherDiscount,
+            promoVoucherAmount,
+            regularVoucherAmount,
             memberPct: appliedMemberDiscountPct,
             allowVoucherStacking: reservationPromo.allowVoucherStacking,
             allowMemberDiscountStacking: reservationPromo.allowMemberDiscountStacking,
@@ -236306,9 +236342,12 @@ async function handleCreateBooking(req, res) {
           });
           seniorBestOfTwoWinner = bestOfTwo.winner;
           if (bestOfTwo.winner === "senior") {
+            validatedBreakfastSelections = regularValidatedBreakfastSelections;
+            breakfastTotal = regularBreakfastTotal;
             effectiveRoomTotal = regularRoomSubtotal;
             effectiveExtraBedTotal = regularExtraBedTotal;
             effectiveSubtotal = effectiveRoomTotal + breakfastTotal + effectiveExtraBedTotal;
+            effectiveVoucherDiscount = regularVoucherAmount;
             effectiveRoomLines = roomStayPricing.flatMap(
               (stay, index) => stay.regularRoomBreakdown.roomLines.map((line) => ({
                 ...line,
@@ -236322,6 +236361,8 @@ async function handleCreateBooking(req, res) {
               effectiveVoucherDiscount = 0;
               effectiveAppliedVoucherCode = "";
               voucherUsageUpdate = null;
+            } else {
+              effectiveVoucherDiscount = promoVoucherAmount;
             }
             if (!reservationPromo.allowMemberDiscountStacking) {
               effectiveMemberDiscountPct = 0;
@@ -236332,6 +236373,8 @@ async function handleCreateBooking(req, res) {
             effectiveVoucherDiscount = 0;
             effectiveAppliedVoucherCode = "";
             voucherUsageUpdate = null;
+          } else {
+            effectiveVoucherDiscount = promoVoucherAmount;
           }
           if (!reservationPromo.allowMemberDiscountStacking) {
             effectiveMemberDiscountPct = 0;
@@ -236376,7 +236419,7 @@ async function handleCreateBooking(req, res) {
         finalTotal: totalPrice
       });
       const roomStayWeights = roomStayPricing.map(
-        (stay) => seniorBestOfTwoWinner === "senior" ? stay.regularRoomTotal + stay.breakfastTotal + stay.regularExtraBedTotal : stay.subtotal
+        (stay, idx) => seniorBestOfTwoWinner === "senior" ? stay.regularRoomTotal + (idx === 0 ? breakfastTotal : 0) + stay.regularExtraBedTotal : stay.subtotal
       );
       const allocatedChildTotals = allocateRoundedAmount(totalPrice, roomStayWeights);
       const allocatedBreakfastTotals = allocateRoundedAmount(breakfastTotal, roomStayWeights);
@@ -236390,11 +236433,15 @@ async function handleCreateBooking(req, res) {
         const childRoomTotal = useRegular ? stay.regularRoomTotal : stay.roomTotal;
         const childRoomLines = useRegular ? stay.regularRoomBreakdown.roomLines : stay.roomBreakdown.roomLines;
         const childExtraBedTotal = useRegular ? stay.regularExtraBedTotal : stay.extraBedTotal;
+        const childExtraBedRate = useRegular ? stay.regularExtraBedRate : stay.promoExtraBedRate;
+        const childBreakfastTotal = useRegular ? index === 0 ? breakfastTotal : 0 : stay.breakfastTotal;
         return {
           ...stay,
           roomTotal: childRoomTotal,
+          breakfastTotal: childBreakfastTotal,
           extraBedTotal: childExtraBedTotal,
-          subtotal: childRoomTotal + stay.breakfastTotal + childExtraBedTotal,
+          extraBedRate: childExtraBedRate,
+          subtotal: childRoomTotal + childBreakfastTotal + childExtraBedTotal,
           totalPrice: allocatedChildTotals[index],
           voucherDiscount: allocatedVoucherDiscounts[index],
           rateBreakdown: {
@@ -237077,7 +237124,7 @@ async function handleCreateBooking(req, res) {
             originalTotalPrice: pricingForRoom.subtotal,
             rateBreakdown: pricingForRoom.rateBreakdown,
             voucherDiscount: pricingForRoom.voucherDiscount,
-            ...appliedPromotionSnapshot ? {
+            ...appliedPromotionSnapshot && roomStayPricing[bookingIdx]?.winningPromotion ? {
               appliedPromotion: appliedPromotionSnapshot,
               regularRoomSubtotal: roomStayPricing[bookingIdx]?.regularRoomTotal ?? regularRoomSubtotal
             } : {},
@@ -237878,6 +237925,13 @@ async function handleCreateWalkin(req, res) {
       const actualBreakfastRate = 0;
       const breakfastIncludesChildrenDefault = true;
       const breakfastIncludesChildren = breakfastIncludesChildrenDefault;
+      const walkinRegularIncludedBreakfastQuotaPerMorning = walkinAssignedRooms.reduce((sum, assigned) => {
+        const matchedRt = roomTypesArr.find((rt3) => rt3?.value === assigned.data?.type);
+        return sum + resolveIncludedBreakfastQuota(
+          matchedRt?.includedBreakfastGuestsPerRoom,
+          breakfastConfig.defaultIncludedBreakfastGuestsPerRoom
+        );
+      }, 0);
       const walkinIncludedBreakfastQuotaPerMorning = walkinAssignedRooms.reduce((sum, assigned) => {
         const matchedRt = roomTypesArr.find((rt3) => rt3?.value === assigned.data?.type);
         const promoForWalkinQuota = selectedWalkinPromo ? calculateSeasonalAwareRoomBreakdown({
@@ -237900,13 +237954,21 @@ async function handleCreateWalkin(req, res) {
           breakfastConfig.defaultIncludedBreakfastGuestsPerRoom
         );
       }, 0);
-      const validatedWalkinBreakfast = validateBreakfastSelections({
+      let validatedWalkinBreakfast = validateBreakfastSelections({
         selections: requestedBreakfastSelections,
         breakfastConfig,
         now,
         staffCreated: true,
         includedQuotaPerMorning: walkinIncludedBreakfastQuotaPerMorning
       });
+      const regularValidatedWalkinBreakfast = walkinRegularIncludedBreakfastQuotaPerMorning !== walkinIncludedBreakfastQuotaPerMorning ? validateBreakfastSelections({
+        selections: requestedBreakfastSelections,
+        breakfastConfig,
+        now,
+        staffCreated: true,
+        includedQuotaPerMorning: walkinRegularIncludedBreakfastQuotaPerMorning
+      }) : validatedWalkinBreakfast;
+      const walkinRegularBreakfastTotal = regularValidatedWalkinBreakfast?.total ?? 0;
       const walkinBreakfastTotal = validatedWalkinBreakfast?.total ?? 0;
       const rawWalkinOtherAddOns = requestedOtherAddOnSelections;
       let walkinOtherAddOnSelections = null;
@@ -238036,7 +238098,13 @@ async function handleCreateWalkin(req, res) {
           } : {}
         });
         const lineBreakfastTotal = lineIdx === 0 ? walkinBreakfastTotal : 0;
-        const walkinPromoExtraBedRate = selectedWalkinPromo?.extraBedRateOverride !== void 0 && selectedWalkinPromo?.extraBedRateOverride !== null ? Number(selectedWalkinPromo.extraBedRateOverride) : walkinPerRoomExtraBeds[lineIdx].extraBedRate;
+        const lineRegularExtraBedRate = walkinPerRoomExtraBeds[lineIdx].extraBedRate;
+        const lineRegularExtraBedTotal = calculateExtraBedAddOn({
+          extraBedCount: walkinPerRoomExtraBeds[lineIdx].extraBedCount,
+          extraBedRate: lineRegularExtraBedRate,
+          numNights
+        });
+        const walkinPromoExtraBedRate = lineRoomBreakdown.winningPromotion?.extraBedRateOverride !== void 0 && lineRoomBreakdown.winningPromotion?.extraBedRateOverride !== null ? Number(lineRoomBreakdown.winningPromotion.extraBedRateOverride) : lineRegularExtraBedRate;
         const lineExtraBedTotal = calculateExtraBedAddOn({
           extraBedCount: walkinPerRoomExtraBeds[lineIdx].extraBedCount,
           extraBedRate: walkinPromoExtraBedRate,
@@ -238047,8 +238115,10 @@ async function handleCreateWalkin(req, res) {
           roomTotal: lineRoomBreakdown.roomSubtotal,
           breakfastTotal: lineBreakfastTotal,
           extraBedTotal: lineExtraBedTotal,
+          regularExtraBedTotal: lineRegularExtraBedTotal,
           extraBedCount: walkinPerRoomExtraBeds[lineIdx].extraBedCount,
           extraBedRate: walkinPromoExtraBedRate,
+          regularExtraBedRate: lineRegularExtraBedRate,
           subtotal: lineRoomBreakdown.roomSubtotal + lineBreakfastTotal + lineExtraBedTotal
         };
       });
@@ -238096,10 +238166,12 @@ async function handleCreateWalkin(req, res) {
         };
       }
       const hasManualOverride = totalPriceOverride !== void 0 && totalPriceOverride !== null;
+      const walkinAnyPromoMatched = walkinRoomStayPricing.some((line) => Boolean(line.roomBreakdown.winningPromotion));
+      const walkinRegularExtraBedTotal = walkinRoomStayPricing.reduce((sum, line) => sum + line.regularExtraBedTotal, 0);
       let effectiveWalkinDiscountType = discountType;
       let effectiveWalkinDiscountPct = discountPct;
       let walkinSeniorBeatPromo = false;
-      if (selectedWalkinPromo && !hasManualOverride && discountPct > 0) {
+      if (selectedWalkinPromo && walkinAnyPromoMatched && !hasManualOverride && discountPct > 0) {
         const walkinRegularRoomTotal = walkinRoomStayPricing.reduce(
           (sum, line) => sum + (line.roomBreakdown.regularRoomSubtotal ?? line.roomTotal),
           0
@@ -238108,8 +238180,10 @@ async function handleCreateWalkin(req, res) {
           promoRoomSubtotal: roomTotal,
           regularRoomSubtotal: walkinRegularRoomTotal,
           promoExtraBedTotal: walkinExtraBedTotal,
-          regularExtraBedTotal: walkinExtraBedTotal,
+          regularExtraBedTotal: walkinRegularExtraBedTotal,
           breakfastTotal,
+          promoBreakfastTotal: breakfastTotal,
+          regularBreakfastTotal: walkinRegularBreakfastTotal,
           seniorPct: discountPct,
           voucherAmount: voucherDiscount,
           memberPct: 0,
@@ -238122,6 +238196,7 @@ async function handleCreateWalkin(req, res) {
           effectiveWalkinDiscountType = "";
         } else {
           walkinSeniorBeatPromo = true;
+          validatedWalkinBreakfast = regularValidatedWalkinBreakfast;
         }
       }
       const walkinAllocationBasis = walkinRoomStayPricing.reduce((sum, line) => sum + line.subtotal, 0);
@@ -238141,6 +238216,9 @@ async function handleCreateWalkin(req, res) {
       const walkinVoucherShares = allocateAcrossRoomStays(voucherDiscount);
       const walkinRoomStayFinancials = walkinRoomStayPricing.map((line, lineIdx) => {
         const effectiveLineRoomTotal = walkinSeniorBeatPromo ? line.roomBreakdown.regularRoomSubtotal ?? line.roomTotal : line.roomTotal;
+        const effectiveLineBreakfastTotal = walkinSeniorBeatPromo ? lineIdx === 0 ? walkinRegularBreakfastTotal : 0 : line.breakfastTotal;
+        const effectiveLineExtraBedTotal = walkinSeniorBeatPromo ? line.regularExtraBedTotal : line.extraBedTotal;
+        const effectiveLineExtraBedRate = walkinSeniorBeatPromo ? line.regularExtraBedRate : line.extraBedRate;
         const effectiveLineRoomLines = walkinSeniorBeatPromo ? calculateSeasonalAwareRoomBreakdown({
           checkIn: checkInDate,
           checkOut: checkOutDate,
@@ -238149,7 +238227,7 @@ async function handleCreateWalkin(req, res) {
           weekendRate: Number(walkinTypeEntries[lineIdx].weekendRate) || 0,
           seasonalRateOverrides
         }).roomLines : line.roomBreakdown.roomLines;
-        const linePricingSubtotal = walkinOverrideShares ? walkinOverrideShares[lineIdx] : effectiveLineRoomTotal + line.breakfastTotal + line.extraBedTotal;
+        const linePricingSubtotal = walkinOverrideShares ? walkinOverrideShares[lineIdx] : effectiveLineRoomTotal + effectiveLineBreakfastTotal + effectiveLineExtraBedTotal;
         const lineVoucherDiscount = walkinVoucherShares[lineIdx];
         const lineChainInput = hasManualOverride ? {
           roomTotal: linePricingSubtotal,
@@ -238162,8 +238240,8 @@ async function handleCreateWalkin(req, res) {
           round: true
         } : {
           roomTotal: effectiveLineRoomTotal,
-          breakfastTotal: line.breakfastTotal,
-          extraBedTotal: line.extraBedTotal,
+          breakfastTotal: effectiveLineBreakfastTotal,
+          extraBedTotal: effectiveLineExtraBedTotal,
           seniorPct: effectiveWalkinDiscountPct,
           voucherAmount: lineVoucherDiscount,
           memberPct: 0,
@@ -238175,14 +238253,17 @@ async function handleCreateWalkin(req, res) {
         return {
           ...line,
           roomTotal: effectiveLineRoomTotal,
+          breakfastTotal: effectiveLineBreakfastTotal,
+          extraBedTotal: effectiveLineExtraBedTotal,
+          extraBedRate: effectiveLineExtraBedRate,
           pricingSubtotal: linePricingSubtotal,
           voucherDiscount: lineVoucherDiscount,
           totalPrice: lineTotal,
           revenueAllocation: assertBookingRevenueAllocationInvariant(
             {
               roomNet: hasManualOverride ? linePricingSubtotal : effectiveLineRoomTotal,
-              breakfastNet: hasManualOverride ? 0 : line.breakfastTotal,
-              addOnNet: (hasManualOverride ? 0 : line.extraBedTotal) + (lineIdx === 0 ? walkinOtherAddOnTotal : 0),
+              breakfastNet: hasManualOverride ? 0 : effectiveLineBreakfastTotal,
+              addOnNet: (hasManualOverride ? 0 : effectiveLineExtraBedTotal) + (lineIdx === 0 ? walkinOtherAddOnTotal : 0),
               deductionNet: lineChainResult.seniorDeduction + lineChainResult.voucherDeduction,
               totalNet: round2(lineTotal) + (lineIdx === 0 ? walkinOtherAddOnTotal : 0)
             },
@@ -238199,10 +238280,10 @@ async function handleCreateWalkin(req, res) {
               subtotal: linePricingSubtotal
             }] : effectiveLineRoomLines,
             roomSubtotal: hasManualOverride ? linePricingSubtotal : effectiveLineRoomTotal,
-            breakfastTotal: hasManualOverride ? 0 : line.breakfastTotal,
-            extraBedTotal: hasManualOverride ? 0 : line.extraBedTotal,
+            breakfastTotal: hasManualOverride ? 0 : effectiveLineBreakfastTotal,
+            extraBedTotal: hasManualOverride ? 0 : effectiveLineExtraBedTotal,
             extraBedCount: line.extraBedCount,
-            extraBedRate: line.extraBedRate,
+            extraBedRate: effectiveLineExtraBedRate,
             discountType: effectiveWalkinDiscountType,
             discountPct: effectiveWalkinDiscountPct,
             voucherDiscount: lineVoucherDiscount,
@@ -238269,7 +238350,7 @@ async function handleCreateWalkin(req, res) {
         discountRejectionReason: "",
         voucherCode,
         voucherDiscount,
-        ...selectedWalkinPromo && !walkinSeniorBeatPromo ? {
+        ...selectedWalkinPromo && walkinAnyPromoMatched && !walkinSeniorBeatPromo ? {
           appliedPromotion: buildAppliedPromotionSnapshot({
             promo: selectedWalkinPromo,
             regularRoomSubtotal: walkinRoomStayPricing.reduce(
@@ -239856,6 +239937,7 @@ async function handleCancelBooking(req, res) {
     const lookedUpReservationId = String(bookingData.reservationId || "").trim();
     const isReservationScope = requestedScope === "reservation" && lookedUpReservationId.length > 0;
     const postTransactionAction = isReservationScope ? "booking-cancelled-reservation" : "booking-cancelled";
+    let actualCancelledRoomCount = 1;
     if (isReservationScope) {
       await adminDb.runTransaction(async (transaction) => {
         const reservationRef = adminDb.collection("reservations").doc(lookedUpReservationId);
@@ -239882,6 +239964,7 @@ async function handleCancelBooking(req, res) {
           cancellableIds.add(child.id);
         }
         const cancelledCount = cancellableIds.size;
+        actualCancelledRoomCount = cancelledCount;
         const reservationCancellationPolicySnapshotForLiability = reservationData && reservationData.cancellationPolicySnapshot || null;
         const cancellableChildren = children.filter((c2) => cancellableIds.has(c2.id)).map((c2) => ({
           id: c2.id,
@@ -240367,7 +240450,7 @@ async function handleCancelBooking(req, res) {
           await sendStaffGuestCancellationTrigger({
             booking: bookingData,
             scope: guestRequestedScope,
-            cancelledCount: guestRequestedScope === "reservation" ? 2 : 1,
+            cancelledCount: actualCancelledRoomCount,
             netCollected,
             retainedAmount,
             policyRefund,
@@ -240652,6 +240735,7 @@ async function handleAddPayment(req, res) {
       const paymentsSnapshot = await transaction.get(paymentsRef);
       const existingPaid = paymentsSnapshot.docs.reduce((sum, docSnap) => {
         const data = docSnap.data();
+        if (data.voided === true) return sum;
         return sum + Number(data.amount || 0);
       }, 0);
       const existingPayment = paymentsSnapshot.docs.find((docSnap) => docSnap.id === paymentId);
@@ -241021,15 +241105,17 @@ async function handleAddRefund(req, res) {
       if (bookingReservationId.length > 0) {
         const paymentsRef = adminDb.collection("reservations").doc(bookingReservationId).collection("payments");
         const paymentsSnapshot = await transaction.get(paymentsRef);
-        netPositivePayments = paymentsSnapshot.docs.reduce(
-          (sum, paymentDoc) => sum + Number(paymentDoc.data().amount || 0),
-          0
-        );
+        netPositivePayments = paymentsSnapshot.docs.reduce((sum, paymentDoc) => {
+          const paymentData = paymentDoc.data();
+          if (paymentData?.voided === true) return sum;
+          return sum + Number(paymentData?.amount || 0);
+        }, 0);
       }
-      const netRefunds = refundsSnapshot.docs.reduce(
-        (sum, refundDoc) => sum + Number(refundDoc.data().amount || 0),
-        0
-      );
+      const netRefunds = refundsSnapshot.docs.reduce((sum, refundDoc) => {
+        const refundData = refundDoc.data();
+        if (refundData?.voided === true) return sum;
+        return sum + Number(refundData?.amount || 0);
+      }, 0);
       netCollected = netPositivePayments + netRefunds;
       const liabilityDoc = bookingReservationId.length > 0 ? adminDb.collection("reservations").doc(bookingReservationId) : bookingRef2;
       const liabilityData = (await transaction.get(liabilityDoc)).data() || {};
@@ -241441,7 +241527,9 @@ async function handleVerifyAndRecordPayment(req, res) {
       const paymentsRef = bookingReservationId.length > 0 ? adminDb.collection("reservations").doc(bookingReservationId).collection("payments") : bookingRef2.collection("payments");
       const paymentsSnapshot = await transaction.get(paymentsRef);
       const existingPaid = paymentsSnapshot.docs.reduce((sum, docSnap) => {
-        return sum + Number(docSnap.data().amount || 0);
+        const paymentData = docSnap.data();
+        if (paymentData?.voided === true) return sum;
+        return sum + Number(paymentData?.amount || 0);
       }, 0);
       const siblingChildBookings = await preReadSiblingChildren(
         transaction,
@@ -243309,6 +243397,10 @@ async function handleRescheduleBooking(req, res) {
           }
         }
       }
+      const rescheduleWinningPromo = roomBreakdown.winningPromotion ?? null;
+      if (rescheduleWinningPromo && !rescheduleWinningPromo.allowMemberDiscountStacking) {
+        appliedMemberDiscountPct = 0;
+      }
       const rescheduleChain = calculateDiscountChain({
         roomTotal,
         breakfastTotal,
@@ -243435,6 +243527,7 @@ async function handleRescheduleBooking(req, res) {
         otherAddOnSelections: redatedOtherAddOns.selections,
         otherAddOnTotal: redatedOtherAddOns.total,
         hasAnyOtherAddOns: redatedOtherAddOns.total > 0,
+        ...bookingAppliedPromo && !rescheduleWinningPromo && manualNightlyRate === null ? { appliedPromotion: null, regularRoomSubtotal: null } : rescheduleWinningPromo ? { regularRoomSubtotal: roomBreakdown.regularRoomSubtotal ?? roomTotal } : {},
         updatedAt: /* @__PURE__ */ new Date()
       };
       fullBookingForEmail = {
@@ -244558,7 +244651,7 @@ async function handleCreateBookingEditRequest(req, res) {
     });
   }
   try {
-    const staffName = await resolveStaffDisplayName(staff.uid, staff.email || "Staff");
+    const staffName = await resolveStaffDisplayName(staff.uid) || staff.email || "Staff";
     const requestRef = adminDb.collection("bookingEditRequests").doc();
     const now = /* @__PURE__ */ new Date();
     const nowTs = Timestamp.fromDate(now);
@@ -244572,27 +244665,39 @@ async function handleCreateBookingEditRequest(req, res) {
       const bookingRef2 = adminDb.collection("bookings").doc(data.bookingId);
       const bookingSnap = await transaction.get(bookingRef2);
       if (!bookingSnap.exists) {
-        throw new BookingValidationError(404, "Booking not found.", "BOOKING_NOT_FOUND");
+        throw new BookingValidationError("Booking not found.", 404);
       }
       const booking = bookingSnap.data() || {};
       const status = String(booking.status || "");
       if (!BOOKING_EDIT_ALLOWED_STATUSES.includes(status)) {
         throw new BookingValidationError(
-          400,
           `Bookings with status "${status}" cannot be edited.`,
-          "INVALID_STATUS"
+          400
         );
       }
       const pendingQuery = adminDb.collection("bookingEditRequests").where("bookingId", "==", data.bookingId).where("status", "==", "pending").limit(1);
       const pendingSnap = await transaction.get(pendingQuery);
       if (!pendingSnap.empty) {
         throw new BookingValidationError(
-          409,
           "This booking already has a pending edit request. Withdraw or resolve it first.",
-          "PENDING_EDIT_EXISTS"
+          409
         );
       }
       const reservationId = typeof booking.reservationId === "string" && booking.reservationId ? booking.reservationId : null;
+      let preReadPaymentRef = null;
+      let preReadPaymentSnap = null;
+      let preReadAttributedBookingRef = null;
+      let preReadAttributedBookingSnap = null;
+      if (data.kind === "payment-correction") {
+        const paymentChanges = data.changes;
+        preReadPaymentRef = adminDb.doc(paymentChanges.paymentPath);
+        preReadPaymentSnap = await transaction.get(preReadPaymentRef);
+        const attrBookingId = preReadPaymentSnap.exists ? String((preReadPaymentSnap.data() || {}).bookingId || "").trim() : "";
+        if (attrBookingId && attrBookingId !== data.bookingId) {
+          preReadAttributedBookingRef = adminDb.collection("bookings").doc(attrBookingId);
+          preReadAttributedBookingSnap = await transaction.get(preReadAttributedBookingRef);
+        }
+      }
       if (data.kind === "booking-edit") {
         const changes2 = data.changes;
         const currentCheckIn = toYmd(booking.checkIn);
@@ -244601,7 +244706,7 @@ async function handleCreateBookingEditRequest(req, res) {
         const targetCheckOut = changes2.checkOut ?? currentCheckOut;
         const targetNights = countNights(targetCheckIn, targetCheckOut);
         if (targetNights < 1) {
-          throw new BookingValidationError(400, "Check-out date must be after check-in date.");
+          throw new BookingValidationError("Check-out date must be after check-in date.", 400);
         }
         const currentRoomId = String(booking.roomId || "");
         const targetRoomId = changes2.roomId ?? currentRoomId;
@@ -244616,11 +244721,11 @@ async function handleCreateBookingEditRequest(req, res) {
         if (roomOrDatesChanged) {
           targetRoomSnap = await transaction.get(adminDb.collection("rooms").doc(targetRoomId));
           if (!targetRoomSnap.exists) {
-            throw new BookingValidationError(404, "Target room not found.");
+            throw new BookingValidationError("Target room not found.", 404);
           }
           const targetRoom = targetRoomSnap.data() || {};
           if (targetRoom.isActive === false) {
-            throw new BookingValidationError(400, "Target room is inactive.");
+            throw new BookingValidationError("Target room is inactive.", 400);
           }
           targetRoomNumber = String(targetRoom.roomNumber || targetRoomNumber);
           if (!changes2.roomType && targetRoom.type) {
@@ -244649,9 +244754,8 @@ async function handleCreateBookingEditRequest(req, res) {
             const oEnd = toYmd(other.checkOut);
             if (oStart && oEnd && datesOverlap2(targetCheckIn, targetCheckOut, oStart, oEnd)) {
               throw new BookingValidationError(
-                409,
                 "Target room already has a conflicting booking in that date range.",
-                "ROOM_CONFLICT"
+                409
               );
             }
           }
@@ -244661,9 +244765,8 @@ async function handleCreateBookingEditRequest(req, res) {
             const bEnd = toYmd(b3.endDate || b3.toDate);
             if (bStart && bEnd && datesOverlap2(targetCheckIn, targetCheckOut, bStart, bEnd)) {
               throw new BookingValidationError(
-                409,
                 "Target room is blocked for that date range.",
-                "ROOM_BLOCKED"
+                409
               );
             }
           }
@@ -244835,7 +244938,7 @@ async function handleCreateBookingEditRequest(req, res) {
               updatedAt: nowTs
             });
           }
-          const actor = resolveServerAuditActor(staff.uid, staffName, staff.role);
+          const actor = serverAuditActor(staff, staffName);
           const auditEntry = buildServerAuditEntry({
             action: "bookings.edit-approved",
             targetCollection: "bookings",
@@ -244857,22 +244960,22 @@ async function handleCreateBookingEditRequest(req, res) {
         return;
       }
       const changes = data.changes;
-      const paymentRef = adminDb.doc(changes.paymentPath);
-      const paymentSnap = await transaction.get(paymentRef);
+      const paymentRef = preReadPaymentRef;
+      const paymentSnap = preReadPaymentSnap;
       if (!paymentSnap.exists) {
-        throw new BookingValidationError(404, "Target payment record not found.");
+        throw new BookingValidationError("Target payment record not found.", 404);
       }
       const paymentData = paymentSnap.data() || {};
       if (paymentData.voided === true) {
-        throw new BookingValidationError(400, "This payment record has already been voided.");
+        throw new BookingValidationError("This payment record has already been voided.", 400);
       }
       const oldAmount = roundToTwoDecimals(Number(paymentData.amount || 0));
       if (oldAmount <= 0) {
-        throw new BookingValidationError(400, "Only positive payment records can be corrected.");
+        throw new BookingValidationError("Only positive payment records can be corrected.", 400);
       }
       const pathOk = changes.paymentPath.startsWith(`bookings/${data.bookingId}/payments/`) || reservationId && changes.paymentPath.startsWith(`reservations/${reservationId}/payments/`);
       if (!pathOk) {
-        throw new BookingValidationError(400, "Payment record does not belong to this booking.");
+        throw new BookingValidationError("Payment record does not belong to this booking.", 400);
       }
       const newAmount = roundToTwoDecimals(changes.amount);
       const amountDelta = roundToTwoDecimals(newAmount - oldAmount);
@@ -244937,26 +245040,42 @@ async function handleCreateBookingEditRequest(req, res) {
           voided: false,
           recordedAt: paymentData.recordedAt ?? nowTs
         });
-        const currentPaid = Number(booking.paidAmount || 0);
-        const nextPaid = roundToTwoDecimals(Math.max(0, currentPaid + amountDelta));
-        transaction.update(bookingRef2, {
-          paidAmount: nextPaid,
-          updatedAt: nowTs,
-          handledBy: staff.uid,
-          editHistory: FieldValue.arrayUnion({
-            requestId: requestRef.id,
-            kind: "payment-correction",
-            reason: data.reason,
-            priceDelta: amountDelta,
-            summary: `\u20B1${oldAmount.toLocaleString()} (${beforePayment.method}) \u2192 \u20B1${newAmount.toLocaleString()} (${changes.method})`,
-            requestedBy: staff.uid,
-            requestedByName: staffName,
-            approvedBy: staff.uid,
-            approvedByName: staffName,
-            approvedAt: now.toISOString()
-          })
-        });
-        const actor = resolveServerAuditActor(staff.uid, staffName, staff.role);
+        const historyEntry = {
+          requestId: requestRef.id,
+          kind: "payment-correction",
+          reason: data.reason,
+          priceDelta: amountDelta,
+          summary: `\u20B1${oldAmount.toLocaleString()} (${beforePayment.method}) \u2192 \u20B1${newAmount.toLocaleString()} (${changes.method})`,
+          requestedBy: staff.uid,
+          requestedByName: staffName,
+          approvedBy: staff.uid,
+          approvedByName: staffName,
+          approvedAt: now.toISOString()
+        };
+        if (preReadAttributedBookingRef && preReadAttributedBookingSnap?.exists) {
+          const attrPaid = Number((preReadAttributedBookingSnap.data() || {}).paidAmount || 0);
+          transaction.update(preReadAttributedBookingRef, {
+            paidAmount: roundToTwoDecimals(Math.max(0, attrPaid + amountDelta)),
+            updatedAt: nowTs,
+            handledBy: staff.uid,
+            editHistory: FieldValue.arrayUnion(historyEntry)
+          });
+          transaction.update(bookingRef2, {
+            updatedAt: nowTs,
+            handledBy: staff.uid,
+            editHistory: FieldValue.arrayUnion(historyEntry)
+          });
+        } else {
+          const currentPaid = Number(booking.paidAmount || 0);
+          const nextPaid = roundToTwoDecimals(Math.max(0, currentPaid + amountDelta));
+          transaction.update(bookingRef2, {
+            paidAmount: nextPaid,
+            updatedAt: nowTs,
+            handledBy: staff.uid,
+            editHistory: FieldValue.arrayUnion(historyEntry)
+          });
+        }
+        const actor = serverAuditActor(staff, staffName);
         const auditEntry = buildServerAuditEntry({
           action: "bookings.payment-corrected",
           targetCollection: "bookings",
@@ -244991,7 +245110,7 @@ async function handleCreateBookingEditRequest(req, res) {
     });
   } catch (error) {
     if (error instanceof BookingValidationError) {
-      return res.status(error.status).json({ success: false, error: error.message, code: error.code });
+      return res.status(error.status).json({ success: false, error: error.message });
     }
     console.error("[booking-edits] create failed:", error?.message || error);
     return res.status(500).json({ success: false, error: error?.message || "Failed to create edit request." });
@@ -245007,21 +245126,21 @@ async function handleWithdrawBookingEditRequest(req, res) {
     return res.status(400).json({ success: false, error: "Invalid requestId." });
   }
   try {
-    const staffName = await resolveStaffDisplayName(staff.uid, staff.email || "Staff");
+    const staffName = await resolveStaffDisplayName(staff.uid) || staff.email || "Staff";
     const now = /* @__PURE__ */ new Date();
     const nowTs = Timestamp.fromDate(now);
     await adminDb.runTransaction(async (transaction) => {
       const ref = adminDb.collection("bookingEditRequests").doc(parsed.data.requestId);
       const snap = await transaction.get(ref);
       if (!snap.exists) {
-        throw new BookingValidationError(404, "Edit request not found.");
+        throw new BookingValidationError("Edit request not found.", 404);
       }
       const docData = snap.data() || {};
       if (docData.status !== "pending") {
-        throw new BookingValidationError(400, "Only pending edit requests can be withdrawn.");
+        throw new BookingValidationError("Only pending edit requests can be withdrawn.", 400);
       }
       if (docData.requestedBy !== staff.uid && staff.role !== "admin") {
-        throw new BookingValidationError(403, "Only the requester or an admin can withdraw this request.");
+        throw new BookingValidationError("Only the requester or an admin can withdraw this request.", 403);
       }
       transaction.update(ref, {
         status: "withdrawn",
@@ -245053,7 +245172,7 @@ async function handleApproveBookingEditRequest(req, res) {
     return res.status(400).json({ success: false, error: "Invalid approval payload." });
   }
   try {
-    const staffName = await resolveStaffDisplayName(staff.uid, staff.email || "Admin");
+    const staffName = await resolveStaffDisplayName(staff.uid) || staff.email || "Admin";
     const now = /* @__PURE__ */ new Date();
     const nowTs = Timestamp.fromDate(now);
     const todayKey = now.toISOString().slice(0, 10);
@@ -245062,24 +245181,38 @@ async function handleApproveBookingEditRequest(req, res) {
       const reqRef = adminDb.collection("bookingEditRequests").doc(parsed.data.requestId);
       const reqSnap = await transaction.get(reqRef);
       if (!reqSnap.exists) {
-        throw new BookingValidationError(404, "Edit request not found.");
+        throw new BookingValidationError("Edit request not found.", 404);
       }
       const reqData = reqSnap.data() || {};
       if (reqData.status !== "pending") {
-        throw new BookingValidationError(400, "Edit request is no longer pending.");
+        throw new BookingValidationError("Edit request is no longer pending.", 400);
       }
       const bookingId = String(reqData.bookingId || "");
       const bookingRef2 = adminDb.collection("bookings").doc(bookingId);
       const bookingSnap = await transaction.get(bookingRef2);
       if (!bookingSnap.exists) {
-        throw new BookingValidationError(404, "Booking not found.");
+        throw new BookingValidationError("Booking not found.", 404);
       }
       const booking = bookingSnap.data() || {};
       const status = String(booking.status || "");
       if (!BOOKING_EDIT_ALLOWED_STATUSES.includes(status)) {
-        throw new BookingValidationError(400, `Bookings with status "${status}" cannot be edited.`);
+        throw new BookingValidationError(`Bookings with status "${status}" cannot be edited.`, 400);
       }
       const reservationId = typeof booking.reservationId === "string" && booking.reservationId ? booking.reservationId : null;
+      let preReadPaymentRef = null;
+      let preReadPaymentSnap = null;
+      let preReadAttributedBookingRef = null;
+      let preReadAttributedBookingSnap = null;
+      if (reqData.kind === "payment-correction") {
+        const paymentChanges = reqData.changes || {};
+        preReadPaymentRef = adminDb.doc(paymentChanges.paymentPath);
+        preReadPaymentSnap = await transaction.get(preReadPaymentRef);
+        const attrBookingId = preReadPaymentSnap.exists ? String((preReadPaymentSnap.data() || {}).bookingId || "").trim() : "";
+        if (attrBookingId && attrBookingId !== bookingId) {
+          preReadAttributedBookingRef = adminDb.collection("bookings").doc(attrBookingId);
+          preReadAttributedBookingSnap = await transaction.get(preReadAttributedBookingRef);
+        }
+      }
       if (reqData.kind === "booking-edit") {
         const changes2 = reqData.changes || {};
         const currentCheckIn = toYmd(booking.checkIn);
@@ -245088,7 +245221,7 @@ async function handleApproveBookingEditRequest(req, res) {
         const targetCheckOut = changes2.checkOut ?? currentCheckOut;
         const targetNights = countNights(targetCheckIn, targetCheckOut);
         if (targetNights < 1) {
-          throw new BookingValidationError(400, "Check-out date must be after check-in date.");
+          throw new BookingValidationError("Check-out date must be after check-in date.", 400);
         }
         const currentRoomId = String(booking.roomId || "");
         const targetRoomId = changes2.roomId ?? currentRoomId;
@@ -245103,11 +245236,11 @@ async function handleApproveBookingEditRequest(req, res) {
         if (roomOrDatesChanged) {
           targetRoomSnap = await transaction.get(adminDb.collection("rooms").doc(targetRoomId));
           if (!targetRoomSnap.exists) {
-            throw new BookingValidationError(404, "Target room not found.");
+            throw new BookingValidationError("Target room not found.", 404);
           }
           const targetRoom = targetRoomSnap.data() || {};
           if (targetRoom.isActive === false) {
-            throw new BookingValidationError(400, "Target room is inactive.");
+            throw new BookingValidationError("Target room is inactive.", 400);
           }
           targetRoomNumber = String(targetRoom.roomNumber || targetRoomNumber);
           if (!changes2.roomType && targetRoom.type) {
@@ -245136,9 +245269,8 @@ async function handleApproveBookingEditRequest(req, res) {
             const oEnd = toYmd(other.checkOut);
             if (oStart && oEnd && datesOverlap2(targetCheckIn, targetCheckOut, oStart, oEnd)) {
               throw new BookingValidationError(
-                409,
                 "Target room already has a conflicting booking in that date range.",
-                "ROOM_CONFLICT"
+                409
               );
             }
           }
@@ -245148,9 +245280,8 @@ async function handleApproveBookingEditRequest(req, res) {
             const bEnd = toYmd(b3.endDate || b3.toDate);
             if (bStart && bEnd && datesOverlap2(targetCheckIn, targetCheckOut, bStart, bEnd)) {
               throw new BookingValidationError(
-                409,
                 "Target room is blocked for that date range.",
-                "ROOM_BLOCKED"
+                409
               );
             }
           }
@@ -245304,7 +245435,7 @@ async function handleApproveBookingEditRequest(req, res) {
           notifyGuest: Boolean(parsed.data.notifyGuest),
           updatedAt: nowTs
         });
-        const actor2 = resolveServerAuditActor(staff.uid, staffName, staff.role);
+        const actor2 = serverAuditActor(staff, staffName);
         const auditEntry2 = buildServerAuditEntry({
           action: "bookings.edit-approved",
           targetCollection: "bookings",
@@ -245324,14 +245455,14 @@ async function handleApproveBookingEditRequest(req, res) {
         return;
       }
       const changes = reqData.changes || {};
-      const paymentRef = adminDb.doc(changes.paymentPath);
-      const paymentSnap = await transaction.get(paymentRef);
+      const paymentRef = preReadPaymentRef;
+      const paymentSnap = preReadPaymentSnap;
       if (!paymentSnap.exists) {
-        throw new BookingValidationError(404, "Target payment record not found.");
+        throw new BookingValidationError("Target payment record not found.", 404);
       }
       const paymentData = paymentSnap.data() || {};
       if (paymentData.voided === true) {
-        throw new BookingValidationError(400, "This payment record has already been voided.");
+        throw new BookingValidationError("This payment record has already been voided.", 400);
       }
       const oldAmount = roundToTwoDecimals(Number(paymentData.amount || 0));
       const newAmount = roundToTwoDecimals(changes.amount);
@@ -245357,25 +245488,41 @@ async function handleApproveBookingEditRequest(req, res) {
         voided: false,
         recordedAt: paymentData.recordedAt ?? nowTs
       });
-      const currentPaid = Number(booking.paidAmount || 0);
-      const nextPaid = roundToTwoDecimals(Math.max(0, currentPaid + amountDelta));
-      transaction.update(bookingRef2, {
-        paidAmount: nextPaid,
-        updatedAt: nowTs,
-        handledBy: staff.uid,
-        editHistory: FieldValue.arrayUnion({
-          requestId: reqSnap.id,
-          kind: "payment-correction",
-          reason: String(reqData.reason || ""),
-          priceDelta: amountDelta,
-          summary: `\u20B1${oldAmount.toLocaleString()} (${String(paymentData.method || "")}) \u2192 \u20B1${newAmount.toLocaleString()} (${changes.method})`,
-          requestedBy: String(reqData.requestedBy || ""),
-          requestedByName: String(reqData.requestedByName || "Staff"),
-          approvedBy: staff.uid,
-          approvedByName: staffName,
-          approvedAt: now.toISOString()
-        })
-      });
+      const historyEntry = {
+        requestId: reqSnap.id,
+        kind: "payment-correction",
+        reason: String(reqData.reason || ""),
+        priceDelta: amountDelta,
+        summary: `\u20B1${oldAmount.toLocaleString()} (${String(paymentData.method || "")}) \u2192 \u20B1${newAmount.toLocaleString()} (${changes.method})`,
+        requestedBy: String(reqData.requestedBy || ""),
+        requestedByName: String(reqData.requestedByName || "Staff"),
+        approvedBy: staff.uid,
+        approvedByName: staffName,
+        approvedAt: now.toISOString()
+      };
+      if (preReadAttributedBookingRef && preReadAttributedBookingSnap?.exists) {
+        const attrPaid = Number((preReadAttributedBookingSnap.data() || {}).paidAmount || 0);
+        transaction.update(preReadAttributedBookingRef, {
+          paidAmount: roundToTwoDecimals(Math.max(0, attrPaid + amountDelta)),
+          updatedAt: nowTs,
+          handledBy: staff.uid,
+          editHistory: FieldValue.arrayUnion(historyEntry)
+        });
+        transaction.update(bookingRef2, {
+          updatedAt: nowTs,
+          handledBy: staff.uid,
+          editHistory: FieldValue.arrayUnion(historyEntry)
+        });
+      } else {
+        const currentPaid = Number(booking.paidAmount || 0);
+        const nextPaid = roundToTwoDecimals(Math.max(0, currentPaid + amountDelta));
+        transaction.update(bookingRef2, {
+          paidAmount: nextPaid,
+          updatedAt: nowTs,
+          handledBy: staff.uid,
+          editHistory: FieldValue.arrayUnion(historyEntry)
+        });
+      }
       transaction.update(reqRef, {
         status: "approved",
         resolvedBy: staff.uid,
@@ -245383,7 +245530,7 @@ async function handleApproveBookingEditRequest(req, res) {
         resolvedAt: now.toISOString(),
         updatedAt: nowTs
       });
-      const actor = resolveServerAuditActor(staff.uid, staffName, staff.role);
+      const actor = serverAuditActor(staff, staffName);
       const auditEntry = buildServerAuditEntry({
         action: "bookings.payment-corrected",
         targetCollection: "bookings",
@@ -245414,7 +245561,7 @@ async function handleApproveBookingEditRequest(req, res) {
     });
   } catch (error) {
     if (error instanceof BookingValidationError) {
-      return res.status(error.status).json({ success: false, error: error.message, code: error.code });
+      return res.status(error.status).json({ success: false, error: error.message });
     }
     console.error("[booking-edits] approve failed:", error?.message || error);
     return res.status(500).json({ success: false, error: error?.message || "Failed to approve edit request." });
@@ -245436,18 +245583,18 @@ async function handleRejectBookingEditRequest(req, res) {
     });
   }
   try {
-    const staffName = await resolveStaffDisplayName(staff.uid, staff.email || "Admin");
+    const staffName = await resolveStaffDisplayName(staff.uid) || staff.email || "Admin";
     const now = /* @__PURE__ */ new Date();
     const nowTs = Timestamp.fromDate(now);
     await adminDb.runTransaction(async (transaction) => {
       const ref = adminDb.collection("bookingEditRequests").doc(parsed.data.requestId);
       const snap = await transaction.get(ref);
       if (!snap.exists) {
-        throw new BookingValidationError(404, "Edit request not found.");
+        throw new BookingValidationError("Edit request not found.", 404);
       }
       const docData = snap.data() || {};
       if (docData.status !== "pending") {
-        throw new BookingValidationError(400, "Only pending edit requests can be rejected.");
+        throw new BookingValidationError("Only pending edit requests can be rejected.", 400);
       }
       transaction.update(ref, {
         status: "rejected",
@@ -245479,10 +245626,18 @@ async function sendOptionalEditGuestEmail(bookingId, reservationId) {
     if (!snap.exists) return false;
     const bookingData = { id: snap.id, ...snap.data() || {} };
     if (reservationId) {
-      const view = await buildReservationEmailView(reservationId);
-      if (view) {
-        await sendBookingTrigger("booking-rescheduled", view);
-        return true;
+      const [resSnap, childrenSnap] = await Promise.all([
+        adminDb.collection("reservations").doc(reservationId).get(),
+        adminDb.collection("bookings").where("reservationId", "==", reservationId).get()
+      ]);
+      if (resSnap.exists && !childrenSnap.empty) {
+        const resData = { id: resSnap.id, ...resSnap.data() || {} };
+        const childrenData = childrenSnap.docs.map((d) => ({ id: d.id, ...d.data() || {} }));
+        const view = buildReservationEmailView(resData, childrenData);
+        if (view) {
+          await sendBookingTrigger("booking-rescheduled", view);
+          return true;
+        }
       }
     }
     await sendBookingTrigger("booking-rescheduled", bookingData);
@@ -249922,15 +250077,28 @@ async function handleGetBreakfastManage(req, res) {
   );
   try {
     const hotelConfigDoc = await adminDb.collection("settings").doc("hotelConfig").get();
-    if (hotelConfigDoc.exists) {
-      const roomTypesArr = Array.isArray(hotelConfigDoc.data()?.roomTypes) ? hotelConfigDoc.data().roomTypes : [];
-      const matchedRt = roomTypesArr.find((rt3) => rt3?.value === booking.roomType);
-      const promoQuota = booking.appliedPromotion?.includedBreakfastGuestsPerRoom;
-      includedBreakfastQuota = typeof promoQuota === "number" && Number.isFinite(promoQuota) && promoQuota >= 0 ? Math.floor(promoQuota) : resolveIncludedBreakfastQuota(
+    const roomTypesArr = hotelConfigDoc.exists && Array.isArray(hotelConfigDoc.data()?.roomTypes) ? hotelConfigDoc.data().roomTypes : [];
+    const quotaBookings = [];
+    const resId = String(booking.reservationId || "").trim();
+    if (resId) {
+      const siblingSnap = await adminDb.collection("bookings").where("reservationId", "==", resId).get();
+      siblingSnap.forEach((docSnap) => {
+        const d = docSnap.data() || {};
+        if (String(d.status || "") !== "cancelled") quotaBookings.push(d);
+      });
+    }
+    if (quotaBookings.length === 0) quotaBookings.push(booking);
+    includedBreakfastQuota = quotaBookings.reduce((sum, b3) => {
+      const promoQuota = b3?.appliedPromotion?.includedBreakfastGuestsPerRoom;
+      if (typeof promoQuota === "number" && Number.isFinite(promoQuota) && promoQuota >= 0) {
+        return sum + Math.floor(promoQuota);
+      }
+      const matchedRt = roomTypesArr.find((rt3) => rt3?.value === b3?.roomType);
+      return sum + resolveIncludedBreakfastQuota(
         matchedRt?.includedBreakfastGuestsPerRoom,
         breakfastConfig.defaultIncludedBreakfastGuestsPerRoom
       );
-    }
+    }, 0);
   } catch {
   }
   return res.status(200).json({
@@ -250027,6 +250195,18 @@ async function handleUpdateBreakfast(req, res) {
       if (!booking) {
         throw new Error("BOOKING_NOT_FOUND");
       }
+      const quotaBookingsInTx = [];
+      const bookingResId = String(booking.reservationId || "").trim();
+      if (bookingResId) {
+        const siblingSnap = await transaction.get(
+          adminDb.collection("bookings").where("reservationId", "==", bookingResId)
+        );
+        siblingSnap.forEach((docSnap) => {
+          const d = docSnap.data() || {};
+          if (String(d.status || "") !== "cancelled") quotaBookingsInTx.push(d);
+        });
+      }
+      if (quotaBookingsInTx.length === 0) quotaBookingsInTx.push(booking);
       const status = String(booking.status || "").trim();
       if (status === "cancelled") {
         throw new Error("BOOKING_CANCELLED");
@@ -250124,8 +250304,9 @@ async function handleUpdateBreakfast(req, res) {
         const meal = mealById.get(op.mealId);
         const serverPrice = Number(meal.price || 0);
         const priceChanged = Math.abs(serverPrice - Number(prior.price)) > 5e-3;
+        const { originalPrice: _dropOrig, isComplimentary: _dropComp, ...priorRest } = prior;
         nextSelections[op.slotKey] = {
-          ...prior,
+          ...priorRest,
           mealId: meal.id,
           mealName: meal.name,
           price: serverPrice,
@@ -250206,14 +250387,19 @@ async function handleUpdateBreakfast(req, res) {
           reasonOrCutoff: reason
         });
       }
-      const matchedRoomTypeForQuota = roomTypesForQuota.find(
-        (rt3) => rt3?.value === booking.roomType
-      );
-      const promoQuotaForUpdate = booking.appliedPromotion?.includedBreakfastGuestsPerRoom;
-      const roomIncludedQuota = typeof promoQuotaForUpdate === "number" && Number.isFinite(promoQuotaForUpdate) && promoQuotaForUpdate >= 0 ? Math.floor(promoQuotaForUpdate) : resolveIncludedBreakfastQuota(
-        matchedRoomTypeForQuota?.includedBreakfastGuestsPerRoom,
-        breakfastConfig.defaultIncludedBreakfastGuestsPerRoom
-      );
+      const roomIncludedQuota = quotaBookingsInTx.reduce((sum, b3) => {
+        const promoQuotaForUpdate = b3?.appliedPromotion?.includedBreakfastGuestsPerRoom;
+        if (typeof promoQuotaForUpdate === "number" && Number.isFinite(promoQuotaForUpdate) && promoQuotaForUpdate >= 0) {
+          return sum + Math.floor(promoQuotaForUpdate);
+        }
+        const matchedRoomTypeForQuota = roomTypesForQuota.find(
+          (rt3) => rt3?.value === b3?.roomType
+        );
+        return sum + resolveIncludedBreakfastQuota(
+          matchedRoomTypeForQuota?.includedBreakfastGuestsPerRoom,
+          breakfastConfig.defaultIncludedBreakfastGuestsPerRoom
+        );
+      }, 0);
       if (roomIncludedQuota > 0) {
         nextSelections = applyComplimentaryBreakfastQuota(nextSelections, roomIncludedQuota);
       }
@@ -250503,6 +250689,18 @@ async function handleStaffUpdateBreakfast(req, res) {
         throw new Error("BOOKING_NOT_FOUND");
       }
       const booking = { id: bookingSnap.id, ...bookingSnap.data() };
+      const staffQuotaBookingsInTx = [];
+      const staffBookingResId = String(booking.reservationId || "").trim();
+      if (staffBookingResId) {
+        const siblingSnap = await transaction.get(
+          adminDb.collection("bookings").where("reservationId", "==", staffBookingResId)
+        );
+        siblingSnap.forEach((docSnap) => {
+          const d = docSnap.data() || {};
+          if (String(d.status || "") !== "cancelled") staffQuotaBookingsInTx.push(d);
+        });
+      }
+      if (staffQuotaBookingsInTx.length === 0) staffQuotaBookingsInTx.push(booking);
       const status = String(booking.status || "").trim();
       if (status === "cancelled" || status === "checked-out") {
         throw new Error("BOOKING_TERMINAL");
@@ -250559,8 +250757,9 @@ async function handleStaffUpdateBreakfast(req, res) {
           };
         } else {
           const prior = nextSelections[op.slotKey];
+          const { originalPrice: _dropOrig, isComplimentary: _dropComp, ...priorRest } = prior;
           nextSelections[op.slotKey] = {
-            ...prior,
+            ...priorRest,
             mealId: meal.id,
             mealName: meal.name,
             price: serverPrice,
@@ -250688,14 +250887,19 @@ async function handleStaffUpdateBreakfast(req, res) {
       for (const op of add) applyAddOrChange(op, "add");
       for (const op of change) applyAddOrChange(op, "change");
       for (const op of remove) applyRemove(op);
-      const matchedRtForQuota = roomTypesForQuota.find(
-        (rt3) => rt3?.value === booking.roomType
-      );
-      const staffPromoQuota = booking.appliedPromotion?.includedBreakfastGuestsPerRoom;
-      const staffRoomIncludedQuota = typeof staffPromoQuota === "number" && Number.isFinite(staffPromoQuota) && staffPromoQuota >= 0 ? Math.floor(staffPromoQuota) : resolveIncludedBreakfastQuota(
-        matchedRtForQuota?.includedBreakfastGuestsPerRoom,
-        breakfastConfigAny?.defaultIncludedBreakfastGuestsPerRoom
-      );
+      const staffRoomIncludedQuota = staffQuotaBookingsInTx.reduce((sum, b3) => {
+        const staffPromoQuota = b3?.appliedPromotion?.includedBreakfastGuestsPerRoom;
+        if (typeof staffPromoQuota === "number" && Number.isFinite(staffPromoQuota) && staffPromoQuota >= 0) {
+          return sum + Math.floor(staffPromoQuota);
+        }
+        const matchedRtForQuota = roomTypesForQuota.find(
+          (rt3) => rt3?.value === b3?.roomType
+        );
+        return sum + resolveIncludedBreakfastQuota(
+          matchedRtForQuota?.includedBreakfastGuestsPerRoom,
+          breakfastConfigAny?.defaultIncludedBreakfastGuestsPerRoom
+        );
+      }, 0);
       const pricedSelections = staffRoomIncludedQuota > 0 ? applyComplimentaryBreakfastQuota(nextSelections, staffRoomIncludedQuota) : nextSelections;
       const newBreakfastTotal = recomputeBreakfastTotal(pricedSelections);
       const totalPriceNum = Number(booking.totalPrice || 0);
@@ -252990,7 +253194,8 @@ function toLedgerEntry(data) {
   return {
     amount: toNumber(data.amount),
     type: String(data.type || (toNumber(data.amount) < 0 ? "refund" : "payment")),
-    status: String(data.status || "")
+    status: String(data.status || ""),
+    voided: data.voided === true
   };
 }
 function parentPathOf(docRef) {

@@ -4892,7 +4892,7 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
   };
 
   const handleEmailTriggerToggle = async (item: EmailTriggerCatalogItem, next: boolean) => {
-    if (item.locked || isLockedEmailTrigger(item.action)) return;
+    if (item.locked || isLockedEmailTrigger(item.action) || savingEmailTrigger !== null) return;
     setEmailTriggerToggleError("");
     const previousMap = localEmailTriggers;
     const previousValue = isEmailTriggerEnabled(previousMap, item.action);
@@ -5042,7 +5042,7 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
       cancellationPolicy,
       cancellationCutoffHours: cutoff,
       cancellationRefundPctBefore: before,
-      cancellationRefundPctAfter: after,
+      cancellationRefundPctAfter: Number.isFinite(after) ? after : 0,
       cancellationPenaltyMode,
       cancellationPenaltyNightsAfter: normalizeCancellationPenaltyNights(penaltyNights)
     }));
@@ -10000,7 +10000,7 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                                     role="switch"
                                     aria-checked={enabled}
                                     aria-label={`${enabled ? "Disable" : "Enable"} ${trigger.label} automatic email`}
-                                    disabled={isSaving}
+                                    disabled={isSaving || savingEmailTrigger !== null}
                                     onClick={() => void handleEmailTriggerToggle(trigger, !enabled)}
                                     className="inline-flex h-11 w-12 shrink-0 items-center justify-center rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-60"
                                   >

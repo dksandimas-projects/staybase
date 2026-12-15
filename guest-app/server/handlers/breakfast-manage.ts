@@ -476,29 +476,43 @@ export async function handleGetBreakfastManage(req: VercelRequest, res: VercelRe
 
   const refunds = await loadPendingBreakfastRefunds(booking.id);
 
-  // Per Addendum No. 1 (#6, 2026-12): resolve the room's complimentary
-  // breakfast quota (room-type override or hotel default) so the Manage
-  // Breakfast UI can badge included meals accurately.
+  // Per Addendum No. 1 (#6, 2026-12): resolve the reservation's complimentary
+  // breakfast quota (summed across all active rooms in multi-room stays, using
+  // each room's promo override, room-type override, or hotel default).
   let includedBreakfastQuota = resolveIncludedBreakfastQuota(
     null,
     breakfastConfig.defaultIncludedBreakfastGuestsPerRoom
   );
   try {
     const hotelConfigDoc = await adminDb.collection("settings").doc("hotelConfig").get();
-    if (hotelConfigDoc.exists) {
-      const roomTypesArr: any[] = Array.isArray((hotelConfigDoc.data() as any)?.roomTypes)
+    const roomTypesArr: any[] =
+      hotelConfigDoc.exists && Array.isArray((hotelConfigDoc.data() as any)?.roomTypes)
         ? (hotelConfigDoc.data() as any).roomTypes
         : [];
-      const matchedRt = roomTypesArr.find((rt: any) => rt?.value === booking.roomType);
-      const promoQuota = (booking as any).appliedPromotion?.includedBreakfastGuestsPerRoom;
-      includedBreakfastQuota =
-        typeof promoQuota === "number" && Number.isFinite(promoQuota) && promoQuota >= 0
-          ? Math.floor(promoQuota)
-          : resolveIncludedBreakfastQuota(
-              matchedRt?.includedBreakfastGuestsPerRoom,
-              breakfastConfig.defaultIncludedBreakfastGuestsPerRoom
-            );
+    const quotaBookings: any[] = [];
+    const resId = String((booking as any).reservationId || "").trim();
+    if (resId) {
+      const siblingSnap = await adminDb
+        .collection("bookings")
+        .where("reservationId", "==", resId)
+        .get();
+      siblingSnap.forEach((docSnap) => {
+        const d = docSnap.data() || {};
+        if (String(d.status || "") !== "cancelled") quotaBookings.push(d);
+      });
     }
+    if (quotaBookings.length === 0) quotaBookings.push(booking);
+    includedBreakfastQuota = quotaBookings.reduce((sum, b) => {
+      const promoQuota = b?.appliedPromotion?.includedBreakfastGuestsPerRoom;
+      if (typeof promoQuota === "number" && Number.isFinite(promoQuota) && promoQuota >= 0) {
+        return sum + Math.floor(promoQuota);
+      }
+      const matchedRt = roomTypesArr.find((rt: any) => rt?.value === b?.roomType);
+      return sum + resolveIncludedBreakfastQuota(
+        matchedRt?.includedBreakfastGuestsPerRoom,
+        breakfastConfig.defaultIncludedBreakfastGuestsPerRoom
+      );
+    }, 0);
   } catch {
     // Best-effort fallback to hotel default
   }
@@ -677,6 +691,21 @@ export async function handleUpdateBreakfast(req: VercelRequest, res: VercelRespo
         throw new Error("BOOKING_NOT_FOUND");
       }
 
+      // Pre-read sibling rooms before any writes (FOL-03) so multi-room
+      // reservations keep their full summed complimentary breakfast quota.
+      const quotaBookingsInTx: any[] = [];
+      const bookingResId = String((booking as any).reservationId || "").trim();
+      if (bookingResId) {
+        const siblingSnap = await transaction.get(
+          adminDb.collection("bookings").where("reservationId", "==", bookingResId)
+        );
+        siblingSnap.forEach((docSnap) => {
+          const d = docSnap.data() || {};
+          if (String(d.status || "") !== "cancelled") quotaBookingsInTx.push(d);
+        });
+      }
+      if (quotaBookingsInTx.length === 0) quotaBookingsInTx.push(booking);
+
       const status = String(booking.status || "").trim();
       if (status === "cancelled") {
         throw new Error("BOOKING_CANCELLED");
@@ -821,8 +850,9 @@ export async function handleUpdateBreakfast(req: VercelRequest, res: VercelRespo
         const meal = mealById.get(op.mealId) as { id: string; name: string; price: number };
         const serverPrice = Number(meal.price || 0);
         const priceChanged = Math.abs(serverPrice - Number(prior.price)) > 0.005;
+        const { originalPrice: _dropOrig, isComplimentary: _dropComp, ...priorRest } = prior as any;
         nextSelections[op.slotKey] = {
-          ...prior,
+          ...priorRest,
           mealId: meal.id,
           mealName: meal.name,
           price: serverPrice,
@@ -923,19 +953,21 @@ export async function handleUpdateBreakfast(req: VercelRequest, res: VercelRespo
       }
 
       // Per Addendum No. 1 (#6, 2026-12): apply complimentary breakfast quota
-      // per morning before recomputing `breakfastTotal` so the first N active
-      // meals per service date are priced at ₱0 authoritatively.
-      const matchedRoomTypeForQuota = roomTypesForQuota.find(
-        (rt: any) => rt?.value === (booking as any).roomType
-      );
-      const promoQuotaForUpdate = (booking as any).appliedPromotion?.includedBreakfastGuestsPerRoom;
-      const roomIncludedQuota =
-        typeof promoQuotaForUpdate === "number" && Number.isFinite(promoQuotaForUpdate) && promoQuotaForUpdate >= 0
-          ? Math.floor(promoQuotaForUpdate)
-          : resolveIncludedBreakfastQuota(
-              matchedRoomTypeForQuota?.includedBreakfastGuestsPerRoom,
-              breakfastConfig.defaultIncludedBreakfastGuestsPerRoom
-            );
+      // per morning (summed across active rooms in the reservation) before
+      // recomputing `breakfastTotal`.
+      const roomIncludedQuota = quotaBookingsInTx.reduce((sum, b) => {
+        const promoQuotaForUpdate = b?.appliedPromotion?.includedBreakfastGuestsPerRoom;
+        if (typeof promoQuotaForUpdate === "number" && Number.isFinite(promoQuotaForUpdate) && promoQuotaForUpdate >= 0) {
+          return sum + Math.floor(promoQuotaForUpdate);
+        }
+        const matchedRoomTypeForQuota = roomTypesForQuota.find(
+          (rt: any) => rt?.value === b?.roomType
+        );
+        return sum + resolveIncludedBreakfastQuota(
+          matchedRoomTypeForQuota?.includedBreakfastGuestsPerRoom,
+          breakfastConfig.defaultIncludedBreakfastGuestsPerRoom
+        );
+      }, 0);
       if (roomIncludedQuota > 0) {
         nextSelections = applyComplimentaryBreakfastQuota(nextSelections, roomIncludedQuota);
       }

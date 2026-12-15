@@ -243,8 +243,13 @@ export function createCancellationPolicySnapshot(params: {
   let penaltyNightsAfter = normalizeCancellationPenaltyNights(
     params.websiteContent.cancellationPenaltyNightsAfter
   );
+  const hasConfiguredPolicyFields =
+    typeof params.websiteContent.cancellationCutoffHours === "number" ||
+    typeof params.websiteContent.cancellationRefundPctBefore === "number" ||
+    typeof params.websiteContent.cancellationRefundPctAfter === "number" ||
+    params.websiteContent.cancellationPenaltyMode === "nights";
   let policyText = params.websiteContent.cancellationPolicy
-    || (penaltyMode === "nights"
+    || (hasConfiguredPolicyFields
       ? buildLiveCancellationPolicyText({
           cutoffHours,
           penaltyMode,
@@ -254,7 +259,7 @@ export function createCancellationPolicySnapshot(params: {
         })
       : getLegacyCancellationPolicy());
   let source: "settings" | "corporate-override" | "legacy-fallback" =
-    params.websiteContent.cancellationPolicy || params.websiteContent.cancellationPenaltyMode === "nights"
+    params.websiteContent.cancellationPolicy || hasConfiguredPolicyFields
       ? "settings"
       : "legacy-fallback";
 
