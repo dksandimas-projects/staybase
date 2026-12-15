@@ -403,7 +403,14 @@ export function PromotionsManagerSection() {
                   value={form.slug}
                   onChange={(e) => {
                     setSlugTouched(true);
-                    setForm((prev) => ({ ...prev, slug: slugifyPromotionName(e.target.value) }));
+                    const nextSlug = e.target.value
+                      .toLowerCase()
+                      .replace(/[^a-z0-9-]+/g, "-")
+                      .replace(/-{2,}/g, "-");
+                    setForm((prev) => ({ ...prev, slug: nextSlug }));
+                  }}
+                  onBlur={() => {
+                    setForm((prev) => ({ ...prev, slug: slugifyPromotionName(prev.slug) }));
                   }}
                   placeholder="stay-until-mar-2027"
                   className="min-h-[44px] rounded-lg border border-gray-200 px-3 font-mono text-gray-900"

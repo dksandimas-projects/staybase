@@ -34,7 +34,7 @@
 // verifier, `createdBy` for the creator, `handledBy` as the documented
 // fallback for a record written before those stamps existed.
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   History,
   Receipt,
@@ -168,6 +168,11 @@ export function BookingHistoryTab({
   const staffNameMap = useMemo(() => buildStaffNameMap(staff), [staff]);
   const isMultiRoom = Boolean(rooms && rooms.length > 1);
   const [roomFilter, setRoomFilter] = useState<string>("all");
+  const reservationScopeKey = booking.reservationId || booking.id;
+
+  useEffect(() => {
+    setRoomFilter("all");
+  }, [reservationScopeKey]);
 
   // Keep a single active audit listener — never multiply listeners across N rooms.
   const activeTrailBookingId =

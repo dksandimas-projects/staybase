@@ -28,6 +28,9 @@ import { collection, doc, getDoc } from "firebase/firestore";
 import { ref, uploadBytes } from "firebase/storage";
 import { db, storage } from "../firebase/config";
 import {
+  buildLiveCancellationPolicyText,
+  normalizeCancellationPenaltyMode,
+  normalizeCancellationPenaltyNights,
   calculateBookingTotal,
   calculateSeasonalAwareRoomBreakdown,
   evaluateSeniorVsPromoBestOfTwo,
@@ -1314,48 +1317,118 @@ export function BookingPage() {
   const regularRoomTotal = cartRoomPricing.regularTotal;
 
   const discountPct = discountType === "none" ? 0 : 20;
+  const hotelDefaultBreakfastQuota = (breakfastConfig as any)?.defaultIncludedBreakfastGuestsPerRoom ?? 0;
+
+  const promoExtraBedTotal = useMemo(() => distributedRoomCart.reduce((sum, room) => {
+    const type = roomTypes.find((entry) => entry.value === room.roomType);
+    const roomWinningPromo = type && activePromotions.length > 0
+      ? calculateTypeRoomBreakdown(type, checkIn, checkOut, seasonalRateOverrides, activePromotions, bookingTodayIso).winningPromotion
+      : null;
+    const rate =
+      roomWinningPromo?.extraBedRateOverride !== undefined &&
+      roomWinningPromo?.extraBedRateOverride !== null
+        ? Number(roomWinningPromo.extraBedRateOverride)
+        : Number(type?.extraBedRate) || 0;
+    return sum + calculateExtraBedAddOn({
+      extraBedCount: room.extraBedCount,
+      extraBedRate: rate,
+      numNights: nights
+    });
+  }, 0), [distributedRoomCart, roomTypes, activePromotions, checkIn, checkOut, seasonalRateOverrides, bookingTodayIso, nights]);
+
+  const regularExtraBedTotal = useMemo(() => distributedRoomCart.reduce((sum, room) => {
+    const type = roomTypes.find((entry) => entry.value === room.roomType);
+    return sum + calculateExtraBedAddOn({
+      extraBedCount: room.extraBedCount,
+      extraBedRate: Number(type?.extraBedRate) || 0,
+      numNights: nights
+    });
+  }, 0), [distributedRoomCart, roomTypes, nights]);
+
+  const promoIncludedBreakfastQuota = useMemo(() => distributedRoomCart.reduce((sum, room) => {
+    const type = roomTypes.find((entry) => entry.value === room.roomType);
+    if (type && activePromotions.length > 0) {
+      const bd = calculateTypeRoomBreakdown(type, checkIn, checkOut, seasonalRateOverrides, activePromotions, bookingTodayIso);
+      if (bd.winningPromotion) {
+        return sum + Math.max(0, Number(bd.winningPromotion.includedBreakfastGuestsPerRoom) || 0);
+      }
+    }
+    return sum + resolveIncludedBreakfastQuota(type?.includedBreakfastGuestsPerRoom, hotelDefaultBreakfastQuota);
+  }, 0), [distributedRoomCart, roomTypes, activePromotions, checkIn, checkOut, seasonalRateOverrides, bookingTodayIso, hotelDefaultBreakfastQuota]);
+
+  const regularIncludedBreakfastQuota = useMemo(() => distributedRoomCart.reduce((sum, room) => {
+    const type = roomTypes.find((entry) => entry.value === room.roomType);
+    return sum + resolveIncludedBreakfastQuota(type?.includedBreakfastGuestsPerRoom, hotelDefaultBreakfastQuota);
+  }, 0), [distributedRoomCart, roomTypes, hotelDefaultBreakfastQuota]);
+
+  const promoBreakfastTotal = useMemo(() => {
+    const eff = promoIncludedBreakfastQuota > 0
+      ? applyComplimentaryBreakfastQuota(breakfastSelections, promoIncludedBreakfastQuota)
+      : breakfastSelections;
+    return calculateBreakfastMealsTotal(eff);
+  }, [breakfastSelections, promoIncludedBreakfastQuota]);
+
+  const regularBreakfastTotal = useMemo(() => {
+    const eff = regularIncludedBreakfastQuota > 0
+      ? applyComplimentaryBreakfastQuota(breakfastSelections, regularIncludedBreakfastQuota)
+      : breakfastSelections;
+    return calculateBreakfastMealsTotal(eff);
+  }, [breakfastSelections, regularIncludedBreakfastQuota]);
+
   const bestOfTwoComparison = useMemo(() => {
     if (!activeCartPromo || discountPct <= 0) return null;
+    const promoSub = cartRoomPricing.promoTotal + promoBreakfastTotal + promoExtraBedTotal;
+    const regularSub = regularRoomTotal + regularBreakfastTotal + regularExtraBedTotal;
+    const promoVoucherAmt = !voucherApplied
+      ? 0
+      : voucherDiscountType === "percent"
+      ? Math.round(promoSub * (voucherDiscountValue / 100))
+      : Math.min(voucherDiscountValue, promoSub);
+    const regularSenior = Math.round(calculatePercentDiscount(regularSub, discountPct));
+    const regularVoucherBase = calculateVoucherBase(regularSub, regularSenior);
+    const regularVoucherAmt = !voucherApplied
+      ? 0
+      : voucherDiscountType === "percent"
+      ? Math.round(regularVoucherBase * (voucherDiscountValue / 100))
+      : Math.min(voucherDiscountValue, regularVoucherBase);
     return evaluateSeniorVsPromoBestOfTwo({
       promoRoomSubtotal: cartRoomPricing.promoTotal,
       regularRoomSubtotal: regularRoomTotal,
-      promoExtraBedTotal: 0,
-      regularExtraBedTotal: 0,
-      breakfastTotal: 0,
+      promoExtraBedTotal,
+      regularExtraBedTotal,
+      breakfastTotal: promoBreakfastTotal,
+      promoBreakfastTotal,
+      regularBreakfastTotal,
       seniorPct: discountPct,
-      voucherAmount: 0,
+      voucherAmount: regularVoucherAmt,
+      promoVoucherAmount: promoVoucherAmt,
+      regularVoucherAmount: regularVoucherAmt,
       memberPct: memberDiscountPct,
       allowVoucherStacking: activeCartPromo.allowVoucherStacking,
       allowMemberDiscountStacking: activeCartPromo.allowMemberDiscountStacking,
     });
-  }, [activeCartPromo, discountPct, cartRoomPricing.promoTotal, regularRoomTotal, memberDiscountPct]);
+  }, [
+    activeCartPromo,
+    discountPct,
+    cartRoomPricing.promoTotal,
+    regularRoomTotal,
+    promoExtraBedTotal,
+    regularExtraBedTotal,
+    promoBreakfastTotal,
+    regularBreakfastTotal,
+    voucherApplied,
+    voucherDiscountType,
+    voucherDiscountValue,
+    memberDiscountPct,
+  ]);
   const bestOfTwoWinner: "promo" | "senior" | null = bestOfTwoComparison?.winner ?? null;
 
   const roomTotal = bestOfTwoWinner === "senior" ? regularRoomTotal : cartRoomPricing.promoTotal;
   const effectiveSeniorPct = activeCartPromo && bestOfTwoWinner !== "senior" ? 0 : discountPct;
   const promoBlocksVoucher = Boolean(activeCartPromo && !activeCartPromo.allowVoucherStacking && bestOfTwoWinner !== "senior");
   const promoBlocksMemberDiscount = Boolean(activeCartPromo && !activeCartPromo.allowMemberDiscountStacking && bestOfTwoWinner !== "senior");
-  // Per BR-08 (decision #238, 2026-10-14 — close-out): the
-  // breakfast total is the sum of the snapshotted prices in
-  // `breakfastSelections`. The legacy
-  // `breakfastRate × numGuests × numNights` inline math is
-  // gone — the per-meal picker stamps each entry's `price`
-  // snapshot at capture time, so a later meal-name / price
-  // change in the admin Settings catalog never rewrites an
-  // in-flight booking.
-  const includedBreakfastQuotaPerMorning = useMemo(() => {
-    const hotelDefault = (breakfastConfig as any)?.defaultIncludedBreakfastGuestsPerRoom ?? 0;
-    return distributedRoomCart.reduce((sum, room) => {
-      const type = roomTypes.find((entry) => entry.value === room.roomType);
-      if (type && activePromotions.length > 0 && bestOfTwoWinner !== "senior") {
-        const bd = calculateTypeRoomBreakdown(type, checkIn, checkOut, seasonalRateOverrides, activePromotions, bookingTodayIso);
-        if (bd.winningPromotion) {
-          return sum + Math.max(0, Number(bd.winningPromotion.includedBreakfastGuestsPerRoom) || 0);
-        }
-      }
-      return sum + resolveIncludedBreakfastQuota(type?.includedBreakfastGuestsPerRoom, hotelDefault);
-    }, 0);
-  }, [distributedRoomCart, roomTypes, (breakfastConfig as any)?.defaultIncludedBreakfastGuestsPerRoom, activePromotions, bookingTodayIso, checkIn, checkOut, seasonalRateOverrides, bestOfTwoWinner]);
+  const includedBreakfastQuotaPerMorning =
+    bestOfTwoWinner === "senior" ? regularIncludedBreakfastQuota : promoIncludedBreakfastQuota;
   const effectiveBreakfastSelections = useMemo(
     () =>
       includedBreakfastQuotaPerMorning > 0
@@ -1380,20 +1453,7 @@ export function BookingPage() {
   // rate from the selected room type; nullish / 0 inputs
   // short-circuit to 0 via the helper.
   const extraBedRate = selectedTypeEntry ? Number(selectedTypeEntry.extraBedRate) || 0 : 0;
-  const extraBedTotal = distributedRoomCart.reduce((sum, room) => {
-    const type = roomTypes.find((entry) => entry.value === room.roomType);
-    const rate =
-      activeCartPromo?.extraBedRateOverride !== undefined &&
-      activeCartPromo?.extraBedRateOverride !== null &&
-      bestOfTwoWinner !== "senior"
-        ? Number(activeCartPromo.extraBedRateOverride)
-        : Number(type?.extraBedRate) || 0;
-    return sum + calculateExtraBedAddOn({
-      extraBedCount: room.extraBedCount,
-      extraBedRate: rate,
-      numNights: nights
-    });
-  }, 0);
+  const extraBedTotal = bestOfTwoWinner === "senior" ? regularExtraBedTotal : promoExtraBedTotal;
   const subtotal = roomTotal + breakfastTotal + extraBedTotal;
 
   const voucherDiscount = useMemo(() => {
@@ -1402,13 +1462,13 @@ export function BookingPage() {
     // `subtotal − senior` subtraction now route through the shared
     // `calculatePercentDiscount` + `calculateVoucherBase` helpers.
     // Byte-equivalent output: same `Math.round` wrap, same clamp.
-    const seniorPwdDiscount = Math.round(calculatePercentDiscount(subtotal, discountPct));
+    const seniorPwdDiscount = Math.round(calculatePercentDiscount(subtotal, effectiveSeniorPct));
     const voucherBase = calculateVoucherBase(subtotal, seniorPwdDiscount);
     if (voucherDiscountType === "percent") {
       return Math.round(voucherBase * (voucherDiscountValue / 100));
     }
     return Math.min(voucherDiscountValue, voucherBase);
-  }, [voucherApplied, voucherDiscountType, voucherDiscountValue, subtotal, discountPct]);
+  }, [voucherApplied, voucherDiscountType, voucherDiscountValue, subtotal, effectiveSeniorPct]);
 
   const effectiveVoucherDiscount = promoBlocksVoucher ? 0 : voucherDiscount;
   const effectiveMemberPctForCalc = promoBlocksMemberDiscount ? 0 : memberDiscountPct;
@@ -1935,7 +1995,10 @@ export function BookingPage() {
 
   function handleResetAutoGuestSplit() {
     setCustomGuestSplit(false);
+    const resetRooms = roomCart.map((room) => ({ ...room, extraBedCount: 0 }));
+    setRoomCart(resetRooms);
     const nextParams = new URLSearchParams(searchParams);
+    nextParams.set("rooms", serializeBookingRoomCart(resetRooms));
     nextParams.delete("customSplit");
     setSearchParams(nextParams, { replace: true });
   }
@@ -4564,7 +4627,13 @@ const addOnsTotal = breakfastTotal + otherAddOnTotal;
                   </span>
                 </summary>
                 <div className="mt-3 text-sm text-gray-600 leading-relaxed border-t border-gray-100 pt-3">
-                  {websiteContent?.cancellationPolicy || "Cancellations made 48 hours or more before check-in are eligible for a full refund. Cancellations within 48 hours of check-in are non-refundable. No-shows will be charged the full booking amount."}
+                  {websiteContent?.cancellationPolicy || buildLiveCancellationPolicyText({
+                    cutoffHours: typeof websiteContent?.cancellationCutoffHours === "number" ? websiteContent.cancellationCutoffHours : 48,
+                    penaltyMode: normalizeCancellationPenaltyMode(websiteContent?.cancellationPenaltyMode),
+                    refundPctBefore: typeof websiteContent?.cancellationRefundPctBefore === "number" ? websiteContent.cancellationRefundPctBefore : 100,
+                    refundPctAfter: typeof websiteContent?.cancellationRefundPctAfter === "number" ? websiteContent.cancellationRefundPctAfter : 0,
+                    penaltyNightsAfter: normalizeCancellationPenaltyNights(websiteContent?.cancellationPenaltyNightsAfter)
+                  })}
                 </div>
               </details>
             </div>

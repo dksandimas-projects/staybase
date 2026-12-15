@@ -366,6 +366,21 @@ export async function handleStaffUpdateBreakfast(
       }
       const booking: any = { id: bookingSnap.id, ...bookingSnap.data() };
 
+      // Pre-read sibling rooms before any writes (FOL-03) so multi-room
+      // reservations preserve their full summed complimentary breakfast quota.
+      const staffQuotaBookingsInTx: any[] = [];
+      const staffBookingResId = String(booking.reservationId || "").trim();
+      if (staffBookingResId) {
+        const siblingSnap = await transaction.get(
+          adminDb.collection("bookings").where("reservationId", "==", staffBookingResId)
+        );
+        siblingSnap.forEach((docSnap) => {
+          const d = docSnap.data() || {};
+          if (String(d.status || "") !== "cancelled") staffQuotaBookingsInTx.push(d);
+        });
+      }
+      if (staffQuotaBookingsInTx.length === 0) staffQuotaBookingsInTx.push(booking);
+
       const status = String(booking.status || "").trim();
       if (status === "cancelled" || status === "checked-out") {
         throw new Error("BOOKING_TERMINAL");
@@ -446,8 +461,9 @@ export async function handleStaffUpdateBreakfast(
           // not narrow the type through a throws-only
           // helper, so the cast is required.
           const prior = nextSelections[op.slotKey] as BreakfastSelectionEntry;
+          const { originalPrice: _dropOrig, isComplimentary: _dropComp, ...priorRest } = prior as any;
           nextSelections[op.slotKey] = {
-            ...prior,
+            ...priorRest,
             mealId: meal.id,
             mealName: meal.name,
             price: serverPrice,
@@ -588,18 +604,21 @@ export async function handleStaffUpdateBreakfast(
       for (const op of remove) applyRemove(op);
 
       // Per Addendum No. 1 (#6, 2026-12): apply complimentary breakfast quota
-      // per morning before recomputing `breakfastTotal`.
-      const matchedRtForQuota = roomTypesForQuota.find(
-        (rt: any) => rt?.value === (booking as any).roomType
-      );
-      const staffPromoQuota = (booking as any).appliedPromotion?.includedBreakfastGuestsPerRoom;
-      const staffRoomIncludedQuota =
-        typeof staffPromoQuota === "number" && Number.isFinite(staffPromoQuota) && staffPromoQuota >= 0
-          ? Math.floor(staffPromoQuota)
-          : resolveIncludedBreakfastQuota(
-              matchedRtForQuota?.includedBreakfastGuestsPerRoom,
-              (breakfastConfigAny as any)?.defaultIncludedBreakfastGuestsPerRoom
-            );
+      // per morning (summed across active rooms in the reservation) before
+      // recomputing `breakfastTotal`.
+      const staffRoomIncludedQuota = staffQuotaBookingsInTx.reduce((sum, b) => {
+        const staffPromoQuota = b?.appliedPromotion?.includedBreakfastGuestsPerRoom;
+        if (typeof staffPromoQuota === "number" && Number.isFinite(staffPromoQuota) && staffPromoQuota >= 0) {
+          return sum + Math.floor(staffPromoQuota);
+        }
+        const matchedRtForQuota = roomTypesForQuota.find(
+          (rt: any) => rt?.value === b?.roomType
+        );
+        return sum + resolveIncludedBreakfastQuota(
+          matchedRtForQuota?.includedBreakfastGuestsPerRoom,
+          (breakfastConfigAny as any)?.defaultIncludedBreakfastGuestsPerRoom
+        );
+      }, 0);
       const pricedSelections = staffRoomIncludedQuota > 0
         ? applyComplimentaryBreakfastQuota(nextSelections as any, staffRoomIncludedQuota)
         : nextSelections;

@@ -298,8 +298,12 @@ export function evaluateSeniorVsPromoBestOfTwo(input: {
   promoExtraBedTotal: number;
   regularExtraBedTotal: number;
   breakfastTotal: number;
+  promoBreakfastTotal?: number;
+  regularBreakfastTotal?: number;
   seniorPct: number;
   voucherAmount?: number;
+  promoVoucherAmount?: number;
+  regularVoucherAmount?: number;
   memberPct?: number;
   allowVoucherStacking: boolean;
   allowMemberDiscountStacking: boolean;
@@ -312,10 +316,10 @@ export function evaluateSeniorVsPromoBestOfTwo(input: {
 } {
   const promoChain = calculateDiscountChain({
     roomTotal: input.promoRoomSubtotal,
-    breakfastTotal: input.breakfastTotal,
+    breakfastTotal: input.promoBreakfastTotal ?? input.breakfastTotal,
     extraBedTotal: input.promoExtraBedTotal,
     seniorPct: 0,
-    voucherAmount: input.allowVoucherStacking ? input.voucherAmount : 0,
+    voucherAmount: input.allowVoucherStacking ? (input.promoVoucherAmount ?? input.voucherAmount) : 0,
     memberPct: input.allowMemberDiscountStacking ? input.memberPct : 0,
     scope: input.scope,
     round: true,
@@ -323,10 +327,10 @@ export function evaluateSeniorVsPromoBestOfTwo(input: {
 
   const seniorChain = calculateDiscountChain({
     roomTotal: input.regularRoomSubtotal,
-    breakfastTotal: input.breakfastTotal,
+    breakfastTotal: input.regularBreakfastTotal ?? input.breakfastTotal,
     extraBedTotal: input.regularExtraBedTotal,
     seniorPct: input.seniorPct,
-    voucherAmount: input.voucherAmount,
+    voucherAmount: input.regularVoucherAmount ?? input.voucherAmount,
     memberPct: input.memberPct,
     scope: input.scope,
     round: true,

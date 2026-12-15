@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { AlertCircle } from "lucide-react";
 import type { Booking, Room } from "../context/AdminContext";
 import { BOOKING_EDIT_ALLOWED_STATUSES, type CreateBookingEditRequestInput } from "@spark-inn/shared";
@@ -52,9 +52,15 @@ export const BookingEditModal: React.FC<BookingEditModalProps> = ({
   const [notifyGuest, setNotifyGuest] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const initializedBookingIdRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!open || !booking) return;
+    if (!open || !booking) {
+      initializedBookingIdRef.current = null;
+      return;
+    }
+    if (initializedBookingIdRef.current === booking.id) return;
+    initializedBookingIdRef.current = booking.id;
     setGuestName(booking.guestName || "");
     setGuestEmail(booking.guestEmail || "");
     setGuestPhone(booking.guestPhone || "");

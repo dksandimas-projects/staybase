@@ -3514,7 +3514,9 @@ export function AdminProvider({ children, idleTimeoutMs }: { children: ReactNode
             const match = paymentDoc.ref.path.match(/^reservations\/([^/]+)\/payments\//);
             if (!match) continue;
             const reservationId = match[1];
-            const amount = Number(paymentDoc.data()?.amount || 0);
+            const paymentData = paymentDoc.data();
+            if (paymentData?.voided === true) continue;
+            const amount = Number(paymentData?.amount || 0);
             if (!Number.isFinite(amount)) continue;
             paidByReservation[reservationId] = (paidByReservation[reservationId] || 0) + amount;
           }

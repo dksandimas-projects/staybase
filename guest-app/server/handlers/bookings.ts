@@ -900,7 +900,11 @@ function isExpectedBookingUploadPath(path: string | null | undefined, bookingId:
 }
 
 function sumLedgerAmounts(snapshot: any): number {
-  return snapshot.docs.reduce((sum: number, docSnap: any) => sum + Number(docSnap.data()?.amount || 0), 0);
+  return snapshot.docs.reduce((sum: number, docSnap: any) => {
+    const data = docSnap.data();
+    if (data?.voided === true) return sum;
+    return sum + Number(data?.amount || 0);
+  }, 0);
 }
 
 /**
@@ -2970,6 +2974,14 @@ export async function handleCreateBooking(req: any, res: any) {
       // Per Addendum No. 1 (#6, 2026-12): sum each booked room's complimentary
       // breakfast quota (room-type override or hotel default) so the first N
       // ordered meals per morning are priced at ₱0 authoritatively.
+      const regularIncludedBreakfastQuotaPerMorning = assignedRooms.reduce((sum, assigned) => {
+        const rtName = String(assigned.selection?.roomType || assigned.data?.type || "");
+        const matchedRt = roomTypesArr.find((rt: any) => rt?.value === rtName);
+        return sum + resolveIncludedBreakfastQuota(
+          matchedRt?.includedBreakfastGuestsPerRoom,
+          (breakfastConfig as any).defaultIncludedBreakfastGuestsPerRoom
+        );
+      }, 0);
       const includedBreakfastQuotaPerMorning = assignedRooms.reduce((sum, assigned) => {
         const rtName = String(assigned.selection?.roomType || assigned.data?.type || "");
         const matchedRt = roomTypesArr.find((rt: any) => rt?.value === rtName);
@@ -2993,13 +3005,22 @@ export async function handleCreateBooking(req: any, res: any) {
           (breakfastConfig as any).defaultIncludedBreakfastGuestsPerRoom
         );
       }, 0);
-      const validatedBreakfastSelections: ValidatedBreakfastSelections | null =
+      let validatedBreakfastSelections: ValidatedBreakfastSelections | null =
         validateBreakfastSelections({
           selections: (body as any).breakfastSelections,
           breakfastConfig: breakfastConfig as any,
           now,
           includedQuotaPerMorning: includedBreakfastQuotaPerMorning
         });
+      const regularValidatedBreakfastSelections: ValidatedBreakfastSelections | null =
+        regularIncludedBreakfastQuotaPerMorning !== includedBreakfastQuotaPerMorning
+          ? validateBreakfastSelections({
+              selections: (body as any).breakfastSelections,
+              breakfastConfig: breakfastConfig as any,
+              now,
+              includedQuotaPerMorning: regularIncludedBreakfastQuotaPerMorning
+            })
+          : validatedBreakfastSelections;
 
       // Per OCT-M4 (2026-10-20, decision #297): rebuild the guest's
       // BR-12 other add-ons from the LIVE catalog.
@@ -3498,7 +3519,7 @@ export async function handleCreateBooking(req: any, res: any) {
         // rich `breakfastSelections` shape; a `null` value
         // means "no breakfast" (the per-stay total is 0).
         const stayHasBreakfast = breakfastSelectionsActive
-          ? validatedBreakfastSelections.hasAny
+          ? Boolean(validatedBreakfastSelections?.hasAny)
           : false;
         // Per BR-08 (decision #238, 2026-10-14 — close-out): the
         // per-stay breakfast total is 0 when the new
@@ -3541,6 +3562,8 @@ export async function handleCreateBooking(req: any, res: any) {
           breakfastTotal: stayBreakfastTotal,
           extraBedTotal: stayExtraBedTotal,
           regularExtraBedTotal: stayRegularExtraBedTotal,
+          promoExtraBedRate: stayPromoExtraBedRate,
+          regularExtraBedRate: stay.extraBedRate,
           subtotal: stayRoomBreakdown.roomSubtotal + stayBreakfastTotal + stayExtraBedTotal
         };
       });
@@ -3571,7 +3594,7 @@ export async function handleCreateBooking(req: any, res: any) {
       // attributes the full selections total to the
       // reservation (no per-stay split — see open item
       // #1 in the spec).
-      const breakfastTotal = validatedBreakfastSelections !== null
+      let breakfastTotal = validatedBreakfastSelections !== null
         ? validatedBreakfastSelections.total
         : roomStayPricing.reduce((sum, stay) => sum + stay.breakfastTotal, 0);
       const extraBedTotal = roomStayPricing.reduce((sum, stay) => sum + stay.extraBedTotal, 0);
@@ -3607,6 +3630,7 @@ export async function handleCreateBooking(req: any, res: any) {
       // if a guest types a code into the corporate booking form.
       let voucherDiscount = 0;
       let appliedVoucherCode = "";
+      let appliedVoucherMeta: { discountType: "percent" | "flat"; discountValue: number } | null = null;
       let voucherUsageUpdate: { ref: any; data: any } | null = null;
       if (voucherCode && !corporateDetails.isCorporate) {
         // Per VOU-01 (2026-08-14, per the canonical spec at
@@ -3683,6 +3707,10 @@ export async function handleCreateBooking(req: any, res: any) {
 
           if (isValid) {
             appliedVoucherCode = formattedCode;
+            appliedVoucherMeta = {
+              discountType: vData.discountType === "percent" ? "percent" : "flat",
+              discountValue: Number(vData.discountValue) || 0
+            };
             // Per DSC (2026-07-31): the percentage step and the clamped
             // `subtotal − senior` subtraction now route through the shared
             // `calculatePercentDiscount` + `calculateVoucherBase` helpers.
@@ -3690,10 +3718,7 @@ export async function handleCreateBooking(req: any, res: any) {
             // `Math.max(..., 0)` clamp.
             const seniorPwdDiscountForVoucher = Math.round(calculatePercentDiscount(subtotal, discountPct));
             const voucherBase = calculateVoucherBase(subtotal, seniorPwdDiscountForVoucher);
-            voucherDiscount = Math.round(calculateVoucherDiscount({
-              discountType: vData.discountType === "percent" ? "percent" : "flat",
-              discountValue: Number(vData.discountValue) || 0
-            }, voucherBase));
+            voucherDiscount = Math.round(calculateVoucherDiscount(appliedVoucherMeta, voucherBase));
 
             // BR-01: defer the usage write until after the read
             // phase so valid voucher bookings do not trip
@@ -3781,6 +3806,9 @@ export async function handleCreateBooking(req: any, res: any) {
       const reservationPromo = roomStayPricing.find((s) => s.winningPromotion)?.winningPromotion ?? null;
       const regularRoomSubtotal = roomStayPricing.reduce((sum, stay) => sum + stay.regularRoomTotal, 0);
       const regularExtraBedTotal = roomStayPricing.reduce((sum, stay) => sum + stay.regularExtraBedTotal, 0);
+      const regularBreakfastTotal = regularValidatedBreakfastSelections !== null
+        ? regularValidatedBreakfastSelections.total
+        : breakfastTotal;
       let effectiveDiscountPct = discountPct;
       let effectiveDiscountType = discountType;
       let effectiveVoucherDiscount = voucherDiscount;
@@ -3794,6 +3822,19 @@ export async function handleCreateBooking(req: any, res: any) {
       let appliedPromotionSnapshot: AppliedPromotionSnapshot | null = null;
 
       if (reservationPromo) {
+        const promoSubtotalForVoucher = roomTotal + breakfastTotal + extraBedTotal;
+        const regularSubtotalForVoucher = regularRoomSubtotal + regularBreakfastTotal + regularExtraBedTotal;
+        const promoVoucherAmount = appliedVoucherMeta
+          ? Math.round(calculateVoucherDiscount(appliedVoucherMeta, promoSubtotalForVoucher))
+          : voucherDiscount;
+        const regularVoucherBase = calculateVoucherBase(
+          regularSubtotalForVoucher,
+          Math.round(calculatePercentDiscount(regularSubtotalForVoucher, discountPct))
+        );
+        const regularVoucherAmount = appliedVoucherMeta
+          ? Math.round(calculateVoucherDiscount(appliedVoucherMeta, regularVoucherBase))
+          : voucherDiscount;
+
         if (discountPct > 0) {
           const bestOfTwo = evaluateSeniorVsPromoBestOfTwo({
             promoRoomSubtotal: roomTotal,
@@ -3801,8 +3842,12 @@ export async function handleCreateBooking(req: any, res: any) {
             promoExtraBedTotal: extraBedTotal,
             regularExtraBedTotal,
             breakfastTotal,
+            promoBreakfastTotal: breakfastTotal,
+            regularBreakfastTotal,
             seniorPct: discountPct,
             voucherAmount: voucherDiscount,
+            promoVoucherAmount,
+            regularVoucherAmount,
             memberPct: appliedMemberDiscountPct,
             allowVoucherStacking: reservationPromo.allowVoucherStacking,
             allowMemberDiscountStacking: reservationPromo.allowMemberDiscountStacking,
@@ -3810,9 +3855,12 @@ export async function handleCreateBooking(req: any, res: any) {
           });
           seniorBestOfTwoWinner = bestOfTwo.winner;
           if (bestOfTwo.winner === "senior") {
+            validatedBreakfastSelections = regularValidatedBreakfastSelections;
+            breakfastTotal = regularBreakfastTotal;
             effectiveRoomTotal = regularRoomSubtotal;
             effectiveExtraBedTotal = regularExtraBedTotal;
             effectiveSubtotal = effectiveRoomTotal + breakfastTotal + effectiveExtraBedTotal;
+            effectiveVoucherDiscount = regularVoucherAmount;
             effectiveRoomLines = roomStayPricing.flatMap((stay, index) =>
               stay.regularRoomBreakdown.roomLines.map((line) => ({
                 ...line,
@@ -3828,6 +3876,8 @@ export async function handleCreateBooking(req: any, res: any) {
               effectiveVoucherDiscount = 0;
               effectiveAppliedVoucherCode = "";
               voucherUsageUpdate = null;
+            } else {
+              effectiveVoucherDiscount = promoVoucherAmount;
             }
             if (!reservationPromo.allowMemberDiscountStacking) {
               effectiveMemberDiscountPct = 0;
@@ -3838,6 +3888,8 @@ export async function handleCreateBooking(req: any, res: any) {
             effectiveVoucherDiscount = 0;
             effectiveAppliedVoucherCode = "";
             voucherUsageUpdate = null;
+          } else {
+            effectiveVoucherDiscount = promoVoucherAmount;
           }
           if (!reservationPromo.allowMemberDiscountStacking) {
             effectiveMemberDiscountPct = 0;
@@ -3891,9 +3943,9 @@ export async function handleCreateBooking(req: any, res: any) {
         memberDiscountPct: effectiveMemberDiscountPct,
         finalTotal: totalPrice
       });
-      const roomStayWeights = roomStayPricing.map((stay) =>
+      const roomStayWeights = roomStayPricing.map((stay, idx) =>
         seniorBestOfTwoWinner === "senior"
-          ? stay.regularRoomTotal + stay.breakfastTotal + stay.regularExtraBedTotal
+          ? stay.regularRoomTotal + (idx === 0 ? breakfastTotal : 0) + stay.regularExtraBedTotal
           : stay.subtotal
       );
       const allocatedChildTotals = allocateRoundedAmount(totalPrice, roomStayWeights);
@@ -3908,11 +3960,15 @@ export async function handleCreateBooking(req: any, res: any) {
         const childRoomTotal = useRegular ? stay.regularRoomTotal : stay.roomTotal;
         const childRoomLines = useRegular ? stay.regularRoomBreakdown.roomLines : stay.roomBreakdown.roomLines;
         const childExtraBedTotal = useRegular ? stay.regularExtraBedTotal : stay.extraBedTotal;
+        const childExtraBedRate = useRegular ? stay.regularExtraBedRate : stay.promoExtraBedRate;
+        const childBreakfastTotal = useRegular ? (index === 0 ? breakfastTotal : 0) : stay.breakfastTotal;
         return {
           ...stay,
           roomTotal: childRoomTotal,
+          breakfastTotal: childBreakfastTotal,
           extraBedTotal: childExtraBedTotal,
-          subtotal: childRoomTotal + stay.breakfastTotal + childExtraBedTotal,
+          extraBedRate: childExtraBedRate,
+          subtotal: childRoomTotal + childBreakfastTotal + childExtraBedTotal,
           totalPrice: allocatedChildTotals[index],
           voucherDiscount: allocatedVoucherDiscounts[index],
           rateBreakdown: {
@@ -4773,7 +4829,7 @@ export async function handleCreateBooking(req: any, res: any) {
             originalTotalPrice: pricingForRoom.subtotal,
             rateBreakdown: pricingForRoom.rateBreakdown,
             voucherDiscount: pricingForRoom.voucherDiscount,
-            ...(appliedPromotionSnapshot
+            ...(appliedPromotionSnapshot && roomStayPricing[bookingIdx]?.winningPromotion
               ? {
                   appliedPromotion: appliedPromotionSnapshot,
                   regularRoomSubtotal: roomStayPricing[bookingIdx]?.regularRoomTotal ?? regularRoomSubtotal
@@ -6025,6 +6081,13 @@ export async function handleCreateWalkin(req: any, res: any) {
       // path at :2479. `staffCreated: true` skips the per-date
       // cut-off: a walk-in creates a NEW booking, so there is no
       // prior selection for the cut-off to lock.
+      const walkinRegularIncludedBreakfastQuotaPerMorning = walkinAssignedRooms.reduce((sum, assigned) => {
+        const matchedRt = roomTypesArr.find((rt: any) => rt?.value === assigned.data?.type);
+        return sum + resolveIncludedBreakfastQuota(
+          matchedRt?.includedBreakfastGuestsPerRoom,
+          (breakfastConfig as any).defaultIncludedBreakfastGuestsPerRoom
+        );
+      }, 0);
       const walkinIncludedBreakfastQuotaPerMorning = walkinAssignedRooms.reduce((sum, assigned) => {
         const matchedRt = roomTypesArr.find((rt: any) => rt?.value === assigned.data?.type);
         const promoForWalkinQuota = selectedWalkinPromo
@@ -6049,7 +6112,7 @@ export async function handleCreateWalkin(req: any, res: any) {
           (breakfastConfig as any).defaultIncludedBreakfastGuestsPerRoom
         );
       }, 0);
-      const validatedWalkinBreakfast: ValidatedBreakfastSelections | null =
+      let validatedWalkinBreakfast: ValidatedBreakfastSelections | null =
         validateBreakfastSelections({
           selections: requestedBreakfastSelections,
           breakfastConfig: breakfastConfig as any,
@@ -6057,6 +6120,17 @@ export async function handleCreateWalkin(req: any, res: any) {
           staffCreated: true,
           includedQuotaPerMorning: walkinIncludedBreakfastQuotaPerMorning
         });
+      const regularValidatedWalkinBreakfast: ValidatedBreakfastSelections | null =
+        walkinRegularIncludedBreakfastQuotaPerMorning !== walkinIncludedBreakfastQuotaPerMorning
+          ? validateBreakfastSelections({
+              selections: requestedBreakfastSelections,
+              breakfastConfig: breakfastConfig as any,
+              now,
+              staffCreated: true,
+              includedQuotaPerMorning: walkinRegularIncludedBreakfastQuotaPerMorning
+            })
+          : validatedWalkinBreakfast;
+      const walkinRegularBreakfastTotal = regularValidatedWalkinBreakfast?.total ?? 0;
       // The walk-in selections are keyed by DATE × GUEST SLOT, not
       // by room, so the whole total is attributed to the FIRST
       // room line (mirroring the public create path's
@@ -6300,11 +6374,17 @@ export async function handleCreateWalkin(req: any, res: any) {
         const lineBreakfastTotal = lineIdx === 0 ? walkinBreakfastTotal : 0;
         // Per EXB-01 (2026-07-31): the extra-bed add-on term.
         // Same shape as the online-create path.
+        const lineRegularExtraBedRate = walkinPerRoomExtraBeds[lineIdx].extraBedRate;
+        const lineRegularExtraBedTotal = calculateExtraBedAddOn({
+          extraBedCount: walkinPerRoomExtraBeds[lineIdx].extraBedCount,
+          extraBedRate: lineRegularExtraBedRate,
+          numNights
+        });
         const walkinPromoExtraBedRate =
-          selectedWalkinPromo?.extraBedRateOverride !== undefined &&
-          selectedWalkinPromo?.extraBedRateOverride !== null
-            ? Number(selectedWalkinPromo.extraBedRateOverride)
-            : walkinPerRoomExtraBeds[lineIdx].extraBedRate;
+          lineRoomBreakdown.winningPromotion?.extraBedRateOverride !== undefined &&
+          lineRoomBreakdown.winningPromotion?.extraBedRateOverride !== null
+            ? Number(lineRoomBreakdown.winningPromotion.extraBedRateOverride)
+            : lineRegularExtraBedRate;
         const lineExtraBedTotal = calculateExtraBedAddOn({
           extraBedCount: walkinPerRoomExtraBeds[lineIdx].extraBedCount,
           extraBedRate: walkinPromoExtraBedRate,
@@ -6315,8 +6395,10 @@ export async function handleCreateWalkin(req: any, res: any) {
           roomTotal: lineRoomBreakdown.roomSubtotal,
           breakfastTotal: lineBreakfastTotal,
           extraBedTotal: lineExtraBedTotal,
+          regularExtraBedTotal: lineRegularExtraBedTotal,
           extraBedCount: walkinPerRoomExtraBeds[lineIdx].extraBedCount,
           extraBedRate: walkinPromoExtraBedRate,
+          regularExtraBedRate: lineRegularExtraBedRate,
           subtotal: lineRoomBreakdown.roomSubtotal + lineBreakfastTotal + lineExtraBedTotal
         };
       });
@@ -6420,10 +6502,12 @@ export async function handleCreateWalkin(req: any, res: any) {
 
       // Per PROMOTIONS.md §Locked Business Rules #2 & #5: never double-stack
       // Senior/PWD (20%) on top of a walk-in promotion — evaluate best-of-two.
+      const walkinAnyPromoMatched = walkinRoomStayPricing.some((line) => Boolean(line.roomBreakdown.winningPromotion));
+      const walkinRegularExtraBedTotal = walkinRoomStayPricing.reduce((sum, line) => sum + line.regularExtraBedTotal, 0);
       let effectiveWalkinDiscountType = discountType;
       let effectiveWalkinDiscountPct = discountPct;
       let walkinSeniorBeatPromo = false;
-      if (selectedWalkinPromo && !hasManualOverride && discountPct > 0) {
+      if (selectedWalkinPromo && walkinAnyPromoMatched && !hasManualOverride && discountPct > 0) {
         const walkinRegularRoomTotal = walkinRoomStayPricing.reduce(
           (sum, line) => sum + (line.roomBreakdown.regularRoomSubtotal ?? line.roomTotal),
           0
@@ -6432,8 +6516,10 @@ export async function handleCreateWalkin(req: any, res: any) {
           promoRoomSubtotal: roomTotal,
           regularRoomSubtotal: walkinRegularRoomTotal,
           promoExtraBedTotal: walkinExtraBedTotal,
-          regularExtraBedTotal: walkinExtraBedTotal,
+          regularExtraBedTotal: walkinRegularExtraBedTotal,
           breakfastTotal,
+          promoBreakfastTotal: breakfastTotal,
+          regularBreakfastTotal: walkinRegularBreakfastTotal,
           seniorPct: discountPct,
           voucherAmount: voucherDiscount,
           memberPct: 0,
@@ -6446,6 +6532,7 @@ export async function handleCreateWalkin(req: any, res: any) {
           effectiveWalkinDiscountType = "";
         } else {
           walkinSeniorBeatPromo = true;
+          validatedWalkinBreakfast = regularValidatedWalkinBreakfast;
         }
       }
 
@@ -6495,6 +6582,15 @@ export async function handleCreateWalkin(req: any, res: any) {
         const effectiveLineRoomTotal = walkinSeniorBeatPromo
           ? (line.roomBreakdown.regularRoomSubtotal ?? line.roomTotal)
           : line.roomTotal;
+        const effectiveLineBreakfastTotal = walkinSeniorBeatPromo
+          ? (lineIdx === 0 ? walkinRegularBreakfastTotal : 0)
+          : line.breakfastTotal;
+        const effectiveLineExtraBedTotal = walkinSeniorBeatPromo
+          ? line.regularExtraBedTotal
+          : line.extraBedTotal;
+        const effectiveLineExtraBedRate = walkinSeniorBeatPromo
+          ? line.regularExtraBedRate
+          : line.extraBedRate;
         const effectiveLineRoomLines = walkinSeniorBeatPromo
           ? calculateSeasonalAwareRoomBreakdown({
               checkIn: checkInDate,
@@ -6507,7 +6603,7 @@ export async function handleCreateWalkin(req: any, res: any) {
           : line.roomBreakdown.roomLines;
         const linePricingSubtotal = walkinOverrideShares
           ? walkinOverrideShares[lineIdx]
-          : effectiveLineRoomTotal + line.breakfastTotal + line.extraBedTotal;
+          : effectiveLineRoomTotal + effectiveLineBreakfastTotal + effectiveLineExtraBedTotal;
         const lineVoucherDiscount = walkinVoucherShares[lineIdx];
         const lineChainInput = hasManualOverride
           ? {
@@ -6522,8 +6618,8 @@ export async function handleCreateWalkin(req: any, res: any) {
             }
           : {
               roomTotal: effectiveLineRoomTotal,
-              breakfastTotal: line.breakfastTotal,
-              extraBedTotal: line.extraBedTotal,
+              breakfastTotal: effectiveLineBreakfastTotal,
+              extraBedTotal: effectiveLineExtraBedTotal,
               seniorPct: effectiveWalkinDiscountPct,
               voucherAmount: lineVoucherDiscount,
               memberPct: 0,
@@ -6535,15 +6631,18 @@ export async function handleCreateWalkin(req: any, res: any) {
         return {
           ...line,
           roomTotal: effectiveLineRoomTotal,
+          breakfastTotal: effectiveLineBreakfastTotal,
+          extraBedTotal: effectiveLineExtraBedTotal,
+          extraBedRate: effectiveLineExtraBedRate,
           pricingSubtotal: linePricingSubtotal,
           voucherDiscount: lineVoucherDiscount,
           totalPrice: lineTotal,
           revenueAllocation: assertBookingRevenueAllocationInvariant(
             {
               roomNet: hasManualOverride ? linePricingSubtotal : effectiveLineRoomTotal,
-              breakfastNet: hasManualOverride ? 0 : line.breakfastTotal,
+              breakfastNet: hasManualOverride ? 0 : effectiveLineBreakfastTotal,
               addOnNet:
-                (hasManualOverride ? 0 : line.extraBedTotal) +
+                (hasManualOverride ? 0 : effectiveLineExtraBedTotal) +
                 (lineIdx === 0 ? walkinOtherAddOnTotal : 0),
               deductionNet: lineChainResult.seniorDeduction + lineChainResult.voucherDeduction,
               totalNet:
@@ -6564,10 +6663,10 @@ export async function handleCreateWalkin(req: any, res: any) {
                 }]
               : effectiveLineRoomLines,
             roomSubtotal: hasManualOverride ? linePricingSubtotal : effectiveLineRoomTotal,
-            breakfastTotal: hasManualOverride ? 0 : line.breakfastTotal,
-            extraBedTotal: hasManualOverride ? 0 : line.extraBedTotal,
+            breakfastTotal: hasManualOverride ? 0 : effectiveLineBreakfastTotal,
+            extraBedTotal: hasManualOverride ? 0 : effectiveLineExtraBedTotal,
             extraBedCount: line.extraBedCount,
-            extraBedRate: line.extraBedRate,
+            extraBedRate: effectiveLineExtraBedRate,
             discountType: effectiveWalkinDiscountType,
             discountPct: effectiveWalkinDiscountPct,
             voucherDiscount: lineVoucherDiscount,
@@ -6666,7 +6765,7 @@ export async function handleCreateWalkin(req: any, res: any) {
         discountRejectionReason: "",
         voucherCode,
         voucherDiscount,
-        ...(selectedWalkinPromo && !walkinSeniorBeatPromo
+        ...(selectedWalkinPromo && walkinAnyPromoMatched && !walkinSeniorBeatPromo
           ? {
               appliedPromotion: buildAppliedPromotionSnapshot({
                 promo: selectedWalkinPromo,
@@ -9158,6 +9257,7 @@ export async function handleCancelBooking(req: any, res: any) {
     const postTransactionAction: "booking-cancelled" | "booking-cancelled-reservation" = isReservationScope
       ? "booking-cancelled-reservation"
       : "booking-cancelled";
+    let actualCancelledRoomCount = 1;
 
     if (isReservationScope) {
       // Per MRB-13 (2026-08-02, per decision #166):
@@ -9228,6 +9328,7 @@ export async function handleCancelBooking(req: any, res: any) {
           cancellableIds.add(child.id);
         }
         const cancelledCount = cancellableIds.size;
+        actualCancelledRoomCount = cancelledCount;
 
         // Per CRL-07 (2026-08-03, per decision #173):
         // the reservation-scope liability snapshot.
@@ -10203,7 +10304,7 @@ export async function handleCancelBooking(req: any, res: any) {
           await sendStaffGuestCancellationTrigger({
             booking: bookingData,
             scope: guestRequestedScope,
-            cancelledCount: guestRequestedScope === "reservation" ? 2 : 1,
+            cancelledCount: actualCancelledRoomCount,
             netCollected,
             retainedAmount,
             policyRefund,
@@ -10779,7 +10880,8 @@ export async function handleAddPayment(req: any, res: any) {
       // total is the current sum plus this new payment.
       const paymentsSnapshot = await transaction.get(paymentsRef);
       const existingPaid = paymentsSnapshot.docs.reduce((sum, docSnap) => {
-        const data = docSnap.data() as { amount?: number };
+        const data = docSnap.data() as { amount?: number; voided?: boolean };
+        if (data.voided === true) return sum;
         return sum + Number(data.amount || 0);
       }, 0);
       const existingPayment = paymentsSnapshot.docs.find((docSnap: any) => docSnap.id === paymentId);
@@ -11450,15 +11552,17 @@ export async function handleAddRefund(req: any, res: any) {
       if (bookingReservationId.length > 0) {
         const paymentsRef = adminDb.collection("reservations").doc(bookingReservationId).collection("payments");
         const paymentsSnapshot = await transaction.get(paymentsRef);
-        netPositivePayments = paymentsSnapshot.docs.reduce(
-          (sum, paymentDoc) => sum + Number(paymentDoc.data().amount || 0),
-          0
-        );
+        netPositivePayments = paymentsSnapshot.docs.reduce((sum, paymentDoc) => {
+          const paymentData = paymentDoc.data();
+          if (paymentData?.voided === true) return sum;
+          return sum + Number(paymentData?.amount || 0);
+        }, 0);
       }
-      const netRefunds = refundsSnapshot.docs.reduce(
-        (sum, refundDoc) => sum + Number(refundDoc.data().amount || 0),
-        0
-      );
+      const netRefunds = refundsSnapshot.docs.reduce((sum, refundDoc) => {
+        const refundData = refundDoc.data();
+        if (refundData?.voided === true) return sum;
+        return sum + Number(refundData?.amount || 0);
+      }, 0);
       // For new reservations, the "refunds" subcollection
       // contains only negative-amount entries (per the
       // writer's contract); for legacy, the "refunds" alias
@@ -12234,7 +12338,9 @@ export async function handleVerifyAndRecordPayment(req: any, res: any) {
         : bookingRef.collection("payments");
       const paymentsSnapshot = await transaction.get(paymentsRef);
       const existingPaid = paymentsSnapshot.docs.reduce((sum: number, docSnap: any) => {
-        return sum + Number(docSnap.data().amount || 0);
+        const paymentData = docSnap.data();
+        if (paymentData?.voided === true) return sum;
+        return sum + Number(paymentData?.amount || 0);
       }, 0);
 
       // Per FOL-05 (2026-08-07, per decision #201): the
@@ -15546,6 +15652,11 @@ export async function handleRescheduleBooking(req: any, res: any) {
       // the server's per-step `Math.round(...)` wrap. The chain
       // returns the post-discount total; the points-redemption
       // deduction is applied separately below (preserved as-is).
+      const rescheduleWinningPromo = (roomBreakdown as any).winningPromotion ?? null;
+      if (rescheduleWinningPromo && !rescheduleWinningPromo.allowMemberDiscountStacking) {
+        appliedMemberDiscountPct = 0;
+      }
+
       const rescheduleChain = calculateDiscountChain({
         roomTotal,
         breakfastTotal,
@@ -15678,6 +15789,11 @@ export async function handleRescheduleBooking(req: any, res: any) {
         otherAddOnSelections: redatedOtherAddOns.selections,
         otherAddOnTotal: redatedOtherAddOns.total,
         hasAnyOtherAddOns: redatedOtherAddOns.total > 0,
+        ...(bookingAppliedPromo && !rescheduleWinningPromo && manualNightlyRate === null
+          ? { appliedPromotion: null, regularRoomSubtotal: null }
+          : rescheduleWinningPromo
+          ? { regularRoomSubtotal: (roomBreakdown as any).regularRoomSubtotal ?? roomTotal }
+          : {}),
         updatedAt: new Date()
       };
 

@@ -85,6 +85,7 @@ interface LedgerEntry {
   amount: number;
   type: string;
   status: string;
+  voided?: boolean;
 }
 
 function r2(value: number): number {
@@ -153,7 +154,8 @@ function toLedgerEntry(data: any): LedgerEntry {
   return {
     amount: toNumber(data.amount),
     type: String(data.type || (toNumber(data.amount) < 0 ? "refund" : "payment")),
-    status: String(data.status || "")
+    status: String(data.status || ""),
+    voided: data.voided === true
   };
 }
 

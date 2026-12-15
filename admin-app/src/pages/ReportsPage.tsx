@@ -416,7 +416,7 @@ export function ReportsPage() {
 
   useEffect(() => {
     const unsubscribe = onSnapshot(collectionGroup(db, "payments"), (snapshot) => {
-      setRawPayments(snapshot.docs.map((paymentDoc) => {
+      setRawPayments(snapshot.docs.filter((paymentDoc) => paymentDoc.data()?.voided !== true).map((paymentDoc) => {
         const data = paymentDoc.data();
         const parentDocumentId = paymentDoc.ref.parent.parent?.id || "";
         const isStoreTender = data.source === "store-order";
@@ -2024,6 +2024,7 @@ export function ReportsPage() {
       allReservationPaymentsSnap.forEach((paymentDoc) => {
         if (!paymentDoc.ref.path.startsWith("reservations/")) return; // legacy handled by per-booking loop above
         const data = paymentDoc.data();
+        if (data.voided === true) return;
         const parentDocumentId = paymentDoc.ref.parent.parent?.id || "";
         const bookingId = String(data.bookingId || parentDocumentId);
         const booking = bookings.find((item) => item.id === bookingId);
@@ -5119,7 +5120,7 @@ function DailyCloseTab({ payments, dailyCloses, currentUser, toDate, isMobile, s
           // truth. If a future refactor
           // extracts a `mapPaymentDoc(doc)`
           // helper, both listeners can use it.
-          const page: ReportPayment[] = snapshot.docs.map((paymentDoc) => {
+          const page: ReportPayment[] = snapshot.docs.filter((paymentDoc) => paymentDoc.data()?.voided !== true).map((paymentDoc) => {
             const data = paymentDoc.data();
             const parentDocumentId = paymentDoc.ref.parent.parent?.id || "";
             const isStoreTender = data.source === "store-order";

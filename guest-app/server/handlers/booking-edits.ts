@@ -21,7 +21,7 @@ import {
 } from "@spark-inn/shared";
 import {
   buildServerAuditEntry,
-  resolveServerAuditActor,
+  serverAuditActor,
   stageServerAuditRow,
 } from "../lib/audit-writer";
 import { BookingValidationError } from "../lib/bookingValidationError";
@@ -92,7 +92,7 @@ export async function handleCreateBookingEditRequest(req: any, res: any) {
   }
 
   try {
-    const staffName = await resolveStaffDisplayName(staff.uid, staff.email || "Staff");
+    const staffName = (await resolveStaffDisplayName(staff.uid)) || staff.email || "Staff";
     const requestRef = adminDb.collection("bookingEditRequests").doc();
     const now = new Date();
     const nowTs = Timestamp.fromDate(now);
@@ -115,16 +115,15 @@ export async function handleCreateBookingEditRequest(req: any, res: any) {
       const bookingRef = adminDb.collection("bookings").doc(data.bookingId);
       const bookingSnap = await transaction.get(bookingRef);
       if (!bookingSnap.exists) {
-        throw new BookingValidationError(404, "Booking not found.", "BOOKING_NOT_FOUND");
+        throw new BookingValidationError("Booking not found.", 404);
       }
 
       const booking = bookingSnap.data() || {};
       const status = String(booking.status || "");
       if (!(BOOKING_EDIT_ALLOWED_STATUSES as readonly string[]).includes(status)) {
         throw new BookingValidationError(
-          400,
           `Bookings with status "${status}" cannot be edited.`,
-          "INVALID_STATUS"
+          400
         );
       }
 
@@ -136,15 +135,32 @@ export async function handleCreateBookingEditRequest(req: any, res: any) {
       const pendingSnap = await transaction.get(pendingQuery);
       if (!pendingSnap.empty) {
         throw new BookingValidationError(
-          409,
           "This booking already has a pending edit request. Withdraw or resolve it first.",
-          "PENDING_EDIT_EXISTS"
+          409
         );
       }
 
       const reservationId = typeof booking.reservationId === "string" && booking.reservationId
         ? booking.reservationId
         : null;
+
+      // Pre-read payment doc (and its attributed booking if different from open room) before any branch writes (FOL-03)
+      let preReadPaymentRef: FirebaseFirestore.DocumentReference | null = null;
+      let preReadPaymentSnap: FirebaseFirestore.DocumentSnapshot | null = null;
+      let preReadAttributedBookingRef: FirebaseFirestore.DocumentReference | null = null;
+      let preReadAttributedBookingSnap: FirebaseFirestore.DocumentSnapshot | null = null;
+      if (data.kind === "payment-correction") {
+        const paymentChanges = data.changes as PaymentCorrectionChanges;
+        preReadPaymentRef = adminDb.doc(paymentChanges.paymentPath);
+        preReadPaymentSnap = await transaction.get(preReadPaymentRef);
+        const attrBookingId = preReadPaymentSnap.exists
+          ? String((preReadPaymentSnap.data() || {}).bookingId || "").trim()
+          : "";
+        if (attrBookingId && attrBookingId !== data.bookingId) {
+          preReadAttributedBookingRef = adminDb.collection("bookings").doc(attrBookingId);
+          preReadAttributedBookingSnap = await transaction.get(preReadAttributedBookingRef);
+        }
+      }
 
       if (data.kind === "booking-edit") {
         const changes = data.changes as BookingEditChanges;
@@ -154,7 +170,7 @@ export async function handleCreateBookingEditRequest(req: any, res: any) {
         const targetCheckOut = changes.checkOut ?? currentCheckOut;
         const targetNights = countNights(targetCheckIn, targetCheckOut);
         if (targetNights < 1) {
-          throw new BookingValidationError(400, "Check-out date must be after check-in date.");
+          throw new BookingValidationError("Check-out date must be after check-in date.", 400);
         }
 
         const currentRoomId = String(booking.roomId || "");
@@ -177,11 +193,11 @@ export async function handleCreateBookingEditRequest(req: any, res: any) {
         if (roomOrDatesChanged) {
           targetRoomSnap = await transaction.get(adminDb.collection("rooms").doc(targetRoomId));
           if (!targetRoomSnap.exists) {
-            throw new BookingValidationError(404, "Target room not found.");
+            throw new BookingValidationError("Target room not found.", 404);
           }
           const targetRoom = targetRoomSnap.data() || {};
           if (targetRoom.isActive === false) {
-            throw new BookingValidationError(400, "Target room is inactive.");
+            throw new BookingValidationError("Target room is inactive.", 400);
           }
           targetRoomNumber = String(targetRoom.roomNumber || targetRoomNumber);
           if (!changes.roomType && targetRoom.type) {
@@ -219,9 +235,8 @@ export async function handleCreateBookingEditRequest(req: any, res: any) {
             const oEnd = toYmd(other.checkOut);
             if (oStart && oEnd && datesOverlap(targetCheckIn, targetCheckOut, oStart, oEnd)) {
               throw new BookingValidationError(
-                409,
                 "Target room already has a conflicting booking in that date range.",
-                "ROOM_CONFLICT"
+                409
               );
             }
           }
@@ -231,9 +246,8 @@ export async function handleCreateBookingEditRequest(req: any, res: any) {
             const bEnd = toYmd(b.endDate || b.toDate);
             if (bStart && bEnd && datesOverlap(targetCheckIn, targetCheckOut, bStart, bEnd)) {
               throw new BookingValidationError(
-                409,
                 "Target room is blocked for that date range.",
-                "ROOM_BLOCKED"
+                409
               );
             }
           }
@@ -427,7 +441,7 @@ export async function handleCreateBookingEditRequest(req: any, res: any) {
             });
           }
 
-          const actor = resolveServerAuditActor(staff.uid, staffName, staff.role);
+          const actor = serverAuditActor(staff, staffName);
           const auditEntry = buildServerAuditEntry({
             action: "bookings.edit-approved",
             targetCollection: "bookings",
@@ -453,26 +467,26 @@ export async function handleCreateBookingEditRequest(req: any, res: any) {
 
       // kind === "payment-correction"
       const changes = data.changes as PaymentCorrectionChanges;
-      const paymentRef = adminDb.doc(changes.paymentPath);
-      const paymentSnap = await transaction.get(paymentRef);
+      const paymentRef = preReadPaymentRef!;
+      const paymentSnap = preReadPaymentSnap!;
       if (!paymentSnap.exists) {
-        throw new BookingValidationError(404, "Target payment record not found.");
+        throw new BookingValidationError("Target payment record not found.", 404);
       }
 
       const paymentData = paymentSnap.data() || {};
       if (paymentData.voided === true) {
-        throw new BookingValidationError(400, "This payment record has already been voided.");
+        throw new BookingValidationError("This payment record has already been voided.", 400);
       }
       const oldAmount = roundToTwoDecimals(Number(paymentData.amount || 0));
       if (oldAmount <= 0) {
-        throw new BookingValidationError(400, "Only positive payment records can be corrected.");
+        throw new BookingValidationError("Only positive payment records can be corrected.", 400);
       }
 
       const pathOk =
         changes.paymentPath.startsWith(`bookings/${data.bookingId}/payments/`) ||
         (reservationId && changes.paymentPath.startsWith(`reservations/${reservationId}/payments/`));
       if (!pathOk) {
-        throw new BookingValidationError(400, "Payment record does not belong to this booking.");
+        throw new BookingValidationError("Payment record does not belong to this booking.", 400);
       }
 
       const newAmount = roundToTwoDecimals(changes.amount);
@@ -545,27 +559,43 @@ export async function handleCreateBookingEditRequest(req: any, res: any) {
           recordedAt: paymentData.recordedAt ?? nowTs,
         });
 
-        const currentPaid = Number(booking.paidAmount || 0);
-        const nextPaid = roundToTwoDecimals(Math.max(0, currentPaid + amountDelta));
-        transaction.update(bookingRef, {
-          paidAmount: nextPaid,
-          updatedAt: nowTs,
-          handledBy: staff.uid,
-          editHistory: FieldValue.arrayUnion({
-            requestId: requestRef.id,
-            kind: "payment-correction",
-            reason: data.reason,
-            priceDelta: amountDelta,
-            summary: `₱${oldAmount.toLocaleString()} (${beforePayment.method}) → ₱${newAmount.toLocaleString()} (${changes.method})`,
-            requestedBy: staff.uid,
-            requestedByName: staffName,
-            approvedBy: staff.uid,
-            approvedByName: staffName,
-            approvedAt: now.toISOString(),
-          }),
-        });
+        const historyEntry = {
+          requestId: requestRef.id,
+          kind: "payment-correction",
+          reason: data.reason,
+          priceDelta: amountDelta,
+          summary: `₱${oldAmount.toLocaleString()} (${beforePayment.method}) → ₱${newAmount.toLocaleString()} (${changes.method})`,
+          requestedBy: staff.uid,
+          requestedByName: staffName,
+          approvedBy: staff.uid,
+          approvedByName: staffName,
+          approvedAt: now.toISOString(),
+        };
+        if (preReadAttributedBookingRef && preReadAttributedBookingSnap?.exists) {
+          const attrPaid = Number((preReadAttributedBookingSnap.data() || {}).paidAmount || 0);
+          transaction.update(preReadAttributedBookingRef, {
+            paidAmount: roundToTwoDecimals(Math.max(0, attrPaid + amountDelta)),
+            updatedAt: nowTs,
+            handledBy: staff.uid,
+            editHistory: FieldValue.arrayUnion(historyEntry),
+          });
+          transaction.update(bookingRef, {
+            updatedAt: nowTs,
+            handledBy: staff.uid,
+            editHistory: FieldValue.arrayUnion(historyEntry),
+          });
+        } else {
+          const currentPaid = Number(booking.paidAmount || 0);
+          const nextPaid = roundToTwoDecimals(Math.max(0, currentPaid + amountDelta));
+          transaction.update(bookingRef, {
+            paidAmount: nextPaid,
+            updatedAt: nowTs,
+            handledBy: staff.uid,
+            editHistory: FieldValue.arrayUnion(historyEntry),
+          });
+        }
 
-        const actor = resolveServerAuditActor(staff.uid, staffName, staff.role);
+        const actor = serverAuditActor(staff, staffName);
         const auditEntry = buildServerAuditEntry({
           action: "bookings.payment-corrected",
           targetCollection: "bookings",
@@ -603,7 +633,7 @@ export async function handleCreateBookingEditRequest(req: any, res: any) {
     });
   } catch (error: any) {
     if (error instanceof BookingValidationError) {
-      return res.status(error.status).json({ success: false, error: error.message, code: error.code });
+      return res.status(error.status).json({ success: false, error: error.message });
     }
     console.error("[booking-edits] create failed:", error?.message || error);
     return res.status(500).json({ success: false, error: error?.message || "Failed to create edit request." });
@@ -622,7 +652,7 @@ export async function handleWithdrawBookingEditRequest(req: any, res: any) {
   }
 
   try {
-    const staffName = await resolveStaffDisplayName(staff.uid, staff.email || "Staff");
+    const staffName = (await resolveStaffDisplayName(staff.uid)) || staff.email || "Staff";
     const now = new Date();
     const nowTs = Timestamp.fromDate(now);
 
@@ -630,14 +660,14 @@ export async function handleWithdrawBookingEditRequest(req: any, res: any) {
       const ref = adminDb.collection("bookingEditRequests").doc(parsed.data.requestId);
       const snap = await transaction.get(ref);
       if (!snap.exists) {
-        throw new BookingValidationError(404, "Edit request not found.");
+        throw new BookingValidationError("Edit request not found.", 404);
       }
       const docData = snap.data() || {};
       if (docData.status !== "pending") {
-        throw new BookingValidationError(400, "Only pending edit requests can be withdrawn.");
+        throw new BookingValidationError("Only pending edit requests can be withdrawn.", 400);
       }
       if (docData.requestedBy !== staff.uid && staff.role !== "admin") {
-        throw new BookingValidationError(403, "Only the requester or an admin can withdraw this request.");
+        throw new BookingValidationError("Only the requester or an admin can withdraw this request.", 403);
       }
       transaction.update(ref, {
         status: "withdrawn",
@@ -673,7 +703,7 @@ export async function handleApproveBookingEditRequest(req: any, res: any) {
   }
 
   try {
-    const staffName = await resolveStaffDisplayName(staff.uid, staff.email || "Admin");
+    const staffName = (await resolveStaffDisplayName(staff.uid)) || staff.email || "Admin";
     const now = new Date();
     const nowTs = Timestamp.fromDate(now);
     const todayKey = now.toISOString().slice(0, 10);
@@ -684,29 +714,47 @@ export async function handleApproveBookingEditRequest(req: any, res: any) {
       const reqRef = adminDb.collection("bookingEditRequests").doc(parsed.data.requestId);
       const reqSnap = await transaction.get(reqRef);
       if (!reqSnap.exists) {
-        throw new BookingValidationError(404, "Edit request not found.");
+        throw new BookingValidationError("Edit request not found.", 404);
       }
       const reqData = reqSnap.data() || {};
       if (reqData.status !== "pending") {
-        throw new BookingValidationError(400, "Edit request is no longer pending.");
+        throw new BookingValidationError("Edit request is no longer pending.", 400);
       }
 
       const bookingId = String(reqData.bookingId || "");
       const bookingRef = adminDb.collection("bookings").doc(bookingId);
       const bookingSnap = await transaction.get(bookingRef);
       if (!bookingSnap.exists) {
-        throw new BookingValidationError(404, "Booking not found.");
+        throw new BookingValidationError("Booking not found.", 404);
       }
 
       const booking = bookingSnap.data() || {};
       const status = String(booking.status || "");
       if (!(BOOKING_EDIT_ALLOWED_STATUSES as readonly string[]).includes(status)) {
-        throw new BookingValidationError(400, `Bookings with status "${status}" cannot be edited.`);
+        throw new BookingValidationError(`Bookings with status "${status}" cannot be edited.`, 400);
       }
 
       const reservationId = typeof booking.reservationId === "string" && booking.reservationId
         ? booking.reservationId
         : null;
+
+      // Pre-read payment doc (and its attributed booking if different from open room) before any branch writes (FOL-03)
+      let preReadPaymentRef: FirebaseFirestore.DocumentReference | null = null;
+      let preReadPaymentSnap: FirebaseFirestore.DocumentSnapshot | null = null;
+      let preReadAttributedBookingRef: FirebaseFirestore.DocumentReference | null = null;
+      let preReadAttributedBookingSnap: FirebaseFirestore.DocumentSnapshot | null = null;
+      if (reqData.kind === "payment-correction") {
+        const paymentChanges = (reqData.changes || {}) as PaymentCorrectionChanges;
+        preReadPaymentRef = adminDb.doc(paymentChanges.paymentPath);
+        preReadPaymentSnap = await transaction.get(preReadPaymentRef);
+        const attrBookingId = preReadPaymentSnap.exists
+          ? String((preReadPaymentSnap.data() || {}).bookingId || "").trim()
+          : "";
+        if (attrBookingId && attrBookingId !== bookingId) {
+          preReadAttributedBookingRef = adminDb.collection("bookings").doc(attrBookingId);
+          preReadAttributedBookingSnap = await transaction.get(preReadAttributedBookingRef);
+        }
+      }
 
       if (reqData.kind === "booking-edit") {
         const changes = (reqData.changes || {}) as BookingEditChanges;
@@ -716,7 +764,7 @@ export async function handleApproveBookingEditRequest(req: any, res: any) {
         const targetCheckOut = changes.checkOut ?? currentCheckOut;
         const targetNights = countNights(targetCheckIn, targetCheckOut);
         if (targetNights < 1) {
-          throw new BookingValidationError(400, "Check-out date must be after check-in date.");
+          throw new BookingValidationError("Check-out date must be after check-in date.", 400);
         }
 
         const currentRoomId = String(booking.roomId || "");
@@ -738,11 +786,11 @@ export async function handleApproveBookingEditRequest(req: any, res: any) {
         if (roomOrDatesChanged) {
           targetRoomSnap = await transaction.get(adminDb.collection("rooms").doc(targetRoomId));
           if (!targetRoomSnap.exists) {
-            throw new BookingValidationError(404, "Target room not found.");
+            throw new BookingValidationError("Target room not found.", 404);
           }
           const targetRoom = targetRoomSnap.data() || {};
           if (targetRoom.isActive === false) {
-            throw new BookingValidationError(400, "Target room is inactive.");
+            throw new BookingValidationError("Target room is inactive.", 400);
           }
           targetRoomNumber = String(targetRoom.roomNumber || targetRoomNumber);
           if (!changes.roomType && targetRoom.type) {
@@ -780,9 +828,8 @@ export async function handleApproveBookingEditRequest(req: any, res: any) {
             const oEnd = toYmd(other.checkOut);
             if (oStart && oEnd && datesOverlap(targetCheckIn, targetCheckOut, oStart, oEnd)) {
               throw new BookingValidationError(
-                409,
                 "Target room already has a conflicting booking in that date range.",
-                "ROOM_CONFLICT"
+                409
               );
             }
           }
@@ -792,9 +839,8 @@ export async function handleApproveBookingEditRequest(req: any, res: any) {
             const bEnd = toYmd(b.endDate || b.toDate);
             if (bStart && bEnd && datesOverlap(targetCheckIn, targetCheckOut, bStart, bEnd)) {
               throw new BookingValidationError(
-                409,
                 "Target room is blocked for that date range.",
-                "ROOM_BLOCKED"
+                409
               );
             }
           }
@@ -970,7 +1016,7 @@ export async function handleApproveBookingEditRequest(req: any, res: any) {
           updatedAt: nowTs,
         });
 
-        const actor = resolveServerAuditActor(staff.uid, staffName, staff.role);
+        const actor = serverAuditActor(staff, staffName);
         const auditEntry = buildServerAuditEntry({
           action: "bookings.edit-approved",
           targetCollection: "bookings",
@@ -993,15 +1039,15 @@ export async function handleApproveBookingEditRequest(req: any, res: any) {
 
       // kind === "payment-correction"
       const changes = (reqData.changes || {}) as PaymentCorrectionChanges;
-      const paymentRef = adminDb.doc(changes.paymentPath);
-      const paymentSnap = await transaction.get(paymentRef);
+      const paymentRef = preReadPaymentRef!;
+      const paymentSnap = preReadPaymentSnap!;
       if (!paymentSnap.exists) {
-        throw new BookingValidationError(404, "Target payment record not found.");
+        throw new BookingValidationError("Target payment record not found.", 404);
       }
 
       const paymentData = paymentSnap.data() || {};
       if (paymentData.voided === true) {
-        throw new BookingValidationError(400, "This payment record has already been voided.");
+        throw new BookingValidationError("This payment record has already been voided.", 400);
       }
       const oldAmount = roundToTwoDecimals(Number(paymentData.amount || 0));
       const newAmount = roundToTwoDecimals(changes.amount);
@@ -1030,25 +1076,41 @@ export async function handleApproveBookingEditRequest(req: any, res: any) {
         recordedAt: paymentData.recordedAt ?? nowTs,
       });
 
-      const currentPaid = Number(booking.paidAmount || 0);
-      const nextPaid = roundToTwoDecimals(Math.max(0, currentPaid + amountDelta));
-      transaction.update(bookingRef, {
-        paidAmount: nextPaid,
-        updatedAt: nowTs,
-        handledBy: staff.uid,
-        editHistory: FieldValue.arrayUnion({
-          requestId: reqSnap.id,
-          kind: "payment-correction",
-          reason: String(reqData.reason || ""),
-          priceDelta: amountDelta,
-          summary: `₱${oldAmount.toLocaleString()} (${String(paymentData.method || "")}) → ₱${newAmount.toLocaleString()} (${changes.method})`,
-          requestedBy: String(reqData.requestedBy || ""),
-          requestedByName: String(reqData.requestedByName || "Staff"),
-          approvedBy: staff.uid,
-          approvedByName: staffName,
-          approvedAt: now.toISOString(),
-        }),
-      });
+      const historyEntry = {
+        requestId: reqSnap.id,
+        kind: "payment-correction",
+        reason: String(reqData.reason || ""),
+        priceDelta: amountDelta,
+        summary: `₱${oldAmount.toLocaleString()} (${String(paymentData.method || "")}) → ₱${newAmount.toLocaleString()} (${changes.method})`,
+        requestedBy: String(reqData.requestedBy || ""),
+        requestedByName: String(reqData.requestedByName || "Staff"),
+        approvedBy: staff.uid,
+        approvedByName: staffName,
+        approvedAt: now.toISOString(),
+      };
+      if (preReadAttributedBookingRef && preReadAttributedBookingSnap?.exists) {
+        const attrPaid = Number((preReadAttributedBookingSnap.data() || {}).paidAmount || 0);
+        transaction.update(preReadAttributedBookingRef, {
+          paidAmount: roundToTwoDecimals(Math.max(0, attrPaid + amountDelta)),
+          updatedAt: nowTs,
+          handledBy: staff.uid,
+          editHistory: FieldValue.arrayUnion(historyEntry),
+        });
+        transaction.update(bookingRef, {
+          updatedAt: nowTs,
+          handledBy: staff.uid,
+          editHistory: FieldValue.arrayUnion(historyEntry),
+        });
+      } else {
+        const currentPaid = Number(booking.paidAmount || 0);
+        const nextPaid = roundToTwoDecimals(Math.max(0, currentPaid + amountDelta));
+        transaction.update(bookingRef, {
+          paidAmount: nextPaid,
+          updatedAt: nowTs,
+          handledBy: staff.uid,
+          editHistory: FieldValue.arrayUnion(historyEntry),
+        });
+      }
 
       transaction.update(reqRef, {
         status: "approved",
@@ -1058,7 +1120,7 @@ export async function handleApproveBookingEditRequest(req: any, res: any) {
         updatedAt: nowTs,
       });
 
-      const actor = resolveServerAuditActor(staff.uid, staffName, staff.role);
+      const actor = serverAuditActor(staff, staffName);
       const auditEntry = buildServerAuditEntry({
         action: "bookings.payment-corrected",
         targetCollection: "bookings",
@@ -1091,7 +1153,7 @@ export async function handleApproveBookingEditRequest(req: any, res: any) {
     });
   } catch (error: any) {
     if (error instanceof BookingValidationError) {
-      return res.status(error.status).json({ success: false, error: error.message, code: error.code });
+      return res.status(error.status).json({ success: false, error: error.message });
     }
     console.error("[booking-edits] approve failed:", error?.message || error);
     return res.status(500).json({ success: false, error: error?.message || "Failed to approve edit request." });
@@ -1116,7 +1178,7 @@ export async function handleRejectBookingEditRequest(req: any, res: any) {
   }
 
   try {
-    const staffName = await resolveStaffDisplayName(staff.uid, staff.email || "Admin");
+    const staffName = (await resolveStaffDisplayName(staff.uid)) || staff.email || "Admin";
     const now = new Date();
     const nowTs = Timestamp.fromDate(now);
 
@@ -1124,11 +1186,11 @@ export async function handleRejectBookingEditRequest(req: any, res: any) {
       const ref = adminDb.collection("bookingEditRequests").doc(parsed.data.requestId);
       const snap = await transaction.get(ref);
       if (!snap.exists) {
-        throw new BookingValidationError(404, "Edit request not found.");
+        throw new BookingValidationError("Edit request not found.", 404);
       }
       const docData = snap.data() || {};
       if (docData.status !== "pending") {
-        throw new BookingValidationError(400, "Only pending edit requests can be rejected.");
+        throw new BookingValidationError("Only pending edit requests can be rejected.", 400);
       }
       transaction.update(ref, {
         status: "rejected",
@@ -1166,10 +1228,18 @@ async function sendOptionalEditGuestEmail(
     if (!snap.exists) return false;
     const bookingData = { id: snap.id, ...(snap.data() || {}) };
     if (reservationId) {
-      const view = await buildReservationEmailView(reservationId);
-      if (view) {
-        await sendBookingTrigger("booking-rescheduled", view);
-        return true;
+      const [resSnap, childrenSnap] = await Promise.all([
+        adminDb.collection("reservations").doc(reservationId).get(),
+        adminDb.collection("bookings").where("reservationId", "==", reservationId).get(),
+      ]);
+      if (resSnap.exists && !childrenSnap.empty) {
+        const resData = { id: resSnap.id, ...(resSnap.data() || {}) };
+        const childrenData = childrenSnap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }));
+        const view = buildReservationEmailView(resData, childrenData);
+        if (view) {
+          await sendBookingTrigger("booking-rescheduled", view);
+          return true;
+        }
       }
     }
     await sendBookingTrigger("booking-rescheduled", bookingData);

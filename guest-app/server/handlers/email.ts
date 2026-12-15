@@ -3180,7 +3180,7 @@ export async function handleEmailTrigger(req: VercelRequest, res: VercelResponse
       try {
         const staffUid = String((req as any).staff?.uid || "");
         const staffEmail = String((req as any).staff?.email || "Staff");
-        const sentByName = staffUid ? await resolveStaffDisplayName(staffUid, staffEmail) : staffEmail;
+        const sentByName = (staffUid ? await resolveStaffDisplayName(staffUid) : "") || staffEmail;
         await adminDb
           .collection("bookings")
           .doc(String(booking.id))

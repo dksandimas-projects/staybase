@@ -2302,20 +2302,35 @@ export function BookingsPage() {
   const walkinIncludedBreakfastQuota = useMemo(() => {
     const hotelDefault = Number((breakfastConfig as any)?.defaultIncludedBreakfastGuestsPerRoom || 0);
     if (walkinRoomStays.length === 0) {
-      return selectedWalkinPromo ? selectedWalkinPromo.includedBreakfastGuestsPerRoom : hotelDefault;
+      return hotelDefault;
     }
     return walkinRoomStays.reduce((sum, stay) => {
-      if (selectedWalkinPromo) {
-        return sum + Math.max(0, Number(selectedWalkinPromo.includedBreakfastGuestsPerRoom) || 0);
+      const stayRoom = rooms.find((r) => r.roomNumber === stay.roomNumber);
+      const rt = roomTypes.find((t) => t.value === (stayRoom?.type || stay.roomType));
+      if (selectedWalkinPromo && rt && checkInDate && checkOutDate) {
+        const bd = calculateSeasonalAwareRoomBreakdown({
+          checkIn: `${checkInDate}T00:00:00Z`,
+          checkOut: `${checkOutDate}T00:00:00Z`,
+          roomType: rt.value,
+          baseRate: rt.pricePerNight,
+          weekendRate: rt.weekendRate,
+          seasonalRateOverrides,
+          promotions: [selectedWalkinPromo],
+          todayIso: walkinTodayIso,
+          selectedPromotionId: selectedWalkinPromo.id,
+          includeLinkOnly: true
+        });
+        if (bd.winningPromotion) {
+          return sum + Math.max(0, Number(bd.winningPromotion.includedBreakfastGuestsPerRoom) || 0);
+        }
       }
-      const rt = roomTypes.find((t) => t.value === stay.roomType);
       const override = rt?.includedBreakfastGuestsPerRoom;
       const quota = typeof override === "number" && Number.isFinite(override) && override >= 0
         ? Math.floor(override)
         : hotelDefault;
       return sum + quota;
     }, 0);
-  }, [breakfastConfig, walkinRoomStays, roomTypes, selectedWalkinPromo]);
+  }, [breakfastConfig, walkinRoomStays, rooms, roomTypes, selectedWalkinPromo, checkInDate, checkOutDate, seasonalRateOverrides, walkinTodayIso]);
   const totalPrice = roomChargeTotal + breakfastAddOn;
 
   // Table Columns Setup
@@ -7878,7 +7893,7 @@ export function BookingsPage() {
                           </button>
                         )}
 
-                        {!selectedReservationContext && selectedBooking.reservationId && RESCHEDULABLE_STATUSES.includes(selectedBooking.status) && !showAddRoomForm && (
+                        {selectedBooking.reservationId && RESCHEDULABLE_STATUSES.includes(selectedBooking.status) && !showAddRoomForm && (
                           <button
                             type="button"
                             onClick={() => {
