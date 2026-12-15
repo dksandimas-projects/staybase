@@ -5229,9 +5229,16 @@ export function AdminProvider({ children, idleTimeoutMs }: { children: ReactNode
     }
     try {
       const uid = currentUser?.uid || "admin";
+      const sanitized = Object.fromEntries(
+        Object.entries({
+          ...parsed.data,
+          posterImageUrl: parsed.data.posterImageUrl || "",
+          discountValue: parsed.data.discountValue ?? null,
+          extraBedRateOverride: parsed.data.extraBedRateOverride ?? null,
+        }).filter(([, value]) => value !== undefined)
+      );
       const payload = {
-        ...parsed.data,
-        posterImageUrl: parsed.data.posterImageUrl || "",
+        ...sanitized,
         createdAt: serverTimestamp(),
         createdBy: uid,
         updatedAt: serverTimestamp(),
@@ -5294,9 +5301,16 @@ export function AdminProvider({ children, idleTimeoutMs }: { children: ReactNode
       return { success: false, error: `A promotion with slug "${parsed.data.slug}" already exists.` };
     }
     try {
+      const sanitized = Object.fromEntries(
+        Object.entries({
+          ...parsed.data,
+          posterImageUrl: parsed.data.posterImageUrl || "",
+          discountValue: parsed.data.discountValue ?? null,
+          extraBedRateOverride: parsed.data.extraBedRateOverride ?? null,
+        }).filter(([, value]) => value !== undefined)
+      );
       await updateDoc(doc(db, "promotions", id), {
-        ...parsed.data,
-        posterImageUrl: parsed.data.posterImageUrl || "",
+        ...sanitized,
         updatedAt: serverTimestamp(),
         updatedBy: currentUser?.uid || "admin",
       });
