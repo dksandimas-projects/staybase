@@ -176,7 +176,12 @@ import {
   buildAuditEntry,
   type AuditAction,
   normalizeEmailTriggersMap,
-  type EmailTriggersMap
+  type EmailTriggersMap,
+  normalizePromotion,
+  PromotionWriteSchema,
+  type Promotion,
+  type PromotionWriteInput,
+  type AppliedPromotionSnapshot
 } from "@spark-inn/shared";
 import config from "@config";
 import { auth } from "../firebase/auth";
@@ -448,6 +453,8 @@ export interface Booking {
   discountRejectionReason: string;
   voucherCode: string;
   voucherDiscount: number;
+  appliedPromotion?: AppliedPromotionSnapshot | null;
+  regularRoomSubtotal?: number | null;
   isCorporate: boolean;
   corporateCode: string;
   companyName: string;
@@ -1201,6 +1208,12 @@ export interface AdminContextType {
   addVoucher: (voucher: Omit<Voucher, "id" | "createdAt" | "usageCount">) => Promise<{ success: boolean; error?: string }>;
   updateVoucher: (voucherId: string, voucher: Omit<Voucher, "id" | "code" | "createdAt" | "createdBy" | "usageCount">) => Promise<{ success: boolean; error?: string }>;
   toggleVoucherActive: (voucherId: string) => void;
+  promotions: Promotion[];
+  promotionsLoading: boolean;
+  createPromotion: (input: PromotionWriteInput) => Promise<{ success: boolean; id?: string; error?: string }>;
+  updatePromotion: (id: string, input: Partial<PromotionWriteInput>) => Promise<{ success: boolean; error?: string }>;
+  deletePromotion: (id: string) => Promise<{ success: boolean; error?: string }>;
+  uploadPromotionPoster: (promoId: string, file: File) => Promise<string>;
   corporateCodes: CorporateCode[];
   addCorporateCode: (code: CorporateCode) => Promise<{ success: boolean; error?: string }>;
   updateCorporateCode: (code: string, updates: Omit<CorporateCode, "code" | "createdAt" | "createdBy" | "usageCount" | "linkedInquiryId">) => Promise<{ success: boolean; error?: string }>;
@@ -2583,6 +2596,12 @@ export function AdminProvider({ children, idleTimeoutMs }: { children: ReactNode
             discountRejectionReason: data.discountRejectionReason || "",
             voucherCode: data.voucherCode || "",
             voucherDiscount: data.voucherDiscount || 0,
+            appliedPromotion: (data.appliedPromotion && typeof data.appliedPromotion === "object")
+              ? (data.appliedPromotion as AppliedPromotionSnapshot)
+              : null,
+            regularRoomSubtotal: typeof data.regularRoomSubtotal === "number" && Number.isFinite(data.regularRoomSubtotal)
+              ? data.regularRoomSubtotal
+              : null,
             isCorporate: !!data.isCorporate,
             corporateCode: data.corporateCode || "",
             companyName: data.companyName || "",
@@ -4615,6 +4634,7 @@ export function AdminProvider({ children, idleTimeoutMs }: { children: ReactNode
           // per room under one reservation header. Omitted for a
           // single-room booking, which keeps the historical body shape.
           ...(input.rooms && input.rooms.length > 1 ? { rooms: input.rooms } : {}),
+          ...((input as any).promotionId ? { promotionId: String((input as any).promotionId).trim() } : {}),
           checkIn: input.checkIn,
           checkOut: input.checkOut,
           guests: input.numGuests,
@@ -5116,6 +5136,217 @@ export function AdminProvider({ children, idleTimeoutMs }: { children: ReactNode
 
   // Corporate Inquiries — live from Firestore
   const [corporateInquiries, setCorporateInquiries] = useState<CorporateInquiry[]>([]);
+
+  // Promotional Campaigns — live from Firestore (PRM-05)
+  const [promotions, setPromotions] = useState<Promotion[]>([]);
+  const [promotionsLoading, setPromotionsLoading] = useState(true);
+
+  useEffect(() => {
+    const uid = currentUser?.uid;
+    if (!uid) {
+      setPromotions([]);
+      setPromotionsLoading(false);
+      return;
+    }
+    let cancelled = false;
+    let unsubscribe: (() => void) | undefined;
+    setPromotionsLoading(true);
+    void auth.currentUser?.getIdToken(true)
+      .then(() => {
+        if (cancelled) return;
+        unsubscribe = onSnapshot(
+          collection(db, "promotions"),
+          (snapshot) => {
+            const list: Promotion[] = [];
+            snapshot.forEach((docSnap) => {
+              const parsed = normalizePromotion(docSnap.id, docSnap.data());
+              if (parsed) list.push(parsed);
+            });
+            list.sort((a, b) => {
+              if (b.priority !== a.priority) return b.priority - a.priority;
+              const ua = typeof a.updatedAt === "string" ? a.updatedAt : "";
+              const ub = typeof b.updatedAt === "string" ? b.updatedAt : "";
+              return ub.localeCompare(ua);
+            });
+            setPromotions(list);
+            setPromotionsLoading(false);
+          },
+          (error) => {
+            console.error("Error listening to promotions collection:", error);
+            setPromotionsLoading(false);
+          }
+        );
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          console.error("Promotions token refresh failed:", err);
+          setPromotionsLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+      if (unsubscribe) unsubscribe();
+    };
+  }, [currentUser?.uid]);
+
+  const writePromotionAudit = async (
+    action: Extract<AuditAction, "promotions.create" | "promotions.update" | "promotions.delete">,
+    targetId: string,
+    before: Record<string, unknown> | null,
+    after: Record<string, unknown> | null
+  ) => {
+    try {
+      const entry = buildAuditEntry({
+        action,
+        targetCollection: "promotions",
+        targetId,
+        before,
+        after,
+        actor: currentUser?.uid || "staff",
+        actorName: currentStaffName(),
+        source: "client",
+        reason: null,
+      });
+      await addDoc(collection(db, "auditLogs"), {
+        ...entry,
+        timestamp: serverTimestamp(),
+      });
+    } catch (err) {
+      console.warn("promotions audit row write failed", err);
+    }
+  };
+
+  const createPromotion = async (
+    input: PromotionWriteInput
+  ): Promise<{ success: boolean; id?: string; error?: string }> => {
+    const parsed = PromotionWriteSchema.safeParse(input);
+    if (!parsed.success) {
+      return { success: false, error: parsed.error.issues[0]?.message || "Invalid promotion fields." };
+    }
+    const existingSlug = promotions.some((p) => p.slug === parsed.data.slug);
+    if (existingSlug) {
+      return { success: false, error: `A promotion with slug "${parsed.data.slug}" already exists.` };
+    }
+    try {
+      const uid = currentUser?.uid || "admin";
+      const payload = {
+        ...parsed.data,
+        posterImageUrl: parsed.data.posterImageUrl || "",
+        createdAt: serverTimestamp(),
+        createdBy: uid,
+        updatedAt: serverTimestamp(),
+        updatedBy: uid,
+      };
+      const ref = await addDoc(collection(db, "promotions"), payload);
+      await writePromotionAudit("promotions.create", ref.id, null, {
+        name: parsed.data.name,
+        slug: parsed.data.slug,
+        status: parsed.data.status,
+      });
+      return { success: true, id: ref.id };
+    } catch (err: any) {
+      return { success: false, error: err?.message || "Failed to create promotion." };
+    }
+  };
+
+  const updatePromotion = async (
+    id: string,
+    input: Partial<PromotionWriteInput>
+  ): Promise<{ success: boolean; error?: string }> => {
+    const existing = promotions.find((p) => p.id === id);
+    if (!existing) return { success: false, error: "Promotion not found." };
+    const merged: PromotionWriteInput = {
+      name: input.name ?? existing.name,
+      slug: input.slug ?? existing.slug,
+      tagline: input.tagline ?? existing.tagline,
+      badgeLabel: input.badgeLabel ?? existing.badgeLabel,
+      termsText: input.termsText ?? existing.termsText,
+      posterImageUrl: input.posterImageUrl !== undefined ? input.posterImageUrl : (existing.posterImageUrl ?? ""),
+      status: input.status ?? existing.status,
+      showOnHomepage: input.showOnHomepage ?? existing.showOnHomepage,
+      applicationMode: input.applicationMode ?? existing.applicationMode,
+      bookingStartDate: input.bookingStartDate ?? existing.bookingStartDate,
+      bookingEndDate: input.bookingEndDate ?? existing.bookingEndDate,
+      stayStartDate: input.stayStartDate ?? existing.stayStartDate,
+      stayEndDate: input.stayEndDate ?? existing.stayEndDate,
+      pricingType: input.pricingType ?? existing.pricingType,
+      rateByRoomType: input.rateByRoomType ?? existing.rateByRoomType,
+      discountValue: input.discountValue !== undefined ? input.discountValue : existing.discountValue,
+      applicableRoomTypes: input.applicableRoomTypes ?? existing.applicableRoomTypes,
+      extraBedRateOverride:
+        input.extraBedRateOverride !== undefined ? input.extraBedRateOverride : existing.extraBedRateOverride ?? null,
+      includedBreakfastGuestsPerRoom:
+        input.includedBreakfastGuestsPerRoom ?? existing.includedBreakfastGuestsPerRoom,
+      allowVoucherStacking: input.allowVoucherStacking ?? existing.allowVoucherStacking,
+      allowMemberDiscountStacking: input.allowMemberDiscountStacking ?? existing.allowMemberDiscountStacking,
+      allowWalkIn: input.allowWalkIn ?? existing.allowWalkIn,
+      beatsSeasonalOverride: input.beatsSeasonalOverride ?? existing.beatsSeasonalOverride,
+      repriceOnRescheduleOutsideWindow:
+        input.repriceOnRescheduleOutsideWindow ?? existing.repriceOnRescheduleOutsideWindow,
+      priority: input.priority ?? existing.priority,
+    };
+    const parsed = PromotionWriteSchema.safeParse(merged);
+    if (!parsed.success) {
+      return { success: false, error: parsed.error.issues[0]?.message || "Invalid promotion fields." };
+    }
+    const slugConflict = promotions.some((p) => p.id !== id && p.slug === parsed.data.slug);
+    if (slugConflict) {
+      return { success: false, error: `A promotion with slug "${parsed.data.slug}" already exists.` };
+    }
+    try {
+      await updateDoc(doc(db, "promotions", id), {
+        ...parsed.data,
+        posterImageUrl: parsed.data.posterImageUrl || "",
+        updatedAt: serverTimestamp(),
+        updatedBy: currentUser?.uid || "admin",
+      });
+      await writePromotionAudit(
+        "promotions.update",
+        id,
+        { name: existing.name, status: existing.status },
+        { name: parsed.data.name, status: parsed.data.status }
+      );
+      return { success: true };
+    } catch (err: any) {
+      return { success: false, error: err?.message || "Failed to update promotion." };
+    }
+  };
+
+  const deletePromotion = async (id: string): Promise<{ success: boolean; error?: string }> => {
+    const existing = promotions.find((p) => p.id === id);
+    if (!existing) return { success: false, error: "Promotion not found." };
+    const referenced = bookings.some((b) => b.appliedPromotion?.promotionId === id);
+    if (referenced) {
+      return {
+        success: false,
+        error: "This promotion is referenced by existing bookings. Pause it instead of deleting.",
+      };
+    }
+    try {
+      await deleteDoc(doc(db, "promotions", id));
+      await writePromotionAudit(
+        "promotions.delete",
+        id,
+        { name: existing.name, slug: existing.slug, status: existing.status },
+        null
+      );
+      return { success: true };
+    } catch (err: any) {
+      return { success: false, error: err?.message || "Failed to delete promotion." };
+    }
+  };
+
+  const uploadPromotionPoster = async (promoId: string, file: File): Promise<string> => {
+    const compressed = await compressImageFile(file, {
+      maxWidth: 1600,
+      maxHeight: 1600,
+      quality: 0.85,
+    });
+    const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+    const ref = storageRef(storage, `promotions/${promoId}/${Date.now()}-${safeName}`);
+    await uploadBytes(ref, compressed.file);
+    return await getDownloadURL(ref);
+  };
 
   useEffect(() => {
     if (!currentUser) return;
@@ -9735,6 +9966,12 @@ adminPreviousCallRoomIdRef.current = nextCall?.roomId ?? null;
         roomsLoading,
         ratesLoading: settingsLoading || vouchersLoading,
         settingsLoading,
+        promotions,
+        promotionsLoading,
+        createPromotion,
+        updatePromotion,
+        deletePromotion,
+        uploadPromotionPoster,
         sendPasswordReset,
         signIn,
         signOut,

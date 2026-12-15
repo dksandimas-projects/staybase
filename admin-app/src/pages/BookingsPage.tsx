@@ -26,6 +26,8 @@ import {
   type PaymentMethodConfig,
   type Reservation,
   calculateSeasonalAwareRoomBreakdown,
+  getDateKeyInTimezone,
+  isPromotionActiveForBookingDate,
   calculateVoucherDiscount,
   calculatePercentDiscount,
   calculateVoucherBase,
@@ -875,6 +877,7 @@ export function BookingsPage() {
     approveBookingEditRequest,
     rejectBookingEditRequest,
     vouchers,
+    promotions,
     corporateCodes,
     paymentMethods,
     bookingSources,
@@ -1771,6 +1774,7 @@ export function BookingsPage() {
   const [priceOverride, setPriceOverride] = useState("");
   const [walkinDiscountType, setWalkinDiscountType] = useState<"" | "senior" | "pwd">("");
   const [walkinVoucherCode, setWalkinVoucherCode] = useState("");
+  const [walkinPromotionId, setWalkinPromotionId] = useState("");
   // Per feat/staff-special-requests-capture (2026-08-21):
   // the walk-in modal captures requests received at the
   // counter (front desk types on the guest's behalf). The
@@ -2177,6 +2181,22 @@ export function BookingsPage() {
   // sum across every room stay, each priced against its own type — the
   // same shape the server computes, so the preview the desk sees before
   // confirming matches what gets written.
+  const walkinTodayIso = getDateKeyInTimezone(String(hotelConfig?.timezone || "Asia/Manila"));
+  const eligibleWalkinPromotions = useMemo(
+    () =>
+      (promotions || []).filter(
+        (p) =>
+          p.status === "active" &&
+          p.allowWalkIn &&
+          isPromotionActiveForBookingDate(p, walkinTodayIso)
+      ),
+    [promotions, walkinTodayIso]
+  );
+  const selectedWalkinPromo = useMemo(
+    () => eligibleWalkinPromotions.find((p) => p.id === walkinPromotionId) ?? null,
+    [eligibleWalkinPromotions, walkinPromotionId]
+  );
+
   const walkinRoomChargeTotals = walkinRoomStays.map((stay) => {
     const stayRoom = rooms.find((r) => r.roomNumber === stay.roomNumber);
     const stayType = roomTypes.find((t) => t.value === (stayRoom?.type || stay.roomType));
@@ -2187,7 +2207,15 @@ export function BookingsPage() {
       roomType: stayType.value,
       baseRate: stayType.pricePerNight,
       weekendRate: stayType.weekendRate,
-      seasonalRateOverrides
+      seasonalRateOverrides,
+      ...(selectedWalkinPromo
+        ? {
+            promotions: [selectedWalkinPromo],
+            todayIso: walkinTodayIso,
+            selectedPromotionId: selectedWalkinPromo.id,
+            includeLinkOnly: true
+          }
+        : {})
     });
   });
   const roomChargeTotal = walkinRoomChargeTotals.reduce((sum, amount) => sum + amount, 0);
@@ -2273,8 +2301,13 @@ export function BookingsPage() {
   const breakfastAddOn = walkinBreakfast?.breakfastTotal || 0;
   const walkinIncludedBreakfastQuota = useMemo(() => {
     const hotelDefault = Number((breakfastConfig as any)?.defaultIncludedBreakfastGuestsPerRoom || 0);
-    if (walkinRoomStays.length === 0) return hotelDefault;
+    if (walkinRoomStays.length === 0) {
+      return selectedWalkinPromo ? selectedWalkinPromo.includedBreakfastGuestsPerRoom : hotelDefault;
+    }
     return walkinRoomStays.reduce((sum, stay) => {
+      if (selectedWalkinPromo) {
+        return sum + Math.max(0, Number(selectedWalkinPromo.includedBreakfastGuestsPerRoom) || 0);
+      }
       const rt = roomTypes.find((t) => t.value === stay.roomType);
       const override = rt?.includedBreakfastGuestsPerRoom;
       const quota = typeof override === "number" && Number.isFinite(override) && override >= 0
@@ -2282,7 +2315,7 @@ export function BookingsPage() {
         : hotelDefault;
       return sum + quota;
     }, 0);
-  }, [breakfastConfig, walkinRoomStays, roomTypes]);
+  }, [breakfastConfig, walkinRoomStays, roomTypes, selectedWalkinPromo]);
   const totalPrice = roomChargeTotal + breakfastAddOn;
 
   // Table Columns Setup
@@ -4814,6 +4847,18 @@ export function BookingsPage() {
           drawAmountRow(`${discountLabel} (${b.discountPct}%)`, `-${formatAmount(discountAmount)}`, { muted: true });
         }
 
+        if (b.appliedPromotion) {
+          const promoSavings = Math.max(
+            0,
+            Number(b.appliedPromotion.regularRoomSubtotal || 0) - Number(b.appliedPromotion.promoRoomSubtotal ?? b.appliedPromotion.regularRoomSubtotal ?? 0)
+          );
+          if (promoSavings > 0) {
+            drawAmountRow(`Promo (${b.appliedPromotion.name})`, `-${formatAmount(promoSavings)}`, { muted: true });
+          } else {
+            drawAmountRow(`Promo Applied`, b.appliedPromotion.name, { muted: true });
+          }
+        }
+
         if (b.voucherCode && b.voucherDiscount && b.voucherDiscount > 0) {
           drawAmountRow(`Voucher (${b.voucherCode})`, `-${formatAmount(b.voucherDiscount)}`, { muted: true });
         }
@@ -5865,6 +5910,7 @@ export function BookingsPage() {
         discountRejectedBy: null,
         discountRejectionReason: "",
         voucherCode: walkinVoucherCode.trim().toUpperCase(),
+        ...(walkinPromotionId ? { promotionId: walkinPromotionId } : {}),
         voucherDiscount: 0,
         isCorporate: false,
         corporateCode: "",
@@ -5974,6 +6020,7 @@ export function BookingsPage() {
         setWalkinOtherAddOns(null);
         setWalkinDiscountType("");
         setWalkinVoucherCode("");
+        setWalkinPromotionId("");
         setWalkinSpecialRequests("");
         setWalkinTestRunId("");
         // Per NBS-2026-08-08 (F9, booking-flow audit
@@ -8850,7 +8897,36 @@ export function BookingsPage() {
                             </p>
                           )}
                           {selectedBooking.voucherCode && <p>Voucher {selectedBooking.voucherCode}</p>}
+                          {selectedBooking.appliedPromotion && (
+                            <p className="inline-flex flex-wrap items-center gap-1.5 text-primary font-medium">
+                              <span>Promo: {selectedBooking.appliedPromotion.name}</span>
+                              {Number(selectedBooking.appliedPromotion.regularRoomSubtotal || 0) >
+                                Number(selectedBooking.appliedPromotion.promoRoomSubtotal ?? selectedBooking.appliedPromotion.regularRoomSubtotal ?? 0) && (
+                                <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold">
+                                  Saved ₱
+                                  {(
+                                    Number(selectedBooking.appliedPromotion.regularRoomSubtotal || 0) -
+                                    Number(selectedBooking.appliedPromotion.promoRoomSubtotal ?? 0)
+                                  ).toLocaleString()}
+                                </span>
+                              )}
+                            </p>
+                          )}
                         </>
+                      ) : selectedBooking.appliedPromotion ? (
+                        <p className="inline-flex flex-wrap items-center gap-1.5 text-primary font-medium">
+                          <span>Promo: {selectedBooking.appliedPromotion.name}</span>
+                          {Number(selectedBooking.appliedPromotion.regularRoomSubtotal || 0) >
+                            Number(selectedBooking.appliedPromotion.promoRoomSubtotal ?? selectedBooking.appliedPromotion.regularRoomSubtotal ?? 0) && (
+                            <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold">
+                              Saved ₱
+                              {(
+                                Number(selectedBooking.appliedPromotion.regularRoomSubtotal || 0) -
+                                Number(selectedBooking.appliedPromotion.promoRoomSubtotal ?? 0)
+                              ).toLocaleString()}
+                            </span>
+                          )}
+                        </p>
                       ) : (
                         <p>No booking-level discount has been applied.</p>
                       )}
@@ -10966,6 +11042,26 @@ export function BookingsPage() {
           </label>
 
           <>
+            {eligibleWalkinPromotions.length > 0 && (
+              <label className="flex flex-col gap-2 text-xs font-semibold text-gray-700">
+                Apply Promotion (optional)
+                <select
+                  value={walkinPromotionId}
+                  onChange={(e) => setWalkinPromotionId(e.target.value)}
+                  className="min-h-[44px] w-full rounded-lg border border-gray-250 bg-white px-3 text-xs"
+                >
+                  <option value="">No promotion</option>
+                  {eligibleWalkinPromotions.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                      {p.includedBreakfastGuestsPerRoom > 0
+                        ? ` (Breakfast for ${p.includedBreakfastGuestsPerRoom})`
+                        : ""}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <label className="flex flex-col gap-2 text-xs font-semibold text-gray-700">
               Government Discount
               <select value={walkinDiscountType} onChange={(e) => setWalkinDiscountType(e.target.value as "" | "senior" | "pwd")} className="min-h-[44px] w-full rounded-lg border border-gray-250 bg-white px-3 text-xs">

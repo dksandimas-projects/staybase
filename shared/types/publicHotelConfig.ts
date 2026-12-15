@@ -103,6 +103,33 @@ export interface PublicVatConfig {
  * guest booking flow. Nothing here is negotiated pricing, a bank
  * detail, PII, or a staff-only setting.
  */
+export interface PublicPromotion {
+  id: string;
+  name: string;
+  slug: string;
+  tagline: string;
+  badgeLabel: string;
+  termsText: string;
+  posterImageUrl?: string;
+  showOnHomepage: boolean;
+  applicationMode: "auto" | "link_only";
+  bookingStartDate: string;
+  bookingEndDate: string;
+  stayStartDate: string;
+  stayEndDate: string;
+  pricingType: "fixed_rate" | "percent_off" | "amount_off";
+  rateByRoomType: Record<string, number>;
+  discountValue?: number;
+  applicableRoomTypes: string[];
+  extraBedRateOverride?: number | null;
+  includedBreakfastGuestsPerRoom: number;
+  allowVoucherStacking: boolean;
+  allowMemberDiscountStacking: boolean;
+  beatsSeasonalOverride: boolean;
+  priority: number;
+  updatedAt?: string;
+}
+
 export interface PublicHotelConfig {
   brandName: string;
   address: string;
@@ -200,6 +227,11 @@ export interface PublicHotelConfig {
    * cancellation always remains active.
    */
   guestCancellationEnabled: boolean;
+  /**
+   * Per PRM-03 (2026-12): active auto-applied promotions projected from
+   * `promotions/{promotionId}` for the current hotel-timezone date.
+   */
+  activePromotions?: PublicPromotion[];
 }
 
 /**

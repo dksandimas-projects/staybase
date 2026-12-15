@@ -1,5 +1,10 @@
 import type { BookingRateLine, SeasonalRateOverride } from "../types";
 import { eachStayNight, isWeekendNight, startOfDayUtc, type DateInput } from "./dates";
+import {
+  isPromotionActiveForBookingDate,
+  resolvePromoNightlyRate,
+  type PromotionLike,
+} from "./promotions";
 
 function dateKey(value: DateInput) {
   return startOfDayUtc(value).toISOString().slice(0, 10);
@@ -79,20 +84,69 @@ export function calculateSeasonalAwareRoomBreakdown(input: {
   baseRate: number;
   weekendRate?: number;
   seasonalRateOverrides?: SeasonalRateOverride[];
-}): { roomSubtotal: number; roomLines: BookingRateLine[] } {
+  promotions?: PromotionLike[];
+  todayIso?: string;
+  selectedPromotionId?: string | null;
+  includeLinkOnly?: boolean;
+}): {
+  roomSubtotal: number;
+  roomLines: BookingRateLine[];
+  regularRoomSubtotal: number;
+  winningPromotion: PromotionLike | null;
+} {
   const baseRate = Math.max(0, Number(input.baseRate) || 0);
   const weekendRate = Math.max(0, Number(input.weekendRate) || 0);
   const overrides = input.seasonalRateOverrides ?? [];
+  const promotions = input.promotions ?? [];
+  const todayIso = input.todayIso ?? "";
   const lines: BookingRateLine[] = [];
+  let regularRoomSubtotal = 0;
+  let winningPromotion: PromotionLike | null = null;
 
   for (const night of eachStayNight(input.checkIn, input.checkOut)) {
     const date = dateKey(night);
     const seasonal = getSeasonalRateForNight(night, input.roomType, overrides);
-    const line = seasonal
+    const nonPromoLine = seasonal
       ? { source: "seasonal" as const, label: seasonal.name, nightlyRate: seasonal.rate }
       : isWeekendNight(night) && weekendRate
         ? { source: "weekend" as const, label: "Weekend nights", nightlyRate: weekendRate }
         : { source: "regular" as const, label: "Regular nights", nightlyRate: baseRate };
+
+    regularRoomSubtotal += nonPromoLine.nightlyRate;
+
+    let chosenPromo: { promo: PromotionLike; nightlyRate: number } | null = null;
+    if (promotions.length > 0 && todayIso) {
+      const candidates: Array<{ promo: PromotionLike; nightlyRate: number }> = [];
+      for (const promo of promotions) {
+        if (input.selectedPromotionId && promo.id !== input.selectedPromotionId) continue;
+        if (!input.includeLinkOnly && !input.selectedPromotionId && promo.applicationMode !== "auto") continue;
+        if (!isPromotionActiveForBookingDate(promo, todayIso)) continue;
+        if (date < promo.stayStartDate || date > promo.stayEndDate) continue;
+        if (seasonal && !promo.beatsSeasonalOverride) continue;
+        const rate = resolvePromoNightlyRate(promo, input.roomType, nonPromoLine.nightlyRate);
+        if (rate === null) continue;
+        candidates.push({ promo, nightlyRate: rate });
+      }
+      if (candidates.length > 0) {
+        candidates.sort((a, b) => {
+          if (a.nightlyRate !== b.nightlyRate) return a.nightlyRate - b.nightlyRate;
+          if (b.promo.priority !== a.promo.priority) return b.promo.priority - a.promo.priority;
+          const ua = typeof a.promo.updatedAt === "string" ? a.promo.updatedAt : "";
+          const ub = typeof b.promo.updatedAt === "string" ? b.promo.updatedAt : "";
+          if (ub !== ua) return ub.localeCompare(ua);
+          return b.promo.id.localeCompare(a.promo.id);
+        });
+        chosenPromo = candidates[0];
+        if (!winningPromotion) {
+          winningPromotion = chosenPromo.promo;
+        }
+      }
+    }
+
+    const line = chosenPromo
+      ? { source: "promo" as const, label: chosenPromo.promo.name, nightlyRate: chosenPromo.nightlyRate }
+      : nonPromoLine;
+
     const previous = lines[lines.length - 1];
     if (previous && previous.source === line.source && previous.label === line.label && previous.nightlyRate === line.nightlyRate) {
       previous.endDate = date;
@@ -113,6 +167,8 @@ export function calculateSeasonalAwareRoomBreakdown(input: {
 
   return {
     roomSubtotal: lines.reduce((total, line) => total + line.subtotal, 0),
-    roomLines: lines
+    roomLines: lines,
+    regularRoomSubtotal,
+    winningPromotion,
   };
 }

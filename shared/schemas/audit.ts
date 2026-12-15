@@ -65,11 +65,14 @@ export const AUDIT_ACTIONS = [
   "addons.create",
   "addons.update",
   "addons.delete",
-  // settings / rates / vouchers / staff
+  // settings / rates / vouchers / promotions / staff
   "settings.update",
   "rates.update",
   "vouchers.create",
   "vouchers.update",
+  "promotions.create",
+  "promotions.update",
+  "promotions.delete",
   "staff.create",
   "staff.disable",
 ] as const;
@@ -93,6 +96,7 @@ export const AUDIT_TARGET_COLLECTIONS = [
   "settings",
   "rates",
   "vouchers",
+  "promotions",
   "guests",
 ] as const;
 

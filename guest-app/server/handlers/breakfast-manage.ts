@@ -490,10 +490,14 @@ export async function handleGetBreakfastManage(req: VercelRequest, res: VercelRe
         ? (hotelConfigDoc.data() as any).roomTypes
         : [];
       const matchedRt = roomTypesArr.find((rt: any) => rt?.value === booking.roomType);
-      includedBreakfastQuota = resolveIncludedBreakfastQuota(
-        matchedRt?.includedBreakfastGuestsPerRoom,
-        breakfastConfig.defaultIncludedBreakfastGuestsPerRoom
-      );
+      const promoQuota = (booking as any).appliedPromotion?.includedBreakfastGuestsPerRoom;
+      includedBreakfastQuota =
+        typeof promoQuota === "number" && Number.isFinite(promoQuota) && promoQuota >= 0
+          ? Math.floor(promoQuota)
+          : resolveIncludedBreakfastQuota(
+              matchedRt?.includedBreakfastGuestsPerRoom,
+              breakfastConfig.defaultIncludedBreakfastGuestsPerRoom
+            );
     }
   } catch {
     // Best-effort fallback to hotel default
@@ -924,10 +928,14 @@ export async function handleUpdateBreakfast(req: VercelRequest, res: VercelRespo
       const matchedRoomTypeForQuota = roomTypesForQuota.find(
         (rt: any) => rt?.value === (booking as any).roomType
       );
-      const roomIncludedQuota = resolveIncludedBreakfastQuota(
-        matchedRoomTypeForQuota?.includedBreakfastGuestsPerRoom,
-        breakfastConfig.defaultIncludedBreakfastGuestsPerRoom
-      );
+      const promoQuotaForUpdate = (booking as any).appliedPromotion?.includedBreakfastGuestsPerRoom;
+      const roomIncludedQuota =
+        typeof promoQuotaForUpdate === "number" && Number.isFinite(promoQuotaForUpdate) && promoQuotaForUpdate >= 0
+          ? Math.floor(promoQuotaForUpdate)
+          : resolveIncludedBreakfastQuota(
+              matchedRoomTypeForQuota?.includedBreakfastGuestsPerRoom,
+              breakfastConfig.defaultIncludedBreakfastGuestsPerRoom
+            );
       if (roomIncludedQuota > 0) {
         nextSelections = applyComplimentaryBreakfastQuota(nextSelections, roomIncludedQuota);
       }

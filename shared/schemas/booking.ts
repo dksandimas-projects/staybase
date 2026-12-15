@@ -107,6 +107,7 @@ export const WalkinBookingSchema = z.object({
   // and `guests` equals the summed per-line occupancy, so neither the
   // room nor the guest total is trusted from two disagreeing places.
   rooms: z.array(WalkinRoomLineSchema).min(1).max(50).optional(),
+  promotionId: z.string().trim().max(128).nullable().optional(),
   checkIn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   checkOut: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   guests: z.coerce.number().int().min(1).max(100),

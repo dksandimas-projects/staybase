@@ -135,5 +135,19 @@ service firebase.storage {
       allow write: if request.resource.size < 5 * 1024 * 1024
         && request.resource.contentType in ["image/jpeg", "image/png", "image/webp"];
     }
+
+    // Per PRM-03 (2026-12): Promotional campaign poster images.
+    // Public read (rendered on homepage/booking); admin-only write/delete,
+    // image MIME + 5 MB size cap.
+    match /promotions/{promoId}/{fileName} {
+      allow read: if true;
+      allow write: if isAdmin() && (
+        request.resource == null
+        || (
+          request.resource.size <= 5 * 1024 * 1024
+          && request.resource.contentType.matches('image/.*')
+        )
+      );
+    }
   }
 }

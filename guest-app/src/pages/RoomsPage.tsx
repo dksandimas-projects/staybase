@@ -10,6 +10,9 @@ import { PrimaryButton } from "../components/PrimaryButton";
 import { RoomTypeCard } from "../components/RoomTypeCard";
 import { useRoomTypes } from "../hooks/useRoomTypes";
 import { formatPrice } from "../utils/format";
+import { getDateKeyInTimezone, resolvePromoNightlyRate } from "@spark-inn/shared";
+import config from "@config";
+import { usePublicHotelConfig } from "../hooks/usePublicHotelConfig";
 import { usePublicSiteContent } from "../hooks/usePublicSiteContent";
 
 // Catalog-only rooms page. Renders one card per room type from
@@ -98,6 +101,27 @@ export function RoomsPage() {
         animate: "visible"
       };
 
+  const { config: publicHotelConfig } = usePublicHotelConfig();
+  const activePromos = publicHotelConfig?.activePromotions ?? [];
+  const roomsTodayIso = getDateKeyInTimezone(config.timezone || "Asia/Manila");
+  const getBestRoomPromo = (roomType: string, baseRate: number) => {
+    let best: { rate: number; badge: string; breakfast: number } | null = null;
+    for (const promo of activePromos) {
+      if (promo.applicationMode !== "auto") continue;
+      if (roomsTodayIso < promo.bookingStartDate || roomsTodayIso > promo.bookingEndDate) continue;
+      const rate = resolvePromoNightlyRate(promo, roomType, baseRate);
+      if (rate === null) continue;
+      if (!best || rate < best.rate) {
+        best = {
+          rate,
+          badge: promo.badgeLabel || "Promo Rate",
+          breakfast: promo.includedBreakfastGuestsPerRoom || 0,
+        };
+      }
+    }
+    return best;
+  };
+
   return (
     <main className="min-h-screen bg-gray-50 font-body text-gray-900">
       <Navbar />
@@ -149,13 +173,19 @@ export function RoomsPage() {
             variants={staggerContainer}
             {...entranceProps}
           >
-            {roomTypes.map((type) => (
-              <RoomTypeCard
-                key={type.value}
-                type={type}
-                onDetails={() => setSelectedTypeValue(type.value)}
-              />
-            ))}
+            {roomTypes.map((type) => {
+              const bestPromo = getBestRoomPromo(type.value, type.pricePerNight);
+              return (
+                <RoomTypeCard
+                  key={type.value}
+                  type={type}
+                  promoRate={bestPromo?.rate ?? null}
+                  promoBadge={bestPromo?.badge ?? null}
+                  includedBreakfastGuests={bestPromo?.breakfast ?? null}
+                  onDetails={() => setSelectedTypeValue(type.value)}
+                />
+              );
+            })}
           </motion.div>
         ) : (
           <div className="rounded-card bg-white p-8 text-center shadow-sm ring-1 ring-gray-200">

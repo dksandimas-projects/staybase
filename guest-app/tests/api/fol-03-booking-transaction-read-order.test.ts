@@ -425,7 +425,7 @@ describe("FOL-03 — the create path's points redemption reads before any write"
 
     // The first write of the create transaction is the daily counter.
     const counterWriteIdx = lines.findIndex(
-      (l, i) => i > 3000 && i < 4000 && l.includes("transaction.update(counterRef")
+      (l, i) => i > 3000 && i < 4500 && l.includes("transaction.update(counterRef")
     );
     expect(counterWriteIdx, "the counter write must exist").toBeGreaterThan(-1);
     expect(

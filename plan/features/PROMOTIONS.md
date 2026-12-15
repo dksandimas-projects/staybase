@@ -1,7 +1,7 @@
 # Promotional Campaigns (Promotions)
 > App: admin-app (management + walk-in) + guest-app (storefront + booking flow)
 > Phase: Phase 12 — Post-Launch (Block `PRM`, proposed 2026-12-09)
-> Status: Proposed (Spec locked — not yet implemented)
+> Status: Phase 1 MVP (`PRM-01`..`PRM-08`) implemented on `feature/promotions-manager` (2026-12-15); Phase 2 (`PRM-09`..`PRM-12`) optional per Section 1.4
 > Decision reserved: `#347` (to be written in `plan/docs/DECISIONS-FEATURES.md` on implementation)
 > Requires: `CLAUDE.md`, `plan/docs/BACKEND.md`, `plan/docs/TYPES.md`, `plan/docs/API-ROUTES.md`, `plan/docs/FRONTEND.md`, `plan/features/RATE-MANAGEMENT.md`, `plan/features/RATE-CALENDAR.md`, `plan/features/BOOKING-FLOW.md`, `plan/features/BREAKFAST.md`, `plan/features/VOUCHERS.md`, `plan/features/HOMEPAGE.md`
 

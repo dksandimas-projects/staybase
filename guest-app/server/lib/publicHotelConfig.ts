@@ -26,21 +26,26 @@ import type {
   PublicBedSetupOption,
   PublicHotelConfig,
   PublicPaymentMethod,
+  PublicPromotion,
   PublicRoomType,
   PublicVatConfig,
   SeasonalRateOverride
 } from "@spark-inn/shared";
 import {
+  getDateKeyInTimezone,
+  isPromotionActiveForBookingDate,
   normalizeBotProtectionMode,
   normalizeCorporateBookingEnabled,
   normalizeGuestCancellationEnabled,
   normalizeIntercomCallsEnabled,
   normalizeIntercomChatEnabled,
   normalizeMaxTotalGuests,
+  normalizePromotion,
   normalizeRoomTypeIncludedBreakfastOverride,
   normalizeOnlineBookingDisabledMessage,
   normalizeOnlineBookingEnabled,
   resolveHotelContact,
+  toPublicPromotion,
   type BotProtectionMode
 } from "@spark-inn/shared";
 import { adminDb } from "./firebase-admin";
@@ -230,7 +235,7 @@ export type PublicHotelConfigProjection = PublicHotelConfig;
  */
 export function buildPublicHotelConfig(
   source: unknown,
-  options?: { storeEnabled?: boolean }
+  options?: { storeEnabled?: boolean; activePromotions?: PublicPromotion[] }
 ): PublicHotelConfigProjection {
   const config = asRecord(source);
   const rawMaxStayNights = config.maxStayNights;
@@ -291,24 +296,40 @@ export function buildPublicHotelConfig(
     corporateBookingEnabled: normalizeCorporateBookingEnabled(config.corporateBookingEnabled),
     onlineBookingDisabledMessage: normalizeOnlineBookingDisabledMessage(config.onlineBookingDisabledMessage),
     // Per Addendum No. 1 (#4, 2026-12): guest self-cancellation switch.
-    guestCancellationEnabled: normalizeGuestCancellationEnabled(config.guestCancellationEnabled)
+    guestCancellationEnabled: normalizeGuestCancellationEnabled(config.guestCancellationEnabled),
+    // Per PRM-03 (2026-12): active auto-applied promotions.
+    activePromotions: Array.isArray(options?.activePromotions) ? options.activePromotions : []
   };
 }
 
 /**
  * Read `settings/hotelConfig` (and the `settings/storeConfig` master
- * switch) through the Admin SDK and project them.
+ * switch + active `promotions`) through the Admin SDK and project them.
  * The Admin SDK bypasses the Firestore rules on purpose — the rules
  * now keep the raw documents away from unauthenticated clients, and
  * this server-side read is what serves the public slice of them.
  */
 export async function loadPublicHotelConfig(): Promise<PublicHotelConfigProjection> {
-  const [hotelSnapshot, storeSnapshot] = await Promise.all([
+  const [hotelSnapshot, storeSnapshot, promotionsSnapshot] = await Promise.all([
     adminDb.collection("settings").doc("hotelConfig").get(),
-    adminDb.collection("settings").doc("storeConfig").get()
+    adminDb.collection("settings").doc("storeConfig").get(),
+    adminDb.collection("promotions").where("status", "==", "active").get()
   ]);
+  const hotelRaw = hotelSnapshot.exists ? hotelSnapshot.data() : null;
+  const hotelRecord = asRecord(hotelRaw);
+  const timezone = asString(hotelRecord.timezone, "Asia/Manila") || "Asia/Manila";
+  const todayIso = getDateKeyInTimezone(timezone);
+  const activePromotions: PublicPromotion[] = [];
+  for (const docSnap of promotionsSnapshot.docs) {
+    const promo = normalizePromotion(docSnap.id, docSnap.data());
+    if (!promo) continue;
+    if (promo.applicationMode !== "auto") continue;
+    if (!isPromotionActiveForBookingDate(promo, todayIso)) continue;
+    activePromotions.push(toPublicPromotion(promo));
+  }
   const storeConfig = storeSnapshot.exists ? asRecord(storeSnapshot.data()) : {};
-  return buildPublicHotelConfig(hotelSnapshot.exists ? hotelSnapshot.data() : null, {
-    storeEnabled: storeConfig.isEnabled !== false
+  return buildPublicHotelConfig(hotelRaw, {
+    storeEnabled: storeConfig.isEnabled !== false,
+    activePromotions
   });
 }

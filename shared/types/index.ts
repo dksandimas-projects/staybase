@@ -178,7 +178,64 @@ export interface SeasonalRateOverride {
   isActive: boolean;
 }
 
-export type BookingRateLineSource = "regular" | "weekend" | "seasonal" | "corporate" | "manual";
+export type BookingRateLineSource = "regular" | "weekend" | "seasonal" | "corporate" | "manual" | "promo";
+
+export type PromotionPricingType = "fixed_rate" | "percent_off" | "amount_off";
+export type PromotionStatus = "draft" | "active" | "paused";
+export type PromotionDerivedStatus = PromotionStatus | "scheduled" | "ended";
+export type PromotionApplicationMode = "auto" | "link_only";
+
+export interface Promotion {
+  id: string;
+  name: string;
+  slug: string;
+  tagline: string;
+  badgeLabel: string;
+  termsText: string;
+  posterImageUrl?: string;
+  status: PromotionStatus;
+  showOnHomepage: boolean;
+  applicationMode: PromotionApplicationMode;
+  bookingStartDate: string;
+  bookingEndDate: string;
+  stayStartDate: string;
+  stayEndDate: string;
+  pricingType: PromotionPricingType;
+  rateByRoomType: Record<string, number>;
+  discountValue?: number;
+  applicableRoomTypes: string[];
+  extraBedRateOverride?: number | null;
+  includedBreakfastGuestsPerRoom: number;
+  allowVoucherStacking: boolean;
+  allowMemberDiscountStacking: boolean;
+  allowWalkIn: boolean;
+  beatsSeasonalOverride: boolean;
+  repriceOnRescheduleOutsideWindow: boolean;
+  priority: number;
+  createdAt?: string | Date;
+  createdBy?: string | null;
+  updatedAt?: string | Date;
+  updatedBy?: string | null;
+}
+
+export interface AppliedPromotionSnapshot {
+  promotionId: string;
+  name: string;
+  slug: string;
+  badgeLabel?: string;
+  pricingType: PromotionPricingType;
+  bookingEndDate: string;
+  stayStartDate: string;
+  stayEndDate: string;
+  includedBreakfastGuestsPerRoom: number;
+  allowVoucherStacking: boolean;
+  allowMemberDiscountStacking: boolean;
+  repriceOnRescheduleOutsideWindow: boolean;
+  regularRoomSubtotal: number;
+  promoRoomSubtotal?: number;
+  extraBedRateOverride?: number | null;
+  seniorBestOfTwoWinner?: "promo" | "senior" | null;
+}
 
 export interface BookingRateLine {
   source: BookingRateLineSource;
@@ -740,6 +797,8 @@ export interface Booking {
   discountRejectionReason: string;
   voucherCode: string;
   voucherDiscount: number;
+  appliedPromotion?: AppliedPromotionSnapshot | null;
+  regularRoomSubtotal?: number | null;
   isCorporate: boolean;
   corporateCode: string;
   companyName: string;

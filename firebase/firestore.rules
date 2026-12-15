@@ -71,6 +71,9 @@ service cloud.firestore {
         "rates.update",
         "vouchers.create",
         "vouchers.update",
+        "promotions.create",
+        "promotions.update",
+        "promotions.delete",
         "staff.create",
         "staff.disable"
       ];
@@ -87,6 +90,7 @@ service cloud.firestore {
         "settings",
         "rates",
         "vouchers",
+        "promotions",
         "guests"
       ];
     }
@@ -1247,6 +1251,15 @@ service cloud.firestore {
     match /bookingEditRequests/{requestId} {
       allow read: if isStaff();
       allow create, update, delete: if false;
+    }
+
+    // Per PRM-03 (2026-12): Promotional Campaigns (`promotions/{promotionId}`).
+    // Staff can read active/draft promos (e.g. walk-in selector); only Admin
+    // can create, update, or delete campaigns. Public clients read projected
+    // active promos via `GET /api/public/hotel-config`.
+    match /promotions/{promotionId} {
+      allow read: if isStaff();
+      allow create, update, delete: if isAdmin();
     }
   }
 }

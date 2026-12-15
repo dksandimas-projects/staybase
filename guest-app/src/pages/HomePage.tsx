@@ -2,7 +2,8 @@ import { BedDouble, Car, ChevronDown, Coffee, Gift, MapPin, Minus, Palmtree, Plu
 import { motion, useReducedMotion } from "framer-motion";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { fadeUp, formatHotelAddress, getDateKeyInTimezone, staggerChild, staggerContainer } from "@spark-inn/shared";
+import { fadeUp, formatHotelAddress, getDateKeyInTimezone, selectHomepageBannerPromotion, staggerChild, staggerContainer } from "@spark-inn/shared";
+import { usePublicHotelConfig } from "../hooks/usePublicHotelConfig";
 import config from "@config";
 import { DateRangePicker } from "../components/DateRangePicker";
 import { Footer } from "../components/Footer";
@@ -115,6 +116,13 @@ export function HomePage() {
   //   one active room. The previous model fell back to
   //   `rooms.slice(0, 3)` which could pick multiple rooms of
   //   the same type and miss others entirely.
+  const { config: publicHotelConfig } = usePublicHotelConfig();
+  const homeTodayIso = getDateKeyInTimezone(config.timezone || "Asia/Manila");
+  const bannerPromo = useMemo(
+    () => selectHomepageBannerPromotion(publicHotelConfig?.activePromotions ?? [], homeTodayIso),
+    [publicHotelConfig?.activePromotions, homeTodayIso]
+  );
+
   const featured = useMemo(() => {
     const typeValues = homepage.featuredTypeValues;
     const orderedTypes: string[] =
@@ -411,6 +419,74 @@ export function HomePage() {
           </div>
         </motion.div>
       </section>
+
+      {bannerPromo && (
+        <section className="mx-auto max-w-7xl px-4 pt-14 sm:px-6 lg:px-8">
+          <div className="overflow-hidden rounded-card bg-white shadow-sm ring-1 ring-primary/20">
+            <div className="grid gap-6 lg:grid-cols-12 lg:items-center">
+              {bannerPromo.posterImageUrl && (
+                <div className="lg:col-span-5 h-full">
+                  <img
+                    src={bannerPromo.posterImageUrl}
+                    alt={bannerPromo.name}
+                    className="h-full max-h-[340px] w-full object-cover"
+                  />
+                </div>
+              )}
+              <div className={`p-6 sm:p-8 space-y-4 ${bannerPromo.posterImageUrl ? "lg:col-span-7" : "lg:col-span-12"}`}>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">
+                    <Sparkles size={13} />
+                    {bannerPromo.badgeLabel || "Promo Rate"}
+                  </span>
+                  <span className="inline-flex items-center rounded-full bg-amber-50 px-3 py-1 text-xs font-medium text-amber-800">
+                    Book until {bannerPromo.bookingEndDate}
+                  </span>
+                  {bannerPromo.includedBreakfastGuestsPerRoom > 0 && (
+                    <span className="inline-flex items-center rounded-full bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-800">
+                      Breakfast for {bannerPromo.includedBreakfastGuestsPerRoom} included
+                    </span>
+                  )}
+                </div>
+                <div>
+                  <h2 className="font-heading text-2xl font-semibold text-gray-950 sm:text-3xl">
+                    {bannerPromo.name}
+                  </h2>
+                  {bannerPromo.tagline && (
+                    <p className="mt-1 text-sm text-gray-600">{bannerPromo.tagline}</p>
+                  )}
+                  <p className="mt-2 text-xs text-gray-500">
+                    Valid for stays from {bannerPromo.stayStartDate} to {bannerPromo.stayEndDate}.
+                  </p>
+                </div>
+                {bannerPromo.pricingType === "fixed_rate" && Object.keys(bannerPromo.rateByRoomType).length > 0 && (
+                  <div className="flex flex-wrap gap-2">
+                    {Object.entries(bannerPromo.rateByRoomType).map(([rtKey, rate]) => {
+                      const rtLabel = roomTypes.find((rt) => rt.value === rtKey)?.shortLabel || rtKey;
+                      return (
+                        <div key={rtKey} className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-1.5 text-xs">
+                          <span className="font-medium text-gray-600">{rtLabel}: </span>
+                          <span className="font-bold text-gray-950">
+                            {config.currencySymbol}{Number(rate).toLocaleString()}/night
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+                {bannerPromo.termsText && (
+                  <p className="text-xs text-gray-500">{bannerPromo.termsText}</p>
+                )}
+                <div>
+                  <PrimaryButton type="button" onClick={() => navigate("/book")}>
+                    Book This Offer
+                  </PrimaryButton>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
 
       <section className="px-4 pb-16 pt-28 sm:px-6 lg:px-8">
         {sectionTitle(

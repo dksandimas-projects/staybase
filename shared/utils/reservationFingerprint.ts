@@ -68,6 +68,7 @@ export interface FingerprintableReservationRequest {
   corporateCode: string;
   companyName: string;
   voucherCode: string;
+  promotionId?: string;
   memberDiscountPct: number;
   discountScope: FingerprintableDiscountScope;
   termsVersion: string;
@@ -167,6 +168,7 @@ function buildCanonicalPayload(req: FingerprintableReservationRequest): string {
     corporateCode: String(req.corporateCode || "").trim().toUpperCase(),
     companyName: String(req.companyName || "").trim(),
     voucherCode: String(req.voucherCode || "").trim().toUpperCase(),
+    ...(String(req.promotionId || "").trim() ? { promotionId: String(req.promotionId || "").trim() } : {}),
     memberDiscountPct: Math.max(0, Number(req.memberDiscountPct) || 0),
     discountScope: normalizeDiscountScope(req.discountScope),
     termsVersion: String(req.termsVersion || "").trim(),

@@ -592,10 +592,14 @@ export async function handleStaffUpdateBreakfast(
       const matchedRtForQuota = roomTypesForQuota.find(
         (rt: any) => rt?.value === (booking as any).roomType
       );
-      const staffRoomIncludedQuota = resolveIncludedBreakfastQuota(
-        matchedRtForQuota?.includedBreakfastGuestsPerRoom,
-        (breakfastConfigAny as any)?.defaultIncludedBreakfastGuestsPerRoom
-      );
+      const staffPromoQuota = (booking as any).appliedPromotion?.includedBreakfastGuestsPerRoom;
+      const staffRoomIncludedQuota =
+        typeof staffPromoQuota === "number" && Number.isFinite(staffPromoQuota) && staffPromoQuota >= 0
+          ? Math.floor(staffPromoQuota)
+          : resolveIncludedBreakfastQuota(
+              matchedRtForQuota?.includedBreakfastGuestsPerRoom,
+              (breakfastConfigAny as any)?.defaultIncludedBreakfastGuestsPerRoom
+            );
       const pricedSelections = staffRoomIncludedQuota > 0
         ? applyComplimentaryBreakfastQuota(nextSelections as any, staffRoomIncludedQuota)
         : nextSelections;

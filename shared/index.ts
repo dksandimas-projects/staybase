@@ -3,6 +3,7 @@ export * from "./animations";
 export * from "./constants";
 export * from "./schemas/booking";
 export * from "./schemas/bookingEdit";
+export * from "./schemas/promotion";
 export * from "./schemas/paymentMethod";
 export * from "./schemas/room";
 export * from "./schemas/websiteContent";
@@ -49,6 +50,7 @@ export * from "./utils/paymentQr";
 export * from "./utils/paymentReference";
 export * from "./utils/paymentVerification";
 export * from "./utils/pricing";
+export * from "./utils/promotions";
 export * from "./utils/publicSiteCache";
 // Per HC-01 (decision #328, 2026-11-20): the hotel's CONTACT
 // details (address / front-desk phone / support email / DPO email)

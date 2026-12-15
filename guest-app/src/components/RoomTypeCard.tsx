@@ -18,6 +18,9 @@ interface RoomTypeCardProps {
   totalCount?: number;
   firstAvailableRoomId?: string | null;
   bookingQuery?: string;
+  promoRate?: number | null;
+  promoBadge?: string | null;
+  includedBreakfastGuests?: number | null;
   onDetails?: () => void;
 }
 
@@ -40,6 +43,9 @@ export function RoomTypeCard({
   totalCount,
   firstAvailableRoomId,
   bookingQuery = "",
+  promoRate = null,
+  promoBadge = null,
+  includedBreakfastGuests = null,
   onDetails
 }: RoomTypeCardProps) {
   const shouldReduceMotion = useReducedMotion();
@@ -118,8 +124,27 @@ export function RoomTypeCard({
         </div>
         <div className="mt-5 flex items-end justify-between gap-3">
           <div>
-            <p className="text-xs uppercase tracking-wide text-gray-500">From</p>
-            <p className="text-xl font-semibold text-gray-950">{formatPrice(type.pricePerNight)}</p>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <p className="text-xs uppercase tracking-wide text-gray-500">From</p>
+              {promoBadge && promoRate !== null && promoRate < type.pricePerNight && (
+                <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary">
+                  {promoBadge}
+                </span>
+              )}
+              {includedBreakfastGuests && includedBreakfastGuests > 0 ? (
+                <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                  Breakfast for {includedBreakfastGuests} included
+                </span>
+              ) : null}
+            </div>
+            {promoRate !== null && promoRate < type.pricePerNight ? (
+              <div className="flex items-baseline gap-2">
+                <p className="text-xl font-semibold text-primary">{formatPrice(promoRate)}</p>
+                <p className="text-sm text-gray-400 line-through">{formatPrice(type.pricePerNight)}</p>
+              </div>
+            ) : (
+              <p className="text-xl font-semibold text-gray-950">{formatPrice(type.pricePerNight)}</p>
+            )}
           </div>
           <div className="flex gap-2">
             {onDetails ? (

@@ -1,6 +1,12 @@
 import { useState, useEffect } from "react";
 import { useAdmin, Voucher, CorporateCode } from "../context/AdminContext";
-import { getSeasonalRateForNight, isWeekendNight } from "@spark-inn/shared";
+import {
+  calculateSeasonalAwareRoomBreakdown,
+  getDateKeyInTimezone,
+  getSeasonalRateForNight,
+  isWeekendNight
+} from "@spark-inn/shared";
+import { PromotionsManagerSection } from "../components/PromotionsManagerSection";
 import type { SeasonalRateOverride } from "@spark-inn/shared";
 import { DataTable, DataTableColumn } from "../components/DataTable";
 import { Modal } from "../components/Modal";
@@ -76,6 +82,7 @@ export function RatesPage() {
     toggleCorporateCodeActive,
     deleteCorporateCode,
     seasonalRateOverrides,
+    promotions,
     hotelConfig,
     breakfastConfig,
     updateSettings,
@@ -362,8 +369,30 @@ export function RatesPage() {
     ? Math.floor((parseDateKey(rateSelection.endDate).getTime() - parseDateKey(rateSelection.startDate).getTime()) / 86_400_000) + 1
     : 0;
 
+  const rateCalendarTodayIso = getDateKeyInTimezone(String(hotelConfig?.timezone || "Asia/Manila"));
+
   const getRateCalendarCell = (roomType: typeof roomTypes[number], date: Date) => {
     const seasonal = getSeasonalRateForNight(date, roomType.value, seasonalRateOverrides);
+    const nextDay = new Date(date.getTime() + 86_400_000);
+    const breakdown = calculateSeasonalAwareRoomBreakdown({
+      checkIn: date,
+      checkOut: nextDay,
+      roomType: roomType.value,
+      baseRate: roomType.pricePerNight,
+      weekendRate: roomType.weekendRate,
+      seasonalRateOverrides,
+      promotions,
+      todayIso: rateCalendarTodayIso
+    });
+    const firstLine = breakdown.roomLines[0];
+    if (firstLine?.source === "promo") {
+      return {
+        rate: firstLine.nightlyRate,
+        source: "promo",
+        label: breakdown.winningPromotion?.badgeLabel || firstLine.label,
+        override: seasonal
+      };
+    }
     if (seasonal) {
       return {
         rate: seasonal.rate,
@@ -1324,6 +1353,8 @@ export function RatesPage() {
         </div>
       </div>
 
+      <PromotionsManagerSection />
+
       <section className="rounded-card bg-white p-6 shadow-sm ring-1 ring-gray-200">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div>
@@ -1396,11 +1427,13 @@ export function RatesPage() {
                     const dateKey = toDateKey(day);
                     const cell = getRateCalendarCell(type, day);
                     const selected = isRateCellSelected(type.value, dateKey);
-                    const sourceClass = cell.source === "seasonal"
-                      ? "border-emerald-200 bg-emerald-50"
-                      : cell.source === "weekend"
-                        ? "border-amber-200 bg-amber-50/70"
-                        : "border-gray-100 bg-white";
+                    const sourceClass = cell.source === "promo"
+                      ? "border-primary/30 bg-primary/10"
+                      : cell.source === "seasonal"
+                        ? "border-emerald-200 bg-emerald-50"
+                        : cell.source === "weekend"
+                          ? "border-amber-200 bg-amber-50/70"
+                          : "border-gray-100 bg-white";
                     return (
                       <button
                         key={`${type.value}-${dateKey}`}
@@ -1415,11 +1448,13 @@ export function RatesPage() {
                         )}
                         <span className="text-sm font-bold text-gray-950">{formatPrice(cell.rate)}</span>
                         <span className={`mt-1 max-w-[76px] truncate rounded-full px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider ${
-                          cell.source === "seasonal"
-                            ? "bg-emerald-100 text-emerald-700"
-                            : cell.source === "weekend"
-                              ? "bg-amber-100 text-amber-700"
-                              : "bg-gray-100 text-gray-500"
+                          cell.source === "promo"
+                            ? "bg-primary/15 text-primary"
+                            : cell.source === "seasonal"
+                              ? "bg-emerald-100 text-emerald-700"
+                              : cell.source === "weekend"
+                                ? "bg-amber-100 text-amber-700"
+                                : "bg-gray-100 text-gray-500"
                         }`}>
                           {cell.label}
                         </span>
@@ -1429,13 +1464,13 @@ export function RatesPage() {
                             tabIndex={0}
                             onClick={(event) => {
                               event.stopPropagation();
-                              openSeasonalOverrideEditor(cell.override);
+                              if (cell.override) openSeasonalOverrideEditor(cell.override);
                             }}
                             onKeyDown={(event) => {
                               if (event.key === "Enter" || event.key === " ") {
                                 event.preventDefault();
                                 event.stopPropagation();
-                                openSeasonalOverrideEditor(cell.override);
+                                if (cell.override) openSeasonalOverrideEditor(cell.override);
                               }
                             }}
                             className="mt-1 rounded bg-white/90 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-emerald-700 shadow-sm ring-1 ring-emerald-100"
