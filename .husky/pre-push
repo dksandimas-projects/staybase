@@ -1,0 +1,6 @@
+set -e
+npm run check:api-bundle
+npm run typecheck
+npm run typecheck:server
+npm run test -w shared
+npx vitest run guest-app/tests/api/fol-03-booking-transaction-read-order.test.ts guest-app/tests/api/promotions.test.ts guest-app/tests/api/dec-2026-audit-regressions.test.ts
