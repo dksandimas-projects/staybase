@@ -1421,17 +1421,28 @@ export function DashboardPage() {
           <h1 className="font-heading text-2xl sm:text-3xl text-gray-950 lowercase leading-tight">dashboard overview</h1>
           <span className="text-xs font-medium text-gray-400">{todayKey}</span>
         </div>
-        {storeConfig?.isEnabled !== false && (
+        <div className="flex flex-wrap items-center gap-2">
+          {storeConfig?.isEnabled !== false && (
+            <button
+              type="button"
+              onClick={() => setShowCreateStoreOrderModal(true)}
+              data-testid="dashboard-new-store-order-btn"
+              className="inline-flex min-h-[44px] sm:min-h-[38px] items-center gap-1.5 rounded-lg border border-gray-250 bg-white px-3.5 text-xs font-bold text-gray-800 shadow-sm transition hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-primary/40"
+            >
+              <ShoppingBag size={14} className="text-primary" />
+              New Store Order
+            </button>
+          )}
           <button
             type="button"
-            onClick={() => setShowCreateStoreOrderModal(true)}
-            data-testid="dashboard-new-store-order-btn"
+            onClick={() => navigate("/bookings?newBooking=1")}
+            data-testid="dashboard-new-booking-btn"
             className="inline-flex min-h-[44px] sm:min-h-[38px] items-center gap-1.5 rounded-lg bg-primary px-3.5 text-xs font-bold text-white shadow-sm transition hover:bg-primary-dark focus:outline-none focus:ring-2 focus:ring-primary/40"
           >
             <Plus size={14} />
-            New Store Order
+            New Booking
           </button>
-        )}
+        </div>
       </header>
 
       {/* Per #11 (operator-reported 2026-08-20, tracked in

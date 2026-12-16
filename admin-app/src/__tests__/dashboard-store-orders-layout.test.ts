@@ -16,6 +16,8 @@ describe("Dashboard homepage redesign & Store Orders integration", () => {
   it("stacks Band 2 into two dedicated columns with Store Orders on the left and exceptions on the right", () => {
     expect(dashboardSrc).toContain('data-testid="dashboard-store-orders-widget"');
     expect(dashboardSrc).toContain('data-testid="dashboard-new-store-order-btn"');
+    expect(dashboardSrc).toContain('data-testid="dashboard-new-booking-btn"');
+    expect(dashboardSrc).toContain('/bookings?newBooking=1');
     expect(dashboardSrc).toMatch(/handleQuickAdvanceStoreOrder/);
     expect(dashboardSrc).toMatch(/CreateStoreOrderModal/);
     expect(dashboardSrc).toMatch(/StoreOrderPaymentConfirmModal/);
