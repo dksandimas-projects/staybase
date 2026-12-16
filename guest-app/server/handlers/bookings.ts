@@ -5212,6 +5212,36 @@ export async function handleCreateBooking(req: any, res: any) {
       bookingRef: finalBookingRef
     });
 
+    // Per AOP-03 (decision #348): alert Front Desk when a new booking carries
+    // non-breakfast add-ons requiring advance prep (PII-safe summary).
+    if (validatedOtherAddOnSelections !== null && hasAnyOtherAddOns(validatedOtherAddOnSelections)) {
+      const activeItems: Array<{ date: string; name: string; quantity: number }> = [];
+      for (const dateKey of Object.keys(validatedOtherAddOnSelections).sort()) {
+        const entries = validatedOtherAddOnSelections[dateKey] || [];
+        for (const entry of entries) {
+          if (entry && entry.removedAt == null && Math.floor(Number(entry.quantity) || 0) > 0) {
+            activeItems.push({
+              date: dateKey,
+              name: entry.nameSnapshot || entry.addOnId,
+              quantity: Math.floor(Number(entry.quantity) || 0)
+            });
+          }
+        }
+      }
+      if (activeItems.length > 0) {
+        const first = activeItems[0];
+        const more = activeItems.length > 1 ? ` (+${activeItems.length - 1} more)` : "";
+        await writeNotification({
+          type: "addon-prep",
+          title: `Add-on to prep — ${first.name} ×${first.quantity}${more} on ${first.date} (${finalBookingRef}, Room ${assignedRoomNumber})`,
+          entityType: "booking",
+          entityId: bookingId,
+          roomNumber: assignedRoomNumber,
+          bookingRef: finalBookingRef
+        });
+      }
+    }
+
     return res.status(200).json({
       success: true,
       data: {
@@ -10362,6 +10392,43 @@ export async function handleCancelBooking(req: any, res: any) {
         await writeNotification({
           type: "cancellation-refund",
           title: `Guest self-cancelled — ${bookingData.bookingRef || cancelledBookingDocumentId} (₱0 refund)`,
+          entityType: "booking",
+          entityId: cancelledBookingDocumentId,
+          roomNumber: bookingData.roomNumber || null,
+          bookingRef: bookingData.bookingRef || null
+        });
+      }
+
+      // Per AOP-03 (decision #348): if the cancelled booking had any active
+      // add-on already marked `arranged`, alert Front Desk urgently so they
+      // can cancel with the vendor/driver.
+      const prepMap =
+        bookingData.otherAddOnPrep && typeof bookingData.otherAddOnPrep === "object"
+          ? (bookingData.otherAddOnPrep as Record<string, { status?: string }>)
+          : {};
+      const selMap =
+        bookingData.otherAddOnSelections && typeof bookingData.otherAddOnSelections === "object"
+          ? (bookingData.otherAddOnSelections as Record<string, Array<{ addOnId?: string; nameSnapshot?: string; quantity?: number; removedAt?: unknown }>>)
+          : {};
+      const arrangedCancelled: string[] = [];
+      for (const [dateKey, entries] of Object.entries(selMap)) {
+        if (!Array.isArray(entries)) continue;
+        for (const entry of entries) {
+          if (!entry || entry.removedAt != null || (Number(entry.quantity) || 0) <= 0 || !entry.addOnId) {
+            continue;
+          }
+          const key = `${dateKey}-${entry.addOnId}`;
+          if (prepMap[key]?.status === "arranged") {
+            arrangedCancelled.push(`${entry.nameSnapshot || entry.addOnId} (${dateKey})`);
+          }
+        }
+      }
+      if (arrangedCancelled.length > 0) {
+        const more = arrangedCancelled.length > 1 ? ` (+${arrangedCancelled.length - 1} more)` : "";
+        const roomSuffix = bookingData.roomNumber ? `, Room ${bookingData.roomNumber}` : "";
+        await writeNotification({
+          type: "addon-prep",
+          title: `Arranged add-on cancelled — ${arrangedCancelled[0]}${more} (${bookingData.bookingRef || cancelledBookingDocumentId}${roomSuffix})`,
           entityType: "booking",
           entityId: cancelledBookingDocumentId,
           roomNumber: bookingData.roomNumber || null,

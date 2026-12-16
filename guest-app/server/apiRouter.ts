@@ -36,6 +36,7 @@ import { handleGetAddOnsManage } from "./handlers/addons-manage";
 import { handleUpdateAddOns } from "./handlers/addons-manage-save";
 import { handleStaffUpdateAddOns } from "./handlers/addons-staff-update";
 import { handleMarkServedAddOns } from "./handlers/addons-mark-served";
+import { handleUpdateOtherAddOnPrep } from "./handlers/addons-prep-update";
 import { handleMarkRefundPaidAddOns } from "./handlers/addons-refund-paid";
 import {
   handleAcknowledgeKitchenListAudit,
@@ -1593,6 +1594,27 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const denied = await enforceBotGate(req, res);
     if (denied) return denied;
     return await handleMarkServedAddOns(req, res);
+  }
+
+  // Per AOP (decision #348): staff add-on prep workflow endpoint
+  // (`/api/bookings/addons/prep-update`). STAFF-Token gated; rate-limited at 60/min/IP.
+  if (
+    domain === "bookings" &&
+    action === "addons" &&
+    pathSegments[2] === "prep-update" &&
+    req.method === "POST"
+  ) {
+    if (process.env.NODE_ENV !== "test" && isRateLimited(`bookings-addons-prep-update:${ip}`, 60, 60000)) {
+      return res.status(429).json({ success: false, error: "Too many add-on prep requests. Please try again in a minute." });
+    }
+    const authResult = await authenticateStaff(req);
+    if (!authResult.success) {
+      return res.status(authResult.error?.includes("Forbidden") ? 403 : 401).json({ success: false, error: authResult.error });
+    }
+    (req as any).staff = authResult;
+    const denied = await enforceBotGate(req, res);
+    if (denied) return denied;
+    return await handleUpdateOtherAddOnPrep(req, res);
   }
 
   // Per BR-12: the staff mark-refund-paid endpoint

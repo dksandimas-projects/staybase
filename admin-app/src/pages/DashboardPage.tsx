@@ -43,6 +43,7 @@ import {
 } from "../components/StoreOrderPaymentConfirmModal";
 import { getNextStoreOrderAction } from "../utils/bookingsExport";
 import { useToast } from "../components/Toast";
+import { UpcomingAddOnPrepWidget } from "../components/UpcomingAddOnPrepWidget";
 import { BedDouble, Building2, CalendarDays, CalendarClock, Check, RefreshCw, AlertTriangle, ShieldCheck, CreditCard, Eye, EyeOff, LogIn, LogOut, Clock, ArrowRight, MessageSquare, ExternalLink, Utensils, PhilippinePeso, XCircle, Wallet, ShoppingBag, Plus, Loader2, Package } from "lucide-react";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
 import config from "@config";
@@ -1688,6 +1689,13 @@ export function DashboardPage() {
             </div>
           </div>
         </section>
+
+        {/* Per AOP-05 (decision #348): Upcoming Add-Ons to Prepare (sibling to Daily Shift Ops) */}
+        <UpcomingAddOnPrepWidget
+          bookings={bookings}
+          todayKey={todayKey}
+          onOpenBooking={(id) => navigate(`/bookings?bookingId=${encodeURIComponent(id)}&tab=addons`)}
+        />
 
         {/* Band 3: Needs Action Now — 2-column stacked Action Hub */}
         <section className="grid gap-4 items-start xl:grid-cols-[minmax(0,1.25fr)_minmax(320px,0.75fr)]">

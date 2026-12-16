@@ -49,6 +49,7 @@ import {
   loadOtherAddOnsHotelEnabled,
   OTHER_ADD_ONS_UNAVAILABLE_ERROR
 } from "../lib/otherAddOns-settings";
+import { writeNotification } from "../lib/notifications";
 import {
   OtherAddOnUpdateSchema,
   computeOtherAddOnCutoffState,
@@ -252,9 +253,15 @@ export async function handleUpdateAddOns(req: VercelRequest, res: VercelResponse
   let pendingRefundKeys: string[] = [];
   let newTotal = 0;
   let newHasAny = false;
+  let bookingRoomNumber: string | null = null;
+  let arrangedRemovedItems: string[] = [];
+  let opSummaryHighlights: string[] = [];
 
   try {
     await adminDb.runTransaction(async (transaction) => {
+      arrangedRemovedItems = [];
+      opSummaryHighlights = [];
+      pendingRefundKeys = [];
       const bookingRefInTx = adminDb.collection("bookings").doc(bookingId);
       const bookingSnap = await transaction.get(bookingRefInTx);
       if (!bookingSnap.exists) {
@@ -262,6 +269,9 @@ export async function handleUpdateAddOns(req: VercelRequest, res: VercelResponse
         return;
       }
       const liveBooking = bookingSnap.data() || {};
+      bookingRoomNumber = typeof liveBooking.roomNumber === "string" && liveBooking.roomNumber.trim()
+        ? liveBooking.roomNumber.trim()
+        : null;
       // Per OCT-M5 (2026-10-20, decision #292): the booking's
       // check-in date — the cut-off anchor for every op in this
       // transaction. Derived with the shared helper so the write
@@ -279,6 +289,10 @@ export async function handleUpdateAddOns(req: VercelRequest, res: VercelResponse
       const liveServed: Record<string, unknown> =
         liveBooking.otherAddOnServed && typeof liveBooking.otherAddOnServed === "object"
           ? liveBooking.otherAddOnServed
+          : {};
+      const livePrep: Record<string, { status?: string }> =
+        liveBooking.otherAddOnPrep && typeof liveBooking.otherAddOnPrep === "object"
+          ? (liveBooking.otherAddOnPrep as Record<string, { status?: string }>)
           : {};
 
       // Build the next state by replaying ops in
@@ -352,6 +366,10 @@ export async function handleUpdateAddOns(req: VercelRequest, res: VercelResponse
         const dateKey = parsedKey.date;
         const prior = (next[dateKey] || []).find((e) => e && e.addOnId === parsedKey.addOnId);
         if (!prior) continue;
+        if (livePrep[op.selectionKey]?.status === "arranged") {
+          arrangedRemovedItems.push(`${prior.nameSnapshot} (${dateKey})`);
+        }
+        opSummaryHighlights.push(`removed ${prior.nameSnapshot} (${dateKey})`);
         const quantity = Math.max(0, Math.floor(Number(prior.quantity) || 0));
         const price = Math.max(0, Number(prior.priceSnapshot) || 0);
         // Per OCT-L3 (2026-10-20, decision #299): the refund amount
@@ -564,6 +582,7 @@ export async function handleUpdateAddOns(req: VercelRequest, res: VercelResponse
           reason: null,
           occurredAfterCutoff: false
         });
+        opSummaryHighlights.push(`${updated.nameSnapshot} ×${updated.quantity} (${dateKey})`);
       }
 
       // Compute the new total + hasAny.
@@ -670,6 +689,31 @@ export async function handleUpdateAddOns(req: VercelRequest, res: VercelResponse
     });
   } catch {
     // Non-fatal — the operation already succeeded.
+  }
+
+  // Per AOP-03 (decision #348): alert the desk when a guest updates add-ons,
+  // escalating to an urgent title if an already-arranged add-on was removed.
+  if (arrangedRemovedItems.length > 0 || opSummaryHighlights.length > 0 || ops.add.length > 0) {
+    const roomSuffix = bookingRoomNumber ? `, Room ${bookingRoomNumber}` : "";
+    let notifTitle: string;
+    if (arrangedRemovedItems.length > 0) {
+      const more = arrangedRemovedItems.length > 1 ? ` (+${arrangedRemovedItems.length - 1} more)` : "";
+      notifTitle = `Arranged add-on removed — ${arrangedRemovedItems[0]}${more} (${bookingRef}${roomSuffix})`;
+    } else if (opSummaryHighlights.length > 0) {
+      const more = opSummaryHighlights.length > 1 ? ` (+${opSummaryHighlights.length - 1} more)` : "";
+      notifTitle = `Add-on updated — ${opSummaryHighlights[0]}${more} (${bookingRef}${roomSuffix})`;
+    } else {
+      const count = ops.add.length;
+      notifTitle = `New add-on added — ${count} item${count > 1 ? "s" : ""} (${bookingRef}${roomSuffix})`;
+    }
+    await writeNotification({
+      type: "addon-prep",
+      title: notifTitle,
+      entityType: "booking",
+      entityId: bookingId,
+      roomNumber: bookingRoomNumber,
+      bookingRef
+    });
   }
 
   return res.status(200).json({

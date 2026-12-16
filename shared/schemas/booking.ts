@@ -680,6 +680,7 @@ export const OtherAddOnAuditEntrySchema = z.object({
     "change",
     "remove",
     "mark-served",
+    "prep-update",
     "override-add",
     "override-change",
     "override-remove"
@@ -799,6 +800,29 @@ export const OtherAddOnMarkServedSchema = z
   })
   .passthrough();
 export type OtherAddOnMarkServedInput = z.infer<typeof OtherAddOnMarkServedSchema>;
+
+/**
+ * Per AOP (Add-On Advance Prep, decision #348): staff prep status + logistics
+ * note update payload for `POST /api/bookings/addons/prep-update`.
+ */
+export const OtherAddOnPrepStatusSchema = z.enum(["pending", "arranged", "done"]);
+
+export const OtherAddOnPrepUpdateSchema = z
+  .object({
+    bookingId: z.string().trim().min(8).max(80),
+    selectionKey: z.string().regex(/^\d{4}-\d{2}-\d{2}-[\w-]+$/),
+    status: OtherAddOnPrepStatusSchema,
+    note: z
+      .string()
+      .trim()
+      .max(300, "Logistics note must be 300 characters or fewer.")
+      .nullable()
+      .optional()
+      .transform((value) => (value && value.length > 0 ? value : null)),
+    turnstileToken: z.string().optional()
+  })
+  .passthrough();
+export type OtherAddOnPrepUpdateInput = z.infer<typeof OtherAddOnPrepUpdateSchema>;
 
 /**
  * The staff "mark refund paid" payload (mirror of the

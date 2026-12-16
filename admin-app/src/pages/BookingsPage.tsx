@@ -1174,7 +1174,13 @@ export function BookingsPage() {
       const match = bookings.find((booking) => booking.id === bookingId);
       if (!match) return;
       processedDeepLinkRef.current = deepLinkKey;
-      openBookingDrawer(match);
+      const requestedTab = searchParams.get("tab");
+      if (requestedTab === "addons") {
+        setActiveBookingSection("addons");
+        openBookingDrawer(match, { roomTab: "addons" as any });
+      } else {
+        openBookingDrawer(match);
+      }
       return;
     }
 

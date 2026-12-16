@@ -177,6 +177,7 @@ export * from "./utils/breakfastConfig";
 // here.
 export * from "./utils/otherAddOnCutoff";
 export * from "./utils/otherAddOnTotal";
+export * from "./utils/otherAddOnPrep";
 export * from "./utils/otherAddOnDrafts";
 export * from "./utils/addOns";
 

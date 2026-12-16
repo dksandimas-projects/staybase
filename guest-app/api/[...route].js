@@ -144094,7 +144094,7 @@ var VERSION2;
 var init_VERSION = __esm({
   "../shared/VERSION.ts"() {
     "use strict";
-    VERSION2 = "2.77.1";
+    VERSION2 = "2.79.0";
   }
 });
 
@@ -148596,7 +148596,7 @@ var init_bookingInFlowHold = __esm({
 });
 
 // ../shared/schemas/booking.ts
-var BookingDatesSchema, GuestDetailsSchema, PaymentReviewSchema, WalkinGuestDetailsSchema, BookingRevenueAllocationSchema, WalkinRoomLineSchema, WalkinBookingSchema, RescheduleBookingSchema, AssignRoomSchema, SetLouReceivedSchema, AddRoomBookingSchema, StartBookingHoldSchema, BreakfastMealSchema, BreakfastConfigSchema, BreakfastSelectionEntrySchema, BreakfastServedEntrySchema, BreakfastAuditEntrySchema, BreakfastRefundContextSchema, AddOnSchema, OtherAddOnSelectionEntrySchema, OtherAddOnAuditEntrySchema, OtherAddOnRefundContextSchema, OtherAddOnUpdateSchema, StaffOtherAddOnUpdateSchema, OtherAddOnMarkServedSchema, OtherAddOnMarkRefundPaidSchema, AddOnCatalogAuditLogSchema, ExtendBookingHoldSchema;
+var BookingDatesSchema, GuestDetailsSchema, PaymentReviewSchema, WalkinGuestDetailsSchema, BookingRevenueAllocationSchema, WalkinRoomLineSchema, WalkinBookingSchema, RescheduleBookingSchema, AssignRoomSchema, SetLouReceivedSchema, AddRoomBookingSchema, StartBookingHoldSchema, BreakfastMealSchema, BreakfastConfigSchema, BreakfastSelectionEntrySchema, BreakfastServedEntrySchema, BreakfastAuditEntrySchema, BreakfastRefundContextSchema, AddOnSchema, OtherAddOnSelectionEntrySchema, OtherAddOnAuditEntrySchema, OtherAddOnRefundContextSchema, OtherAddOnUpdateSchema, StaffOtherAddOnUpdateSchema, OtherAddOnMarkServedSchema, OtherAddOnPrepStatusSchema, OtherAddOnPrepUpdateSchema, OtherAddOnMarkRefundPaidSchema, AddOnCatalogAuditLogSchema, ExtendBookingHoldSchema;
 var init_booking = __esm({
   "../shared/schemas/booking.ts"() {
     "use strict";
@@ -148994,6 +148994,7 @@ var init_booking = __esm({
         "change",
         "remove",
         "mark-served",
+        "prep-update",
         "override-add",
         "override-change",
         "override-remove"
@@ -149063,6 +149064,14 @@ var init_booking = __esm({
     OtherAddOnMarkServedSchema = external_exports.object({
       bookingId: external_exports.string().trim().min(8).max(80),
       selectionKeys: external_exports.array(external_exports.string().regex(/^\d{4}-\d{2}-\d{2}-[\w-]+$/)).min(1).max(50),
+      turnstileToken: external_exports.string().optional()
+    }).passthrough();
+    OtherAddOnPrepStatusSchema = external_exports.enum(["pending", "arranged", "done"]);
+    OtherAddOnPrepUpdateSchema = external_exports.object({
+      bookingId: external_exports.string().trim().min(8).max(80),
+      selectionKey: external_exports.string().regex(/^\d{4}-\d{2}-\d{2}-[\w-]+$/),
+      status: OtherAddOnPrepStatusSchema,
+      note: external_exports.string().trim().max(300, "Logistics note must be 300 characters or fewer.").nullable().optional().transform((value) => value && value.length > 0 ? value : null),
       turnstileToken: external_exports.string().optional()
     }).passthrough();
     OtherAddOnMarkRefundPaidSchema = external_exports.object({
@@ -152303,7 +152312,8 @@ function otherAddOnAuditEvent(row2, fallbackId = "") {
     add: "Added add-on",
     change: "Changed add-on",
     remove: "Removed add-on",
-    "mark-served": "Marked add-on served"
+    "mark-served": "Marked add-on served",
+    "prep-update": "Updated add-on prep"
   };
   const summary = summaries[base];
   if (!summary) return null;
@@ -154367,6 +154377,140 @@ var init_otherAddOnCutoff = __esm({
   }
 });
 
+// ../shared/utils/otherAddOnPrep.ts
+function normalizeOtherAddOnPrepStatus(value) {
+  if (value === "arranged" || value === "done" || value === "pending") {
+    return value;
+  }
+  return "pending";
+}
+function toIsoTimestampSafe(value) {
+  if (!value) return "";
+  if (typeof value === "string") return value;
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? "" : value.toISOString();
+  }
+  if (typeof value.toDate === "function") {
+    const d = value.toDate();
+    return d instanceof Date && !Number.isNaN(d.getTime()) ? d.toISOString() : "";
+  }
+  if (typeof value.seconds === "number") {
+    const d = new Date(value.seconds * 1e3);
+    return Number.isNaN(d.getTime()) ? "" : d.toISOString();
+  }
+  return "";
+}
+function normalizeOtherAddOnPrepMap(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return {};
+  }
+  const result = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (!key || !value || typeof value !== "object" || Array.isArray(value)) continue;
+    const entry = value;
+    const trimmedNote = typeof entry.note === "string" ? entry.note.trim().slice(0, MAX_OTHER_ADD_ON_PREP_NOTE_LENGTH) : "";
+    result[key] = {
+      status: normalizeOtherAddOnPrepStatus(entry.status),
+      note: trimmedNote.length > 0 ? trimmedNote : null,
+      updatedAt: toIsoTimestampSafe(entry.updatedAt),
+      updatedBy: typeof entry.updatedBy === "string" ? entry.updatedBy : "",
+      updatedByName: typeof entry.updatedByName === "string" ? entry.updatedByName : ""
+    };
+  }
+  return result;
+}
+function addDaysIso(dateKey2, days) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateKey2 || "").trim());
+  if (!match) return "";
+  const year = Number(match[1]);
+  const month = Number(match[2]) - 1;
+  const day = Number(match[3]);
+  const dt3 = new Date(Date.UTC(year, month, day + days));
+  const y2 = dt3.getUTCFullYear();
+  const m2 = String(dt3.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(dt3.getUTCDate()).padStart(2, "0");
+  return `${y2}-${m2}-${d}`;
+}
+function selectUpcomingAddOnPrepItems(bookings, todayKey, windowDays = 3) {
+  if (!Array.isArray(bookings) || bookings.length === 0) return [];
+  const normalizedToday = String(todayKey || "").trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(normalizedToday)) return [];
+  const clampedWindow = Math.max(0, Math.floor(Number(windowDays) || 0));
+  const tomorrowKey = addDaysIso(normalizedToday, 1);
+  const endDateKey = addDaysIso(normalizedToday, clampedWindow);
+  const items = [];
+  for (const booking of bookings) {
+    if (!booking || !ACTIONABLE_BOOKING_STATUSES.has(String(booking.status || ""))) {
+      continue;
+    }
+    const selections = booking.otherAddOnSelections;
+    if (!selections || typeof selections !== "object") continue;
+    const prepMap = booking.otherAddOnPrep || {};
+    const servedMap = booking.otherAddOnServed || {};
+    for (const [serviceDate, entries] of Object.entries(selections)) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(serviceDate)) continue;
+      if (serviceDate < normalizedToday || serviceDate > endDateKey) continue;
+      if (!Array.isArray(entries)) continue;
+      const bucket = serviceDate === normalizedToday ? "today" : serviceDate === tomorrowKey ? "tomorrow" : "upcoming";
+      for (const entry of entries) {
+        if (!entry) continue;
+        if (entry.removedAt !== null && entry.removedAt !== void 0) continue;
+        const quantity = Math.max(0, Math.floor(Number(entry.quantity) || 0));
+        if (quantity <= 0) continue;
+        const selectionKey = buildOtherAddOnSelectionKey(serviceDate, entry.addOnId);
+        const prepEntry = prepMap[selectionKey];
+        const servedEntry = servedMap[selectionKey];
+        const status = prepEntry ? normalizeOtherAddOnPrepStatus(prepEntry.status) : servedEntry ? "done" : "pending";
+        items.push({
+          bookingId: booking.id,
+          bookingRef: String(booking.bookingRef || ""),
+          guestName: String(booking.guestName || ""),
+          roomNumber: String(booking.roomNumber || ""),
+          bookingStatus: String(booking.status || ""),
+          selectionKey,
+          serviceDate,
+          bucket,
+          addOnId: entry.addOnId,
+          addOnName: String(entry.nameSnapshot || entry.addOnId),
+          quantity,
+          unitPrice: Math.max(0, Number(entry.priceSnapshot) || 0),
+          status,
+          note: prepEntry?.note ?? null,
+          updatedAt: prepEntry ? toIsoTimestampSafe(prepEntry.updatedAt) : "",
+          updatedBy: prepEntry?.updatedBy || "",
+          updatedByName: prepEntry?.updatedByName || ""
+        });
+      }
+    }
+  }
+  items.sort((a, b3) => {
+    if (a.serviceDate !== b3.serviceDate) {
+      return a.serviceDate.localeCompare(b3.serviceDate);
+    }
+    const roomCmp = a.roomNumber.localeCompare(b3.roomNumber, void 0, {
+      numeric: true,
+      sensitivity: "base"
+    });
+    if (roomCmp !== 0) return roomCmp;
+    return a.addOnName.localeCompare(b3.addOnName);
+  });
+  return items;
+}
+var OTHER_ADD_ON_PREP_STATUS_LABELS, MAX_OTHER_ADD_ON_PREP_NOTE_LENGTH, ACTIONABLE_BOOKING_STATUSES;
+var init_otherAddOnPrep = __esm({
+  "../shared/utils/otherAddOnPrep.ts"() {
+    "use strict";
+    init_otherAddOnTotal();
+    OTHER_ADD_ON_PREP_STATUS_LABELS = {
+      pending: "To Prepare",
+      arranged: "Arranged",
+      done: "Done"
+    };
+    MAX_OTHER_ADD_ON_PREP_NOTE_LENGTH = 300;
+    ACTIONABLE_BOOKING_STATUSES = /* @__PURE__ */ new Set(["confirmed", "checked-in"]);
+  }
+});
+
 // ../shared/utils/otherAddOnDrafts.ts
 function otherAddOnDraftKey(date, addOnId) {
   return `${date}-${String(addOnId).trim()}`;
@@ -155078,6 +155222,7 @@ __export(shared_exports, {
   MAX_IN_FLOW_HOLD_MINUTES: () => MAX_IN_FLOW_HOLD_MINUTES,
   MAX_MAX_STAY_NIGHTS: () => MAX_MAX_STAY_NIGHTS,
   MAX_ONLINE_BOOKING_DISABLED_MESSAGE_LENGTH: () => MAX_ONLINE_BOOKING_DISABLED_MESSAGE_LENGTH,
+  MAX_OTHER_ADD_ON_PREP_NOTE_LENGTH: () => MAX_OTHER_ADD_ON_PREP_NOTE_LENGTH,
   MAX_PAYMENT_HOLD_WINDOW_HOURS: () => MAX_PAYMENT_HOLD_WINDOW_HOURS,
   MAX_PAYMENT_METHOD_QR_BYTES: () => MAX_PAYMENT_METHOD_QR_BYTES,
   MAX_ROOM_TYPE_PHOTOS: () => MAX_ROOM_TYPE_PHOTOS,
@@ -155090,10 +155235,13 @@ __export(shared_exports, {
   MIN_PAYMENT_HOLD_WINDOW_HOURS: () => MIN_PAYMENT_HOLD_WINDOW_HOURS,
   ONLINE_BOOKING_ENABLED_DEFAULT: () => ONLINE_BOOKING_ENABLED_DEFAULT,
   OTHER_ADD_ONS_ENABLED_DEFAULT: () => OTHER_ADD_ONS_ENABLED_DEFAULT,
+  OTHER_ADD_ON_PREP_STATUS_LABELS: () => OTHER_ADD_ON_PREP_STATUS_LABELS,
   OTHER_ADD_ON_READ_ONLY_ERROR: () => OTHER_ADD_ON_READ_ONLY_ERROR,
   OtherAddOnAuditEntrySchema: () => OtherAddOnAuditEntrySchema,
   OtherAddOnMarkRefundPaidSchema: () => OtherAddOnMarkRefundPaidSchema,
   OtherAddOnMarkServedSchema: () => OtherAddOnMarkServedSchema,
+  OtherAddOnPrepStatusSchema: () => OtherAddOnPrepStatusSchema,
+  OtherAddOnPrepUpdateSchema: () => OtherAddOnPrepUpdateSchema,
   OtherAddOnRefundContextSchema: () => OtherAddOnRefundContextSchema,
   OtherAddOnSelectionEntrySchema: () => OtherAddOnSelectionEntrySchema,
   OtherAddOnUpdateSchema: () => OtherAddOnUpdateSchema,
@@ -155309,6 +155457,8 @@ __export(shared_exports, {
   normalizeMaxTotalGuests: () => normalizeMaxTotalGuests,
   normalizeOnlineBookingDisabledMessage: () => normalizeOnlineBookingDisabledMessage,
   normalizeOnlineBookingEnabled: () => normalizeOnlineBookingEnabled,
+  normalizeOtherAddOnPrepMap: () => normalizeOtherAddOnPrepMap,
+  normalizeOtherAddOnPrepStatus: () => normalizeOtherAddOnPrepStatus,
   normalizeOtherAddOnsEnabled: () => normalizeOtherAddOnsEnabled,
   normalizePaymentHoldWindowHours: () => normalizePaymentHoldWindowHours,
   normalizePaymentMethodKey: () => normalizePaymentMethodKey,
@@ -155365,6 +155515,7 @@ __export(shared_exports, {
   runBackfill: () => runBackfill,
   scaleIn: () => scaleIn,
   selectHomepageBannerPromotion: () => selectHomepageBannerPromotion,
+  selectUpcomingAddOnPrepItems: () => selectUpcomingAddOnPrepItems,
   serviceDateFromSlotKey: () => serviceDateFromSlotKey,
   shouldAutoCancelSelection: () => shouldAutoCancelSelection,
   slideInBottom: () => slideInBottom,
@@ -155463,6 +155614,7 @@ var init_shared = __esm({
     init_breakfastConfig();
     init_otherAddOnCutoff();
     init_otherAddOnTotal();
+    init_otherAddOnPrep();
     init_otherAddOnDrafts();
     init_addOns();
     init_botProtection();
@@ -235950,7 +236102,7 @@ async function handleCreateBooking(req, res) {
         includedQuotaPerMorning: regularIncludedBreakfastQuotaPerMorning
       }) : validatedBreakfastSelections;
       const rawOtherAddOns = body.otherAddOnSelections;
-      let validatedOtherAddOnSelections = null;
+      let validatedOtherAddOnSelections2 = null;
       let validatedOtherAddOnTotal = 0;
       if (requestsOtherAddOns(rawOtherAddOns)) {
         if (!normalizeOtherAddOnsEnabled(hotelConfig.otherAddOnsEnabled)) {
@@ -236011,7 +236163,7 @@ async function handleCreateBooking(req, res) {
           if (rows.length > 0) rebuilt[dateKey2] = rows;
         }
         if (Object.keys(rebuilt).length > 0) {
-          validatedOtherAddOnSelections = rebuilt;
+          validatedOtherAddOnSelections2 = rebuilt;
           validatedOtherAddOnTotal = recomputeOtherAddOnTotal(rebuilt);
         }
       }
@@ -236794,10 +236946,10 @@ async function handleCreateBooking(req, res) {
         // The fields are written only when the guest actually
         // selected something, so a booking with no other add-ons
         // carries no `otherAddOnSelections` key at all.
-        ...validatedOtherAddOnSelections !== null ? {
-          otherAddOnSelections: validatedOtherAddOnSelections,
+        ...validatedOtherAddOnSelections2 !== null ? {
+          otherAddOnSelections: validatedOtherAddOnSelections2,
           otherAddOnTotal: validatedOtherAddOnTotal,
-          hasAnyOtherAddOns: hasAnyOtherAddOns(validatedOtherAddOnSelections)
+          hasAnyOtherAddOns: hasAnyOtherAddOns(validatedOtherAddOnSelections2)
         } : {},
         // Per EXB-01 (2026-07-31): the snapshotted extra-bed
         // count + rate. `extraBedRate` is the room-type rate
@@ -237413,6 +237565,33 @@ async function handleCreateBooking(req, res) {
       roomNumber: assignedRoomNumber,
       bookingRef: finalBookingRef
     });
+    if (validatedOtherAddOnSelections !== null && hasAnyOtherAddOns(validatedOtherAddOnSelections)) {
+      const activeItems = [];
+      for (const dateKey2 of Object.keys(validatedOtherAddOnSelections).sort()) {
+        const entries = validatedOtherAddOnSelections[dateKey2] || [];
+        for (const entry of entries) {
+          if (entry && entry.removedAt == null && Math.floor(Number(entry.quantity) || 0) > 0) {
+            activeItems.push({
+              date: dateKey2,
+              name: entry.nameSnapshot || entry.addOnId,
+              quantity: Math.floor(Number(entry.quantity) || 0)
+            });
+          }
+        }
+      }
+      if (activeItems.length > 0) {
+        const first = activeItems[0];
+        const more = activeItems.length > 1 ? ` (+${activeItems.length - 1} more)` : "";
+        await writeNotification({
+          type: "addon-prep",
+          title: `Add-on to prep \u2014 ${first.name} \xD7${first.quantity}${more} on ${first.date} (${finalBookingRef}, Room ${assignedRoomNumber})`,
+          entityType: "booking",
+          entityId: bookingId,
+          roomNumber: assignedRoomNumber,
+          bookingRef: finalBookingRef
+        });
+      }
+    }
     return res.status(200).json({
       success: true,
       data: {
@@ -240575,6 +240754,33 @@ async function handleCancelBooking(req, res) {
         await writeNotification2({
           type: "cancellation-refund",
           title: `Guest self-cancelled \u2014 ${bookingData.bookingRef || cancelledBookingDocumentId} (\u20B10 refund)`,
+          entityType: "booking",
+          entityId: cancelledBookingDocumentId,
+          roomNumber: bookingData.roomNumber || null,
+          bookingRef: bookingData.bookingRef || null
+        });
+      }
+      const prepMap = bookingData.otherAddOnPrep && typeof bookingData.otherAddOnPrep === "object" ? bookingData.otherAddOnPrep : {};
+      const selMap = bookingData.otherAddOnSelections && typeof bookingData.otherAddOnSelections === "object" ? bookingData.otherAddOnSelections : {};
+      const arrangedCancelled = [];
+      for (const [dateKey2, entries] of Object.entries(selMap)) {
+        if (!Array.isArray(entries)) continue;
+        for (const entry of entries) {
+          if (!entry || entry.removedAt != null || (Number(entry.quantity) || 0) <= 0 || !entry.addOnId) {
+            continue;
+          }
+          const key = `${dateKey2}-${entry.addOnId}`;
+          if (prepMap[key]?.status === "arranged") {
+            arrangedCancelled.push(`${entry.nameSnapshot || entry.addOnId} (${dateKey2})`);
+          }
+        }
+      }
+      if (arrangedCancelled.length > 0) {
+        const more = arrangedCancelled.length > 1 ? ` (+${arrangedCancelled.length - 1} more)` : "";
+        const roomSuffix = bookingData.roomNumber ? `, Room ${bookingData.roomNumber}` : "";
+        await writeNotification2({
+          type: "addon-prep",
+          title: `Arranged add-on cancelled \u2014 ${arrangedCancelled[0]}${more} (${bookingData.bookingRef || cancelledBookingDocumentId}${roomSuffix})`,
           entityType: "booking",
           entityId: cancelledBookingDocumentId,
           roomNumber: bookingData.roomNumber || null,
@@ -251740,6 +251946,7 @@ async function handleGetAddOnsManage(req, res) {
 // server/handlers/addons-manage-save.ts
 init_firestore();
 init_firebase_admin();
+init_notifications();
 init_shared();
 var IDEMPOTENCY_WINDOW_MS = 6e4;
 function readOps(body) {
@@ -251856,8 +252063,14 @@ async function handleUpdateAddOns(req, res) {
   let pendingRefundKeys = [];
   let newTotal = 0;
   let newHasAny = false;
+  let bookingRoomNumber2 = null;
+  let arrangedRemovedItems = [];
+  let opSummaryHighlights = [];
   try {
     await adminDb.runTransaction(async (transaction) => {
+      arrangedRemovedItems = [];
+      opSummaryHighlights = [];
+      pendingRefundKeys = [];
       const bookingRefInTx = adminDb.collection("bookings").doc(bookingId);
       const bookingSnap = await transaction.get(bookingRefInTx);
       if (!bookingSnap.exists) {
@@ -251865,6 +252078,7 @@ async function handleUpdateAddOns(req, res) {
         return;
       }
       const liveBooking = bookingSnap.data() || {};
+      bookingRoomNumber2 = typeof liveBooking.roomNumber === "string" && liveBooking.roomNumber.trim() ? liveBooking.roomNumber.trim() : null;
       const liveCheckInDate = toUtcDateKey(liveBooking.checkIn);
       if (!liveCheckInDate) {
         opCode = "BOOKING_CHECK_IN_MISSING";
@@ -251872,6 +252086,7 @@ async function handleUpdateAddOns(req, res) {
       }
       const liveSelections = liveBooking.otherAddOnSelections && typeof liveBooking.otherAddOnSelections === "object" ? { ...liveBooking.otherAddOnSelections } : {};
       const liveServed = liveBooking.otherAddOnServed && typeof liveBooking.otherAddOnServed === "object" ? liveBooking.otherAddOnServed : {};
+      const livePrep = liveBooking.otherAddOnPrep && typeof liveBooking.otherAddOnPrep === "object" ? liveBooking.otherAddOnPrep : {};
       const next = { ...liveSelections };
       const auditWrites = [];
       const refundWrites = [];
@@ -251917,6 +252132,10 @@ async function handleUpdateAddOns(req, res) {
         const dateKey2 = parsedKey.date;
         const prior = (next[dateKey2] || []).find((e3) => e3 && e3.addOnId === parsedKey.addOnId);
         if (!prior) continue;
+        if (livePrep[op.selectionKey]?.status === "arranged") {
+          arrangedRemovedItems.push(`${prior.nameSnapshot} (${dateKey2})`);
+        }
+        opSummaryHighlights.push(`removed ${prior.nameSnapshot} (${dateKey2})`);
         const quantity = Math.max(0, Math.floor(Number(prior.quantity) || 0));
         const price = Math.max(0, Number(prior.priceSnapshot) || 0);
         const totalAmt = roundToTwoDecimals(price * quantity);
@@ -252095,6 +252314,7 @@ async function handleUpdateAddOns(req, res) {
           reason: null,
           occurredAfterCutoff: false
         });
+        opSummaryHighlights.push(`${updated.nameSnapshot} \xD7${updated.quantity} (${dateKey2})`);
       }
       newTotal = recomputeOtherAddOnTotal(next);
       newHasAny = hasAnyOtherAddOns(next);
@@ -252177,6 +252397,28 @@ async function handleUpdateAddOns(req, res) {
       pendingRefunds: pendingRefundKeys
     });
   } catch {
+  }
+  if (arrangedRemovedItems.length > 0 || opSummaryHighlights.length > 0 || ops.add.length > 0) {
+    const roomSuffix = bookingRoomNumber2 ? `, Room ${bookingRoomNumber2}` : "";
+    let notifTitle;
+    if (arrangedRemovedItems.length > 0) {
+      const more = arrangedRemovedItems.length > 1 ? ` (+${arrangedRemovedItems.length - 1} more)` : "";
+      notifTitle = `Arranged add-on removed \u2014 ${arrangedRemovedItems[0]}${more} (${bookingRef2}${roomSuffix})`;
+    } else if (opSummaryHighlights.length > 0) {
+      const more = opSummaryHighlights.length > 1 ? ` (+${opSummaryHighlights.length - 1} more)` : "";
+      notifTitle = `Add-on updated \u2014 ${opSummaryHighlights[0]}${more} (${bookingRef2}${roomSuffix})`;
+    } else {
+      const count = ops.add.length;
+      notifTitle = `New add-on added \u2014 ${count} item${count > 1 ? "s" : ""} (${bookingRef2}${roomSuffix})`;
+    }
+    await writeNotification({
+      type: "addon-prep",
+      title: notifTitle,
+      entityType: "booking",
+      entityId: bookingId,
+      roomNumber: bookingRoomNumber2,
+      bookingRef: bookingRef2
+    });
   }
   return res.status(200).json({
     success: true,
@@ -252540,6 +252782,7 @@ async function handleStaffUpdateAddOns(req, res) {
 init_firestore();
 init_firebase_admin();
 init_shared();
+init_staffNames2();
 async function handleMarkServedAddOns(req, res) {
   if (req.method !== "POST") {
     return res.status(405).json({ success: false, error: "Method not allowed." });
@@ -252552,6 +252795,7 @@ async function handleMarkServedAddOns(req, res) {
   const bookingRef2 = adminDb.collection("bookings").doc(bookingId);
   const actorUid = req.staff?.uid || "staff";
   const actorRole = req.staff?.role === "admin" ? "admin" : "front-desk";
+  const actorName = await resolveStaffDisplayName(actorUid, req.staff?.email || null);
   let opCode = null;
   const servedAt = Timestamp.now();
   try {
@@ -252568,7 +252812,9 @@ async function handleMarkServedAddOns(req, res) {
       }
       const liveSelections = liveBooking.otherAddOnSelections && typeof liveBooking.otherAddOnSelections === "object" ? { ...liveBooking.otherAddOnSelections } : {};
       const liveServed = liveBooking.otherAddOnServed && typeof liveBooking.otherAddOnServed === "object" ? { ...liveBooking.otherAddOnServed } : {};
+      const livePrep = liveBooking.otherAddOnPrep && typeof liveBooking.otherAddOnPrep === "object" ? { ...liveBooking.otherAddOnPrep } : {};
       const servedSnapshot = { ...liveServed };
+      const prepSnapshot = { ...livePrep };
       for (const key of selectionKeys) {
         const parsedKey = parseOtherAddOnSelectionKey(key);
         if (!parsedKey) {
@@ -252585,6 +252831,13 @@ async function handleMarkServedAddOns(req, res) {
         servedSnapshot[key] = {
           servedAt,
           servedBy: actorUid
+        };
+        prepSnapshot[key] = {
+          status: "done",
+          note: prepSnapshot[key]?.note ?? null,
+          updatedAt: servedAt,
+          updatedBy: actorUid,
+          updatedByName: actorName
         };
         auditOtherAddOnOp({
           transaction,
@@ -252604,6 +252857,7 @@ async function handleMarkServedAddOns(req, res) {
       }
       transaction.update(bookingRef2, {
         otherAddOnServed: servedSnapshot,
+        otherAddOnPrep: prepSnapshot,
         updatedAt: Timestamp.now()
       });
     });
@@ -252623,6 +252877,154 @@ async function handleMarkServedAddOns(req, res) {
     return res.status(400).json({ success: false, error: "Could not mark add-on served." });
   }
   return res.status(200).json({ success: true });
+}
+
+// server/handlers/addons-prep-update.ts
+init_firestore();
+init_firebase_admin();
+init_shared();
+init_staffNames2();
+async function handleUpdateOtherAddOnPrep(req, res) {
+  if (req.method !== "POST") {
+    return res.status(405).json({ success: false, error: "Method not allowed." });
+  }
+  const parsed = OtherAddOnPrepUpdateSchema.safeParse(req.body || {});
+  if (!parsed.success) {
+    return res.status(400).json({
+      success: false,
+      error: parsed.error.issues[0]?.message || "Invalid add-on prep payload."
+    });
+  }
+  const { bookingId, selectionKey, status, note } = parsed.data;
+  const parsedKey = parseOtherAddOnSelectionKey(selectionKey);
+  if (!parsedKey) {
+    return res.status(400).json({ success: false, error: "Invalid add-on selection key." });
+  }
+  const staff = req.staff || {};
+  const actorUid = String(staff.uid || "staff");
+  const actorRole = staff.role === "admin" ? "admin" : "front-desk";
+  const actorName = await resolveStaffDisplayName(actorUid, staff.email || null);
+  const bookingRef2 = adminDb.collection("bookings").doc(bookingId);
+  const now = Timestamp.now();
+  let opCode = null;
+  let updatedPrepEntry = null;
+  try {
+    await adminDb.runTransaction(async (transaction) => {
+      const live = await transaction.get(bookingRef2);
+      if (!live.exists) {
+        opCode = "BOOKING_NOT_FOUND";
+        return;
+      }
+      const liveBooking = live.data() || {};
+      if (!isOtherAddOnBookingMutable(liveBooking.status)) {
+        opCode = "BOOKING_READ_ONLY";
+        return;
+      }
+      const liveSelections = liveBooking.otherAddOnSelections && typeof liveBooking.otherAddOnSelections === "object" ? liveBooking.otherAddOnSelections : {};
+      const entry = (liveSelections[parsedKey.date] || []).find(
+        (e3) => e3 && e3.addOnId === parsedKey.addOnId && (e3.removedAt === null || e3.removedAt === void 0) && Math.floor(Number(e3.quantity) || 0) > 0
+      );
+      if (!entry) {
+        opCode = "SELECTION_NOT_FOUND";
+        return;
+      }
+      const livePrep = liveBooking.otherAddOnPrep && typeof liveBooking.otherAddOnPrep === "object" ? { ...liveBooking.otherAddOnPrep } : {};
+      const liveServed = liveBooking.otherAddOnServed && typeof liveBooking.otherAddOnServed === "object" ? { ...liveBooking.otherAddOnServed } : {};
+      const previousPrep = livePrep[selectionKey];
+      const previousStatus = previousPrep ? normalizeOtherAddOnPrepStatus(previousPrep.status) : liveServed[selectionKey] ? "done" : "pending";
+      const previousNote = previousPrep?.note ?? null;
+      const nextNote = note ?? null;
+      const nextPrepEntry = {
+        status,
+        note: nextNote,
+        updatedAt: now,
+        updatedBy: actorUid,
+        updatedByName: actorName
+      };
+      livePrep[selectionKey] = nextPrepEntry;
+      updatedPrepEntry = nextPrepEntry;
+      if (status === "done") {
+        if (!liveServed[selectionKey]) {
+          liveServed[selectionKey] = {
+            servedAt: now,
+            servedBy: actorUid
+          };
+        }
+      } else {
+        delete liveServed[selectionKey];
+      }
+      transaction.update(bookingRef2, {
+        otherAddOnPrep: livePrep,
+        otherAddOnServed: liveServed,
+        updatedAt: now
+      });
+      auditOtherAddOnOp({
+        transaction,
+        bookingId,
+        selectionKey,
+        action: "prep-update",
+        addOnSnapshot: {
+          addOnId: entry.addOnId,
+          name: entry.nameSnapshot,
+          price: entry.priceSnapshot,
+          quantity: entry.quantity
+        },
+        actorUid,
+        actorRole,
+        reasonOrCutoff: {
+          reason: `Prep status: ${previousStatus} -> ${status}`,
+          occurredAfterCutoff: false
+        }
+      });
+      const changedFields = ["otherAddOnPrep"];
+      if (status === "done" || previousStatus === "done") {
+        changedFields.push("otherAddOnServed");
+      }
+      if (nextNote !== previousNote) {
+        changedFields.push("otherAddOnPrepNote");
+      }
+      const auditRow = buildServerAuditEntry({
+        actor: { uid: actorUid, name: actorName, role: actorRole },
+        action: "bookings.update",
+        targetCollection: "bookings",
+        targetId: bookingId,
+        targetLabel: liveBooking.bookingRef || bookingId,
+        before: {
+          [`otherAddOnPrep.${selectionKey}.status`]: previousStatus
+        },
+        after: {
+          [`otherAddOnPrep.${selectionKey}.status`]: status
+        },
+        changedFields,
+        timestamp: now
+      });
+      if (auditRow) {
+        stageServerAuditRow(transaction, auditRow);
+      }
+    });
+  } catch (err) {
+    console.error("[addons-prep-update] Transaction failed:", err?.message || err);
+    return res.status(500).json({ success: false, error: "Failed to update add-on prep status." });
+  }
+  if (opCode === "BOOKING_NOT_FOUND") {
+    return res.status(404).json({ success: false, error: "Booking not found." });
+  }
+  if (opCode === "BOOKING_READ_ONLY") {
+    return res.status(400).json({ success: false, error: OTHER_ADD_ON_READ_ONLY_ERROR });
+  }
+  if (opCode === "SELECTION_NOT_FOUND") {
+    return res.status(404).json({ success: false, error: "Active add-on selection not found." });
+  }
+  return res.status(200).json({
+    success: true,
+    data: {
+      selectionKey,
+      prep: updatedPrepEntry ? {
+        ...updatedPrepEntry,
+        updatedAt: now.toDate().toISOString()
+      } : null
+    }
+  });
 }
 
 // server/handlers/addons-refund-paid.ts
@@ -255335,6 +255737,19 @@ async function handler(req, res) {
     const denied = await enforceBotGate(req, res);
     if (denied) return denied;
     return await handleMarkServedAddOns(req, res);
+  }
+  if (domain === "bookings" && action === "addons" && pathSegments[2] === "prep-update" && req.method === "POST") {
+    if (process.env.NODE_ENV !== "test" && isRateLimited(`bookings-addons-prep-update:${ip}`, 60, 6e4)) {
+      return res.status(429).json({ success: false, error: "Too many add-on prep requests. Please try again in a minute." });
+    }
+    const authResult = await authenticateStaff(req);
+    if (!authResult.success) {
+      return res.status(authResult.error?.includes("Forbidden") ? 403 : 401).json({ success: false, error: authResult.error });
+    }
+    req.staff = authResult;
+    const denied = await enforceBotGate(req, res);
+    if (denied) return denied;
+    return await handleUpdateOtherAddOnPrep(req, res);
   }
   if (domain === "bookings" && action === "addons" && pathSegments[2] === "mark-refund-paid" && req.method === "POST") {
     if (process.env.NODE_ENV !== "test" && isRateLimited(`bookings-addons-mark-refund-paid:${ip}`, 30, 6e4)) {

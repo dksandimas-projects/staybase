@@ -1168,6 +1168,10 @@ export interface Booking {
   otherAddOnTotal?: number;
   /** O(1) "is there any other add-on on this booking" flag. */
   hasAnyOtherAddOns?: boolean;
+  /** Per BR-12: per-day × per-add-on served timestamps keyed by `yyyy-mm-dd-{addOnId}`. */
+  otherAddOnServed?: Record<string, { servedAt: Timestamp | string; servedBy: string }>;
+  /** Per AOP (Add-On Advance Prep, decision #348): operational prep state + staff logistics note keyed by `yyyy-mm-dd-{addOnId}`. */
+  otherAddOnPrep?: Record<string, OtherAddOnPrepEntry>;
 }
 
 // ----------------------------------------------------------------------------
@@ -1492,9 +1496,28 @@ export interface OtherAddOnSelectionEntry {
  * none — the add-ons are served at check-in/by-arrival
  * and don't need a kitchen list).
  */
+/**
+ * Per AOP (Add-On Advance Prep, decision #348): closed 3-state operational
+ * prep workflow for non-breakfast add-ons.
+ */
+export type OtherAddOnPrepStatus = "pending" | "arranged" | "done";
+
+/**
+ * Per AOP (Add-On Advance Prep, decision #348): additive sibling map entry on
+ * `bookings/{id}.otherAddOnPrep[selectionKey]` (`yyyy-mm-dd-{addOnId}`).
+ */
+export interface OtherAddOnPrepEntry {
+  status: OtherAddOnPrepStatus;
+  /** Optional staff-only logistics note (max 300 chars; `null` when cleared). */
+  note: string | null;
+  updatedAt: Timestamp | string;
+  updatedBy: string;
+  updatedByName: string;
+}
+
 export interface OtherAddOnAuditEntry {
   id?: string;
-  action: "add" | "change" | "remove" | "mark-served" | "override-add" | "override-change" | "override-remove";
+  action: "add" | "change" | "remove" | "mark-served" | "prep-update" | "override-add" | "override-change" | "override-remove";
   /** `yyyy-mm-dd-{addOnId}` — composite per-day × per-add-on key (analog of breakfast's slotKey). */
   selectionKey: string;
   /** Snapshotted add-on triple; `null` on remove. */
@@ -1768,7 +1791,11 @@ export type NotificationType =
   // notification is additive. Read state is per-staff via the
   // existing `readBy` map; the 30-day retention cron covers
   // it for free.
-  | "early-checkin-request";
+  | "early-checkin-request"
+  // Per AOP (Add-On Advance Prep, decision #348): real-time operational
+  // alerts when a guest books, modifies, removes, or cancels an add-on
+  // (including urgent alerts when an already-arranged add-on is cancelled).
+  | "addon-prep";
 
 export type NotificationEntityType = "booking" | "storeOrder" | "intercom";
 

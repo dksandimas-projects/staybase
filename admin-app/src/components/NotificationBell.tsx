@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
-import { Bell, Check, X, ShoppingBag, CalendarCheck, CalendarX, CreditCard, MessageSquareText, Inbox, Wallet, CalendarClock } from "lucide-react";
+import { Bell, Check, X, ShoppingBag, CalendarCheck, CalendarX, CreditCard, MessageSquareText, Inbox, Wallet, CalendarClock, ClipboardList } from "lucide-react";
 import { useAdmin } from "../context/AdminContext";
 import { useBreakpoint } from "../utils/useBreakpoint";
 import { Drawer } from "./Drawer";
@@ -48,7 +48,8 @@ const NOTIFICATION_TYPE_META: Record<NotificationType, {
   // palette so it reads as "time-sensitive, awaiting
   // your call" — visually distinct from a regular
   // booking (primary) and a payment (emerald).
-  "early-checkin-request": { label: "Early check-in", icon: CalendarClock, bgClass: "bg-amber-50", iconClass: "text-amber-600" }
+  "early-checkin-request": { label: "Early check-in", icon: CalendarClock, bgClass: "bg-amber-50", iconClass: "text-amber-600" },
+  "addon-prep": { label: "Add-On Prep", icon: ClipboardList, bgClass: "bg-amber-50", iconClass: "text-amber-600" }
 };
 
 const PANEL_DESKTOP_WIDTH = 380;
@@ -79,6 +80,12 @@ function resolveDeepLink(n: Notification): { path: string; open: "drawer" | "tab
         return {
           path: `/dashboard?focus=early-checkin&bookingId=${encodeURIComponent(n.entityId)}`,
           open: "tab"
+        };
+      }
+      if (n.type === "addon-prep") {
+        return {
+          path: `/bookings?bookingId=${encodeURIComponent(n.entityId)}&tab=addons`,
+          open: "drawer"
         };
       }
       return { path: `/bookings?bookingId=${encodeURIComponent(n.entityId)}`, open: "drawer" };
