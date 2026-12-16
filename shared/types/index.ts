@@ -212,6 +212,16 @@ export interface Promotion {
   beatsSeasonalOverride: boolean;
   repriceOnRescheduleOutsideWindow: boolean;
   priority: number;
+  /** Phase 2 (PRM-09): optional minimum stay length required to unlock the promo. */
+  minNights?: number | null;
+  /** Phase 2 (PRM-09): allowed stay night weekdays (0=Sun..6=Sat); empty = all days. */
+  applicableDaysOfWeek?: number[];
+  /** Phase 2 (PRM-09): YYYY-MM-DD stay dates excluded from the promo. */
+  blackoutDates?: string[];
+  /** Phase 2 (PRM-11): optional campaign booking cap (server-enforced). */
+  usageCap?: number | null;
+  /** Phase 2 (PRM-11): server-transactional booking count against `usageCap`. */
+  usageCount?: number;
   createdAt?: string | Date;
   createdBy?: string | null;
   updatedAt?: string | Date;

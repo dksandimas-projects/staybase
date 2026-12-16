@@ -2,6 +2,7 @@ import type { BookingRateLine, SeasonalRateOverride } from "../types";
 import { eachStayNight, isWeekendNight, startOfDayUtc, type DateInput } from "./dates";
 import {
   isPromotionActiveForBookingDate,
+  isPromotionUsageAvailable,
   resolvePromoNightlyRate,
   type PromotionLike,
 } from "./promotions";
@@ -88,6 +89,8 @@ export function calculateSeasonalAwareRoomBreakdown(input: {
   todayIso?: string;
   selectedPromotionId?: string | null;
   includeLinkOnly?: boolean;
+  /** Phase 2 (PRM-10): unlocks matching `link_only` promotion via `?promo=<slug>`. */
+  promoSlug?: string | null;
 }): {
   roomSubtotal: number;
   roomLines: BookingRateLine[];
@@ -99,12 +102,16 @@ export function calculateSeasonalAwareRoomBreakdown(input: {
   const overrides = input.seasonalRateOverrides ?? [];
   const promotions = input.promotions ?? [];
   const todayIso = input.todayIso ?? "";
+  const requestedPromoSlug = String(input.promoSlug ?? "").trim().toLowerCase();
+  const stayNights = eachStayNight(input.checkIn, input.checkOut);
+  const totalStayNights = stayNights.length;
   const lines: BookingRateLine[] = [];
   let regularRoomSubtotal = 0;
   let winningPromotion: PromotionLike | null = null;
 
-  for (const night of eachStayNight(input.checkIn, input.checkOut)) {
+  for (const night of stayNights) {
     const date = dateKey(night);
+    const nightDayOfWeek = startOfDayUtc(night).getUTCDay();
     const seasonal = getSeasonalRateForNight(night, input.roomType, overrides);
     const nonPromoLine = seasonal
       ? { source: "seasonal" as const, label: seasonal.name, nightlyRate: seasonal.rate }
@@ -119,9 +126,23 @@ export function calculateSeasonalAwareRoomBreakdown(input: {
       const candidates: Array<{ promo: PromotionLike; nightlyRate: number }> = [];
       for (const promo of promotions) {
         if (input.selectedPromotionId && promo.id !== input.selectedPromotionId) continue;
-        if (!input.includeLinkOnly && !input.selectedPromotionId && promo.applicationMode !== "auto") continue;
+        if (promo.applicationMode === "link_only") {
+          const matchesId = Boolean(input.selectedPromotionId && promo.id === input.selectedPromotionId);
+          const matchesSlug = Boolean(requestedPromoSlug && promo.slug.toLowerCase() === requestedPromoSlug);
+          if (!input.includeLinkOnly && !matchesId && !matchesSlug) continue;
+        }
         if (!isPromotionActiveForBookingDate(promo, todayIso)) continue;
+        if (!isPromotionUsageAvailable(promo)) continue;
+        if (promo.minNights && promo.minNights > 0 && totalStayNights < promo.minNights) continue;
         if (date < promo.stayStartDate || date > promo.stayEndDate) continue;
+        if (
+          Array.isArray(promo.applicableDaysOfWeek) &&
+          promo.applicableDaysOfWeek.length > 0 &&
+          !promo.applicableDaysOfWeek.includes(nightDayOfWeek)
+        ) {
+          continue;
+        }
+        if (Array.isArray(promo.blackoutDates) && promo.blackoutDates.includes(date)) continue;
         if (seasonal && !promo.beatsSeasonalOverride) continue;
         const rate = resolvePromoNightlyRate(promo, input.roomType, nonPromoLine.nightlyRate);
         if (rate === null) continue;

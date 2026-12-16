@@ -127,6 +127,12 @@ export interface PublicPromotion {
   allowMemberDiscountStacking: boolean;
   beatsSeasonalOverride: boolean;
   priority: number;
+  /** Phase 2 (PRM-09): optional minimum stay length required to unlock the promo. */
+  minNights?: number | null;
+  /** Phase 2 (PRM-09): allowed stay night weekdays (0=Sun..6=Sat); empty = all days. */
+  applicableDaysOfWeek?: number[];
+  /** Phase 2 (PRM-09): YYYY-MM-DD stay dates excluded from the promo. */
+  blackoutDates?: string[];
   updatedAt?: string;
 }
 

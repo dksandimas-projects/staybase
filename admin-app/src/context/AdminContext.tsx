@@ -5347,6 +5347,11 @@ export function AdminProvider({ children, idleTimeoutMs }: { children: ReactNode
           posterImageUrl: parsed.data.posterImageUrl || "",
           discountValue: parsed.data.discountValue ?? null,
           extraBedRateOverride: parsed.data.extraBedRateOverride ?? null,
+          minNights: parsed.data.minNights ?? null,
+          applicableDaysOfWeek: parsed.data.applicableDaysOfWeek ?? [],
+          blackoutDates: parsed.data.blackoutDates ?? [],
+          usageCap: parsed.data.usageCap ?? null,
+          usageCount: 0,
         }).filter(([, value]) => value !== undefined)
       );
       const payload = {
@@ -5403,6 +5408,10 @@ export function AdminProvider({ children, idleTimeoutMs }: { children: ReactNode
       repriceOnRescheduleOutsideWindow:
         input.repriceOnRescheduleOutsideWindow ?? existing.repriceOnRescheduleOutsideWindow,
       priority: input.priority ?? existing.priority,
+      minNights: input.minNights !== undefined ? input.minNights : (existing.minNights ?? null),
+      applicableDaysOfWeek: input.applicableDaysOfWeek ?? (existing.applicableDaysOfWeek ?? []),
+      blackoutDates: input.blackoutDates ?? (existing.blackoutDates ?? []),
+      usageCap: input.usageCap !== undefined ? input.usageCap : (existing.usageCap ?? null),
     };
     const parsed = PromotionWriteSchema.safeParse(merged);
     if (!parsed.success) {
@@ -5419,6 +5428,10 @@ export function AdminProvider({ children, idleTimeoutMs }: { children: ReactNode
           posterImageUrl: parsed.data.posterImageUrl || "",
           discountValue: parsed.data.discountValue ?? null,
           extraBedRateOverride: parsed.data.extraBedRateOverride ?? null,
+          minNights: parsed.data.minNights ?? null,
+          applicableDaysOfWeek: parsed.data.applicableDaysOfWeek ?? [],
+          blackoutDates: parsed.data.blackoutDates ?? [],
+          usageCap: parsed.data.usageCap ?? null,
         }).filter(([, value]) => value !== undefined)
       );
       await updateDoc(doc(db, "promotions", id), {

@@ -38,6 +38,11 @@ export type PromotionLike = Pick<
   posterImageUrl?: string;
   allowWalkIn?: boolean;
   repriceOnRescheduleOutsideWindow?: boolean;
+  minNights?: number | null;
+  applicableDaysOfWeek?: number[];
+  blackoutDates?: string[];
+  usageCap?: number | null;
+  usageCount?: number;
   updatedAt?: string | Date;
 };
 
@@ -118,6 +123,48 @@ export function normalizePromotion(id: string, raw: unknown): Promotion | null {
   const priorityRaw = Number(r.priority ?? 0);
   const priority = Number.isFinite(priorityRaw) ? Math.round(priorityRaw) : 0;
 
+  const minNightsRaw =
+    r.minNights !== undefined && r.minNights !== null && r.minNights !== ""
+      ? Number(r.minNights)
+      : null;
+  const minNights =
+    minNightsRaw !== null && Number.isFinite(minNightsRaw) && Math.floor(minNightsRaw) >= 1
+      ? Math.floor(minNightsRaw)
+      : null;
+
+  const applicableDaysOfWeek = Array.isArray(r.applicableDaysOfWeek)
+    ? Array.from(
+        new Set(
+          r.applicableDaysOfWeek
+            .map((d) => Number(d))
+            .filter((d) => Number.isInteger(d) && d >= 0 && d <= 6)
+        )
+      ).sort((a, b) => a - b)
+    : [];
+
+  const blackoutDates = Array.isArray(r.blackoutDates)
+    ? Array.from(
+        new Set(
+          r.blackoutDates
+            .map((d) => String(d ?? "").trim())
+            .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
+        )
+      ).sort()
+    : [];
+
+  const usageCapRaw =
+    r.usageCap !== undefined && r.usageCap !== null && r.usageCap !== ""
+      ? Number(r.usageCap)
+      : null;
+  const usageCap =
+    usageCapRaw !== null && Number.isFinite(usageCapRaw) && Math.floor(usageCapRaw) >= 1
+      ? Math.floor(usageCapRaw)
+      : null;
+
+  const usageCountRaw = Number(r.usageCount ?? 0);
+  const usageCount =
+    Number.isFinite(usageCountRaw) && usageCountRaw >= 0 ? Math.floor(usageCountRaw) : 0;
+
   const posterImageUrl = typeof r.posterImageUrl === "string" && r.posterImageUrl.trim() ? r.posterImageUrl.trim() : undefined;
 
   return {
@@ -147,6 +194,11 @@ export function normalizePromotion(id: string, raw: unknown): Promotion | null {
     beatsSeasonalOverride: r.beatsSeasonalOverride !== false,
     repriceOnRescheduleOutsideWindow: r.repriceOnRescheduleOutsideWindow !== false,
     priority,
+    minNights,
+    applicableDaysOfWeek,
+    blackoutDates,
+    usageCap,
+    usageCount,
     createdAt: toIsoStringMaybe(r.createdAt),
     createdBy: typeof r.createdBy === "string" ? r.createdBy : null,
     updatedAt: toIsoStringMaybe(r.updatedAt),
@@ -179,8 +231,25 @@ export function toPublicPromotion(promo: Promotion): PublicPromotion {
     allowMemberDiscountStacking: promo.allowMemberDiscountStacking,
     beatsSeasonalOverride: promo.beatsSeasonalOverride,
     priority: promo.priority,
+    minNights: promo.minNights ?? null,
+    applicableDaysOfWeek: Array.isArray(promo.applicableDaysOfWeek) ? [...promo.applicableDaysOfWeek] : [],
+    blackoutDates: Array.isArray(promo.blackoutDates) ? [...promo.blackoutDates] : [],
     ...(typeof promo.updatedAt === "string" ? { updatedAt: promo.updatedAt } : {}),
   };
+}
+
+/**
+ * Per PRM-11: returns `true` when the promotion has no usage cap or still has
+ * remaining capacity (`usageCount < usageCap`).
+ */
+export function isPromotionUsageAvailable(
+  promo: Pick<PromotionLike, "usageCap" | "usageCount">
+): boolean {
+  if (promo.usageCap === undefined || promo.usageCap === null || promo.usageCap <= 0) {
+    return true;
+  }
+  const used = Math.max(0, Math.floor(Number(promo.usageCount ?? 0) || 0));
+  return used < Math.floor(promo.usageCap);
 }
 
 export function getDerivedPromotionStatus(
@@ -342,5 +411,114 @@ export function evaluateSeniorVsPromoBestOfTwo(input: {
     promoTotal: promoChain.total,
     seniorTotal: seniorChain.total,
     chosenChain: winner === "promo" ? promoChain : seniorChain,
+  };
+}
+
+export interface PromotionAttributionBookingLike {
+  id: string;
+  status?: string;
+  numNights?: number;
+  totalPrice?: number;
+  appliedPromotion?: AppliedPromotionSnapshot | null;
+}
+
+export interface PromotionAttributionRow {
+  promotionId: string;
+  name: string;
+  slug: string;
+  bookingCount: number;
+  roomNights: number;
+  regularRoomSubtotal: number;
+  promoRoomRevenue: number;
+  totalSavings: number;
+  totalBookingRevenue: number;
+}
+
+export interface PromotionAttributionSummary {
+  totalPromoBookings: number;
+  totalRoomNights: number;
+  totalPromoRoomRevenue: number;
+  totalRegularRoomSubtotal: number;
+  totalPromoSavings: number;
+  avgSavingsPerBooking: number;
+  rows: PromotionAttributionRow[];
+}
+
+/**
+ * Per PRM-12 (Promotions Phase 2): aggregates promo revenue attribution and
+ * savings across non-cancelled bookings that carry `appliedPromotion`.
+ */
+export function computePromotionRevenueAttribution(
+  bookings: readonly PromotionAttributionBookingLike[] | null | undefined
+): PromotionAttributionSummary {
+  const byPromo = new Map<string, PromotionAttributionRow>();
+  let totalPromoBookings = 0;
+  let totalRoomNights = 0;
+  let totalPromoRoomRevenue = 0;
+  let totalRegularRoomSubtotal = 0;
+  let totalPromoSavings = 0;
+
+  if (Array.isArray(bookings)) {
+    for (const b of bookings) {
+      if (!b || b.status === "cancelled" || !b.appliedPromotion) continue;
+      const snap = b.appliedPromotion;
+      const promoId = String(snap.promotionId || "").trim();
+      if (!promoId) continue;
+
+      const nights = Math.max(0, Math.floor(Number(b.numNights) || 0));
+      const regularSub = Math.max(0, Number(snap.regularRoomSubtotal) || 0);
+      const promoSub = Math.max(
+        0,
+        Number(snap.promoRoomSubtotal ?? snap.regularRoomSubtotal ?? 0) || 0
+      );
+      const savings = Math.max(0, Math.round((regularSub - promoSub) * 100) / 100);
+      const bookingRevenue = Math.max(0, Number(b.totalPrice) || 0);
+
+      totalPromoBookings += 1;
+      totalRoomNights += nights;
+      totalRegularRoomSubtotal += regularSub;
+      totalPromoRoomRevenue += promoSub;
+      totalPromoSavings += savings;
+
+      const existing = byPromo.get(promoId);
+      if (existing) {
+        existing.bookingCount += 1;
+        existing.roomNights += nights;
+        existing.regularRoomSubtotal = Math.round((existing.regularRoomSubtotal + regularSub) * 100) / 100;
+        existing.promoRoomRevenue = Math.round((existing.promoRoomRevenue + promoSub) * 100) / 100;
+        existing.totalSavings = Math.round((existing.totalSavings + savings) * 100) / 100;
+        existing.totalBookingRevenue = Math.round((existing.totalBookingRevenue + bookingRevenue) * 100) / 100;
+      } else {
+        byPromo.set(promoId, {
+          promotionId: promoId,
+          name: String(snap.name || promoId),
+          slug: String(snap.slug || ""),
+          bookingCount: 1,
+          roomNights: nights,
+          regularRoomSubtotal: Math.round(regularSub * 100) / 100,
+          promoRoomRevenue: Math.round(promoSub * 100) / 100,
+          totalSavings: savings,
+          totalBookingRevenue: Math.round(bookingRevenue * 100) / 100
+        });
+      }
+    }
+  }
+
+  const rows = Array.from(byPromo.values()).sort((a, b) => {
+    if (b.promoRoomRevenue !== a.promoRoomRevenue) return b.promoRoomRevenue - a.promoRoomRevenue;
+    return b.bookingCount - a.bookingCount;
+  });
+
+  return {
+    totalPromoBookings,
+    totalRoomNights,
+    totalPromoRoomRevenue: Math.round(totalPromoRoomRevenue * 100) / 100,
+    totalRegularRoomSubtotal: Math.round(totalRegularRoomSubtotal * 100) / 100,
+    totalPromoSavings: Math.round(totalPromoSavings * 100) / 100,
+    avgSavingsPerBooking:
+      totalPromoBookings > 0
+        ? Math.round((totalPromoSavings / totalPromoBookings) * 100) / 100
+        : 0,
+    rows
   };
 }

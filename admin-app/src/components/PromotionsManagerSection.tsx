@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { Copy, Edit2, Image as ImageIcon, Pause, Play, Plus, Sparkles, Tag, Trash2 } from "lucide-react";
+import { Copy, Edit2, Image as ImageIcon, Link2, Pause, Play, Plus, Sparkles, Tag, Trash2, X } from "lucide-react";
 import {
   getDateKeyInTimezone,
   getDerivedPromotionStatus,
@@ -49,8 +49,22 @@ function emptyFormState(todayIso: string): PromotionWriteInput {
     beatsSeasonalOverride: true,
     repriceOnRescheduleOutsideWindow: true,
     priority: 0,
+    minNights: null,
+    applicableDaysOfWeek: [],
+    blackoutDates: [],
+    usageCap: null,
   };
 }
+
+const WEEKDAY_LABELS: Array<{ day: number; short: string }> = [
+  { day: 0, short: "Sun" },
+  { day: 1, short: "Mon" },
+  { day: 2, short: "Tue" },
+  { day: 3, short: "Wed" },
+  { day: 4, short: "Thu" },
+  { day: 5, short: "Fri" },
+  { day: 6, short: "Sat" },
+];
 
 export function PromotionsManagerSection() {
   const {
@@ -75,6 +89,7 @@ export function PromotionsManagerSection() {
   const [isSaving, setIsSaving] = useState(false);
   const [isUploadingPoster, setIsUploadingPoster] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [blackoutDateDraft, setBlackoutDateDraft] = useState("");
 
   const sortedPromos = useMemo(() => {
     return [...promotions].sort((a, b) => {
@@ -120,7 +135,12 @@ export function PromotionsManagerSection() {
       beatsSeasonalOverride: promo.beatsSeasonalOverride,
       repriceOnRescheduleOutsideWindow: promo.repriceOnRescheduleOutsideWindow,
       priority: promo.priority,
+      minNights: promo.minNights ?? null,
+      applicableDaysOfWeek: [...(promo.applicableDaysOfWeek ?? [])],
+      blackoutDates: [...(promo.blackoutDates ?? [])],
+      usageCap: promo.usageCap ?? null,
     });
+    setBlackoutDateDraft("");
     setSlugTouched(true);
     setIsModalOpen(true);
   };
@@ -152,6 +172,10 @@ export function PromotionsManagerSection() {
       beatsSeasonalOverride: promo.beatsSeasonalOverride,
       repriceOnRescheduleOutsideWindow: promo.repriceOnRescheduleOutsideWindow,
       priority: promo.priority,
+      minNights: promo.minNights ?? null,
+      applicableDaysOfWeek: [...(promo.applicableDaysOfWeek ?? [])],
+      blackoutDates: [...(promo.blackoutDates ?? [])],
+      usageCap: promo.usageCap ?? null,
     });
     if (res.success) {
       toast.success("Promotion duplicated", "Saved as a draft campaign.");
@@ -295,6 +319,21 @@ export function PromotionsManagerSection() {
                             Online-only
                           </span>
                         )}
+                        {promo.applicationMode === "link_only" && (
+                          <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700">
+                            Link-only
+                          </span>
+                        )}
+                        {promo.minNights && promo.minNights > 1 ? (
+                          <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[10px] font-medium text-gray-600">
+                            Min {promo.minNights} nights
+                          </span>
+                        ) : null}
+                        {promo.usageCap && promo.usageCap > 0 ? (
+                          <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                            {promo.usageCount ?? 0} / {promo.usageCap} used
+                          </span>
+                        ) : null}
                       </div>
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap text-gray-600">
@@ -327,6 +366,21 @@ export function PromotionsManagerSection() {
                         >
                           {promo.status === "active" ? <Pause size={14} /> : <Play size={14} />}
                         </button>
+                        {promo.applicationMode === "link_only" ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const url = `https://www.sparkinnbohol.com/book?promo=${encodeURIComponent(promo.slug)}`;
+                              void navigator.clipboard?.writeText(url);
+                              toast.success("Promo link copied", url);
+                            }}
+                            title={`Copy link-only URL (?promo=${promo.slug})`}
+                            className="min-h-[36px] px-2 inline-flex items-center justify-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100"
+                          >
+                            <Link2 size={13} />
+                            Link
+                          </button>
+                        ) : null}
                         <button
                           type="button"
                           onClick={() => openEdit(promo)}
@@ -673,6 +727,171 @@ export function PromotionsManagerSection() {
                 </div>
               </div>
             )}
+          </div>
+
+          {/* Phase 2: Eligibility, Application Mode & Booking Cap (PRM-09..11) */}
+          <div className="border-t border-gray-100 pt-4 space-y-3" data-testid="promo-phase2-constraints">
+            <h3 className="text-[11px] font-bold uppercase tracking-wider text-gray-400">
+              Eligibility &amp; Campaign Limits
+            </h3>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <label className="flex flex-col gap-1 font-semibold text-gray-700">
+                Application Mode
+                <select
+                  value={form.applicationMode}
+                  onChange={(e) =>
+                    setForm((prev) => ({
+                      ...prev,
+                      applicationMode: e.target.value === "link_only" ? "link_only" : "auto",
+                    }))
+                  }
+                  data-testid="promo-application-mode-select"
+                  className="min-h-[44px] rounded-lg border border-gray-200 bg-white px-3 text-gray-900"
+                >
+                  <option value="auto">Auto-apply (public)</option>
+                  <option value="link_only">Link-only (?promo=slug)</option>
+                </select>
+              </label>
+
+              <label className="flex flex-col gap-1 font-semibold text-gray-700">
+                Min Nights (optional)
+                <input
+                  type="number"
+                  min={1}
+                  max={365}
+                  value={form.minNights ?? ""}
+                  onChange={(e) => {
+                    const raw = e.target.value.trim();
+                    setForm((prev) => ({
+                      ...prev,
+                      minNights: raw === "" ? null : Math.max(1, Math.floor(Number(raw) || 1)),
+                    }));
+                  }}
+                  placeholder="No minimum"
+                  data-testid="promo-min-nights-input"
+                  className="min-h-[44px] rounded-lg border border-gray-200 px-3 text-gray-900"
+                />
+              </label>
+
+              <label className="flex flex-col gap-1 font-semibold text-gray-700">
+                Booking Usage Cap (optional)
+                <input
+                  type="number"
+                  min={1}
+                  max={1000000}
+                  value={form.usageCap ?? ""}
+                  onChange={(e) => {
+                    const raw = e.target.value.trim();
+                    setForm((prev) => ({
+                      ...prev,
+                      usageCap: raw === "" ? null : Math.max(1, Math.floor(Number(raw) || 1)),
+                    }));
+                  }}
+                  placeholder="Unlimited"
+                  data-testid="promo-usage-cap-input"
+                  className="min-h-[44px] rounded-lg border border-gray-200 px-3 text-gray-900"
+                />
+              </label>
+            </div>
+
+            {form.applicationMode === "link_only" && (
+              <p className="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-[11px] text-indigo-800">
+                Link-only campaigns stay hidden from public storefront pages and activate when guests open{" "}
+                <code className="font-mono font-bold">/book?promo={form.slug || "your-slug"}</code>.
+              </p>
+            )}
+
+            <div className="space-y-1.5">
+              <span className="block font-semibold text-gray-700">
+                Applicable Stay Nights (leave all unchecked for every day)
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {WEEKDAY_LABELS.map(({ day, short }) => {
+                  const selected = (form.applicableDaysOfWeek ?? []).includes(day);
+                  return (
+                    <button
+                      key={day}
+                      type="button"
+                      data-testid={`promo-weekday-${day}`}
+                      aria-pressed={selected}
+                      onClick={() =>
+                        setForm((prev) => {
+                          const current = prev.applicableDaysOfWeek ?? [];
+                          const next = selected
+                            ? current.filter((d) => d !== day)
+                            : [...current, day].sort((a, b) => a - b);
+                          return { ...prev, applicableDaysOfWeek: next };
+                        })
+                      }
+                      className={`min-h-[36px] rounded-lg border px-3 text-xs font-bold transition ${
+                        selected
+                          ? "border-primary bg-primary text-white"
+                          : "border-gray-200 bg-white text-gray-700 hover:bg-gray-50"
+                      }`}
+                    >
+                      {short}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <span className="block font-semibold text-gray-700">
+                Blackout Stay Dates (excluded from promo)
+              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="date"
+                  value={blackoutDateDraft}
+                  onChange={(e) => setBlackoutDateDraft(e.target.value)}
+                  data-testid="promo-blackout-date-input"
+                  className="min-h-[44px] rounded-lg border border-gray-200 px-3 text-gray-900"
+                />
+                <button
+                  type="button"
+                  data-testid="promo-blackout-date-add"
+                  onClick={() => {
+                    const d = blackoutDateDraft.trim();
+                    if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return;
+                    setForm((prev) => {
+                      const current = prev.blackoutDates ?? [];
+                      if (current.includes(d)) return prev;
+                      return { ...prev, blackoutDates: [...current, d].sort() };
+                    });
+                    setBlackoutDateDraft("");
+                  }}
+                  className="min-h-[44px] rounded-lg border border-gray-200 bg-white px-3 text-xs font-semibold text-gray-700 hover:bg-gray-50"
+                >
+                  Add blackout date
+                </button>
+              </div>
+              {(form.blackoutDates ?? []).length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {(form.blackoutDates ?? []).map((date) => (
+                    <span
+                      key={date}
+                      className="inline-flex items-center gap-1 rounded-full bg-gray-100 px-2.5 py-1 text-[11px] font-semibold text-gray-700"
+                    >
+                      {date}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setForm((prev) => ({
+                            ...prev,
+                            blackoutDates: (prev.blackoutDates ?? []).filter((d) => d !== date),
+                          }))
+                        }
+                        aria-label={`Remove blackout date ${date}`}
+                        className="rounded-full p-0.5 text-gray-500 hover:bg-gray-200 hover:text-gray-800"
+                      >
+                        <X size={11} />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
 
           {/* Rules & Precedence */}

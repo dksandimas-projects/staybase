@@ -51,10 +51,17 @@ export async function handleGetPublicHotelConfig(
     return res.status(405).json({ success: false, error: "Method not allowed." });
   }
   try {
-    const config = await loadPublicHotelConfig();
+    const rawPromo = req.query?.promo;
+    const promoSlug = (Array.isArray(rawPromo) ? rawPromo[0] : rawPromo) || "";
+    const normalizedPromoSlug = String(promoSlug).trim();
+    const config = await loadPublicHotelConfig(
+      normalizedPromoSlug ? { promoSlug: normalizedPromoSlug } : undefined
+    );
     res.setHeader(
       "Cache-Control",
-      `public, max-age=${CACHE_TTL_SECONDS}, s-maxage=${CACHE_TTL_SECONDS}`
+      normalizedPromoSlug
+        ? "no-store"
+        : `public, max-age=${CACHE_TTL_SECONDS}, s-maxage=${CACHE_TTL_SECONDS}`
     );
     return res.status(200).json({ success: true, data: config });
   } catch (error: any) {
