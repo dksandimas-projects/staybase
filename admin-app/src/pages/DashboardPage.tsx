@@ -1905,17 +1905,11 @@ export function DashboardPage() {
           {(storeConfig?.isEnabled !== false || activeStoreOrders.length > 0) && (
             <div
               data-testid="dashboard-store-orders-widget"
-              className={`rounded-card shadow-sm ring-1 ${
-                activeStoreOrdersRealCount > 0
-                  ? "border border-amber-200 bg-amber-50 p-4 ring-amber-100"
-                  : "bg-white px-4 py-3 ring-gray-200"
-              }`}
+              className="rounded-card bg-white p-4 shadow-sm ring-1 ring-gray-200"
             >
               <div className={`flex flex-wrap items-center justify-between gap-2 ${activeStoreOrders.length > 0 ? "mb-2.5" : ""}`}>
-                <h2 className={`flex items-center gap-2 text-base font-heading lowercase tracking-tight ${
-                  activeStoreOrdersRealCount > 0 ? "text-amber-950" : "text-gray-950"
-                }`}>
-                  <ShoppingBag size={16} className={activeStoreOrdersRealCount > 0 ? "text-amber-700" : "text-primary"} />
+                <h2 className="flex items-center gap-2 text-base font-heading lowercase tracking-tight text-gray-950">
+                  <ShoppingBag size={16} className="text-primary" />
                   {`${(config.storeName || "store").toLowerCase()} orders`}
                 </h2>
                 <div className="flex items-center gap-2">
@@ -1923,14 +1917,14 @@ export function DashboardPage() {
                     <button
                       type="button"
                       onClick={() => navigate("/store")}
-                      className="text-[11px] font-bold text-amber-800 hover:underline"
+                      className="text-[11px] font-bold text-primary-dark hover:underline"
                     >
                       View all ({activeStoreOrders.length})
                     </button>
                   )}
                   <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
                     activeStoreOrdersRealCount > 0
-                      ? "bg-amber-100 text-amber-800"
+                      ? "bg-primary-light text-primary-dark"
                       : "bg-gray-100 text-gray-500"
                   }`}>
                     {activeStoreOrdersRealCount} active
@@ -1960,7 +1954,7 @@ export function DashboardPage() {
                     return (
                       <div
                         key={order.id}
-                        className="grid gap-2.5 rounded-lg border border-amber-200 bg-white/90 p-3 shadow-sm sm:grid-cols-[1fr_auto] sm:items-center"
+                        className="grid gap-2.5 rounded-lg border border-gray-200 bg-gray-50/70 p-3 transition hover:bg-gray-50 sm:grid-cols-[1fr_auto] sm:items-center"
                       >
                         <button
                           type="button"
@@ -1974,7 +1968,7 @@ export function DashboardPage() {
                               status={order.status === "placed" ? "pending" : "in-progress"}
                             />
                             <span className={`inline-flex items-center rounded-full px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider ${
-                              isWalkInOrder ? "bg-gray-100 text-gray-700" : "bg-amber-100 text-amber-800"
+                              isWalkInOrder ? "bg-gray-100 text-gray-700" : "bg-primary-light text-primary-dark"
                             }`}>
                               {isWalkInOrder ? "WALK-IN" : `Room ${order.roomNumber}`}
                             </span>
@@ -2029,13 +2023,13 @@ export function DashboardPage() {
           {/* Right Stack: Exceptions, Early Check-Ins, Pending Refunds & Corporate Leads */}
           <div className="space-y-4 min-w-0">
             {overdueCheckouts.length > 0 && (
-              <div className="rounded-card border border-amber-200 bg-amber-50 p-4 shadow-sm ring-1 ring-amber-100">
+              <div className="rounded-card border border-red-200 bg-red-50 p-4 shadow-sm ring-1 ring-red-100">
                 <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="flex items-center gap-2 text-base font-heading text-amber-950 lowercase tracking-tight">
-                    <AlertTriangle size={16} className="text-amber-700" />
+                  <h2 className="flex items-center gap-2 text-base font-heading text-red-950 lowercase tracking-tight">
+                    <AlertTriangle size={16} className="text-red-600" />
                     overdue check-outs
                   </h2>
-                  <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-800">
+                  <span className="rounded-full bg-red-100 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-red-800">
                     {overdueCheckouts.length} urgent
                   </span>
                 </div>
@@ -2050,15 +2044,15 @@ export function DashboardPage() {
                         key={booking.id}
                         type="button"
                         onClick={() => openBooking(booking.id)}
-                        className="flex min-h-[44px] w-full items-center justify-between gap-3 rounded-lg border border-amber-200 bg-white/85 px-3 py-2 text-left shadow-sm hover:bg-white"
+                        className="flex min-h-[44px] w-full items-center justify-between gap-3 rounded-lg border border-red-200 bg-white/90 px-3 py-2 text-left shadow-sm transition hover:bg-white"
                       >
                         <span className="min-w-0">
                           <span className="block truncate text-xs font-bold text-gray-900">{booking.guestName}</span>
-                          <span className="block text-[10px] font-semibold text-amber-800">
+                          <span className="block text-[10px] font-semibold text-red-700">
                             Room {booking.roomNumber || "TBD"} · {overdueLabel}
                           </span>
                         </span>
-                        <ArrowRight size={14} className="shrink-0 text-amber-700" />
+                        <ArrowRight size={14} className="shrink-0 text-red-600" />
                       </button>
                     );
                   })}
@@ -2324,7 +2318,7 @@ export function DashboardPage() {
             </div>
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4">
             {rooms.map((room) => {
               const isDirty = room.housekeepingStatus === "dirty";
               const isInProgress = room.housekeepingStatus === "in-progress";
@@ -2335,53 +2329,75 @@ export function DashboardPage() {
               const activeBooking = bookings.find(
                 b => b.roomNumber === room.roomNumber && b.status === "checked-in"
               );
+              const isOverdue = Boolean(activeBooking && overdueCheckoutIds.has(activeBooking.id));
 
               return (
                 <div
                   key={room.id}
-                  className="rounded-card border border-gray-200 bg-white p-5 flex flex-col justify-between gap-3 shadow-sm transition hover:shadow-md"
+                  className={`rounded-card border p-3.5 flex flex-col justify-between gap-2.5 shadow-sm transition hover:shadow-md ${
+                    isOverdue
+                      ? "border-red-300 bg-red-50/40 ring-1 ring-red-200/70"
+                      : isOccupied
+                        ? "border-primary/40 bg-primary-light/25"
+                        : isBlocked
+                          ? "border-gray-300 bg-gray-50/90"
+                          : "border-gray-200 bg-white"
+                  }`}
                 >
-                  <div className="flex justify-between items-start">
-                    <div>
-                      <h3 className="font-bold text-gray-900 leading-snug">Room {room.roomNumber}</h3>
-                      <p className="text-[10px] text-gray-500 font-medium mt-0.5">
+                  <div className="flex justify-between items-start gap-2">
+                    <div className="min-w-0">
+                      <h3 className="text-sm font-bold text-gray-900 leading-snug">Room {room.roomNumber}</h3>
+                      <p className="text-[10px] text-gray-500 font-medium mt-0.5 truncate">
                         {roomTypesLabels[room.type] || room.type}
                       </p>
                     </div>
 
-                    <StatusBadge label={room.status.replace("-", " ")} status={room.status} />
+                    <div className="flex flex-col items-end gap-1 shrink-0">
+                      <StatusBadge
+                        label={isOverdue ? "overdue" : room.status.replace("-", " ")}
+                        status={isOverdue ? "occupied" : room.status}
+                        className="px-2 py-0.5 text-[10px]"
+                      />
+                    </div>
                   </div>
 
                   {/* Live Status Details */}
-                  <div className="py-1 text-xs">
+                  <div className="text-xs">
                     {isOccupied && activeBooking ? (
-                      <div className="space-y-0.5 bg-blue-50/50 p-2 rounded border border-blue-150 text-[10px] text-gray-650 font-semibold">
-                        <p className="text-blue-400 font-bold uppercase tracking-wider text-[8px]">Active Guest</p>
+                      <button
+                        type="button"
+                        onClick={() => openBooking(activeBooking.id)}
+                        className={`w-full rounded-lg border px-2.5 py-2 text-left transition ${
+                          isOverdue
+                            ? "border-red-200 bg-white/90 hover:bg-white"
+                            : "border-primary/20 bg-white/85 hover:bg-white"
+                        }`}
+                      >
                         <p className="font-bold text-gray-900 text-xs truncate">{activeBooking.guestName}</p>
-                        <p>Checkout: {activeBooking.checkOut}</p>
-                      </div>
+                        <p className={`mt-0.5 text-[10px] font-semibold ${isOverdue ? "text-red-700" : "text-gray-500"}`}>
+                          {isOverdue ? `Overdue · out ${activeBooking.checkOut}` : `Out ${activeBooking.checkOut}`}
+                        </p>
+                      </button>
                     ) : isBlocked ? (
-                      <div className="space-y-0.5 bg-red-50/50 p-2 rounded border border-red-155 text-[10px] text-red-750 font-semibold">
-                        <p className="text-red-400 font-bold uppercase tracking-wider text-[8px]">Blocked Reason</p>
-                        <p className="font-bold truncate mt-0.5">{room.blockReason || "Maintenance"}</p>
+                      <div className="rounded-lg border border-gray-200 bg-white/80 px-2.5 py-2 text-[10px] text-gray-700 font-semibold">
+                        <p className="truncate">{room.blockReason || "Maintenance"}</p>
                       </div>
                     ) : (
-                      <div className="space-y-0.5 bg-green-50/30 p-2 rounded border border-green-150 text-[10px] text-green-700 font-semibold">
-                        <p className="text-green-400 font-bold uppercase tracking-wider text-[8px]">Status Details</p>
-                        <p className="font-bold mt-0.5">Vacant • Ready</p>
-                      </div>
+                      <p className="px-0.5 py-1 text-[11px] font-medium text-gray-500">
+                        Vacant · Ready
+                      </p>
                     )}
                   </div>
 
                   {/* Housekeeping action toggle button */}
-                  <div className="flex items-center justify-between border-t border-gray-100 pt-3">
-                    <span className="text-xs font-semibold text-gray-500">Housekeeping:</span>
+                  <div className="flex items-center justify-between gap-2 border-t border-gray-100 pt-2.5">
+                    <span className="text-[11px] font-semibold text-gray-500">Housekeeping</span>
 
-                    <div className="flex flex-col items-end gap-1">
+                    <div className="flex flex-col items-end gap-0.5">
                       <button
                         type="button"
                         onClick={() => toggleHousekeepingStatus(room.id)}
-                        className={`min-h-[32px] px-3.5 inline-flex items-center gap-1.5 rounded-lg text-xs font-bold transition shadow-sm active:scale-95 ${
+                        className={`min-h-[30px] px-2.5 inline-flex items-center gap-1 rounded-lg text-[11px] font-bold transition shadow-sm active:scale-95 ${
                           isDirty
                             ? "bg-red-50 text-red-700 hover:bg-red-100 border border-red-200"
                             : isInProgress
@@ -2392,17 +2408,17 @@ export function DashboardPage() {
                       >
                         {isDirty ? (
                           <>
-                            <AlertTriangle size={12} />
+                            <AlertTriangle size={11} />
                             Dirty
                           </>
                         ) : isInProgress ? (
                           <>
-                            <RefreshCw size={12} />
+                            <RefreshCw size={11} />
                             In Progress
                           </>
                         ) : (
                           <>
-                            <Check size={12} />
+                            <Check size={11} />
                             Clean
                           </>
                         )}
@@ -2510,11 +2526,17 @@ export function DashboardPage() {
               <h2 className="text-base font-heading text-gray-950 lowercase tracking-tight mb-3">weekly occupancy</h2>
               <div className="h-56 w-full">
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={chartData} margin={{ top: 10, right: 10, left: -25, bottom: 0 }}>
+                  <BarChart data={chartData} margin={{ top: 10, right: 10, left: -14, bottom: 0 }}>
                     <CartesianGrid strokeDasharray="3 3" vertical={false} />
                     <XAxis dataKey="day" tick={{ fontSize: 10, fill: "rgb(107 114 128)" }} axisLine={false} tickLine={false} />
-                    <YAxis tick={{ fontSize: 10, fill: "rgb(107 114 128)" }} axisLine={false} tickLine={false} />
-                    <Tooltip 
+                    <YAxis
+                      tick={{ fontSize: 10, fill: "rgb(107 114 128)" }}
+                      tickFormatter={(value: number) => `${value}%`}
+                      axisLine={false}
+                      tickLine={false}
+                    />
+                    <Tooltip
+                      formatter={(value: number) => [`${value}%`, "Occupancy"]}
                       contentStyle={{ background: config.colors.sidebar, border: "0", borderRadius: "8px", color: "white", fontSize: "11px" }}
                       itemStyle={{ color: "white" }}
                       labelStyle={{ display: "none" }}
@@ -2533,48 +2555,53 @@ export function DashboardPage() {
             </div>
           </div>
 
-          {lowStockStoreItems.length > 0 && (
-            <section
-              data-testid="dashboard-low-stock-rail"
-              className="rounded-card border border-amber-200 bg-amber-50 p-4 shadow-sm ring-1 ring-amber-100"
-            >
-              <div className="mb-2.5 flex items-center justify-between gap-2">
-                <h2 className="flex items-center gap-2 text-base font-heading text-amber-950 lowercase tracking-tight">
-                  <Package size={16} className="text-amber-700" />
-                  low stock items
-                </h2>
-                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-800">
-                  {lowStockStoreItems.length} alert{lowStockStoreItems.length === 1 ? "" : "s"}
-                </span>
-              </div>
-              <div className="space-y-1.5">
-                {lowStockStoreItems.slice(0, 5).map((item) => {
-                  const isOut = Number(item.stock ?? 0) <= 0;
-                  return (
-                    <div
-                      key={item.id}
-                      className="flex items-center justify-between gap-2 rounded-lg border border-amber-200 bg-white/85 px-3 py-2 text-xs"
-                    >
-                      <span className="truncate font-semibold text-gray-900">{item.name}</span>
-                      <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
-                        isOut ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-800"
-                      }`}>
-                        {isOut ? "Out" : `${item.stock} left`}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-              <button
-                type="button"
-                onClick={() => navigate("/store?tab=inventory")}
-                className="mt-2.5 inline-flex items-center gap-1 text-[11px] font-bold text-amber-900 hover:underline"
+          {lowStockStoreItems.length > 0 && (() => {
+            const hasOutOfStock = lowStockStoreItems.some((item) => Number(item.stock ?? 0) <= 0);
+            return (
+              <section
+                data-testid="dashboard-low-stock-rail"
+                className="rounded-card bg-white p-4 shadow-sm ring-1 ring-gray-200"
               >
-                Manage Store Inventory
-                <ArrowRight size={11} />
-              </button>
-            </section>
-          )}
+                <div className="mb-2.5 flex items-center justify-between gap-2">
+                  <h2 className="flex items-center gap-2 text-base font-heading text-gray-950 lowercase tracking-tight">
+                    <Package size={16} className={hasOutOfStock ? "text-red-600" : "text-amber-600"} />
+                    low stock items
+                  </h2>
+                  <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                    hasOutOfStock ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-800"
+                  }`}>
+                    {lowStockStoreItems.length} alert{lowStockStoreItems.length === 1 ? "" : "s"}
+                  </span>
+                </div>
+                <div className="space-y-1.5">
+                  {lowStockStoreItems.slice(0, 5).map((item) => {
+                    const isOut = Number(item.stock ?? 0) <= 0;
+                    return (
+                      <div
+                        key={item.id}
+                        className="flex items-center justify-between gap-2 rounded-lg border border-gray-200 bg-gray-50/70 px-3 py-2 text-xs"
+                      >
+                        <span className="truncate font-semibold text-gray-900">{item.name}</span>
+                        <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                          isOut ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-800"
+                        }`}>
+                          {isOut ? "Out" : `${item.stock} left`}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => navigate("/store?tab=inventory")}
+                  className="mt-2.5 inline-flex items-center gap-1 text-[11px] font-bold text-primary-dark hover:underline"
+                >
+                  Manage Store Inventory
+                  <ArrowRight size={11} />
+                </button>
+              </section>
+            );
+          })()}
         </div>
       </div>
 
@@ -2631,15 +2658,21 @@ export function DashboardPage() {
                 key={booking.id}
                 type="button"
                 onClick={() => openBooking(booking.id)}
-                className="grid min-h-[54px] w-full gap-2 px-3 py-2 text-left hover:bg-gray-50 sm:grid-cols-[1fr_1fr_140px_120px] sm:items-center"
+                className="grid min-h-[54px] w-full gap-2 px-3 py-2 text-left hover:bg-gray-50 sm:grid-cols-[1fr_1fr_110px_140px] sm:items-center"
               >
                 <span>
                   <span className="block text-xs font-bold text-gray-900">{booking.bookingRef}</span>
                   <span className="block truncate text-[10px] font-semibold text-gray-500">{booking.guestName}</span>
                 </span>
                 <span className="text-[10px] font-semibold text-gray-500">Room {booking.roomNumber || "TBD"} · {booking.checkIn}</span>
-                <span className="text-xs font-bold text-gray-900">{formatPrice(booking.totalPrice)}</span>
-                <StatusBadge label={booking.status.replace("-", " ")} status={booking.status} />
+                <span className="text-xs font-bold tabular-nums text-gray-900">
+                  {showRevenue ? formatPrice(booking.totalPrice) : `${config.currencySymbol}•••••`}
+                </span>
+                <StatusBadge
+                  label={booking.status.replace("-", " ")}
+                  status={booking.status}
+                  className="sm:justify-self-end"
+                />
               </button>
             )) : (
               <p className="p-4 text-center text-xs font-semibold text-gray-500">No bookings yet.</p>
@@ -2655,7 +2688,7 @@ export function DashboardPage() {
                   key={order.id}
                   type="button"
                   onClick={() => navigate(`/store?orderId=${encodeURIComponent(order.id)}`)}
-                  className="grid min-h-[54px] w-full gap-2 px-3 py-2 text-left hover:bg-gray-50 sm:grid-cols-[1fr_1fr_140px_120px] sm:items-center"
+                  className="grid min-h-[54px] w-full gap-2 px-3 py-2 text-left hover:bg-gray-50 sm:grid-cols-[1fr_1fr_110px_140px] sm:items-center"
                 >
                   <span>
                     <span className="block text-xs font-bold text-gray-900">{order.orderRef}</span>
@@ -2666,10 +2699,13 @@ export function DashboardPage() {
                   <span className="text-[10px] font-semibold text-gray-500">
                     {isWalkInOrder ? "WALK-IN" : `Room ${order.roomNumber}`} · {getStorePaymentLabel(order.paymentMethod)}
                   </span>
-                  <span className="text-xs font-bold text-gray-900">{formatPrice(order.totalAmount)}</span>
+                  <span className="text-xs font-bold tabular-nums text-gray-900">
+                    {showRevenue ? formatPrice(order.totalAmount) : `${config.currencySymbol}•••••`}
+                  </span>
                   <StatusBadge
                     label={order.status.replace(/-/g, " ")}
                     status={order.status === "delivered" ? "confirmed" : order.status === "cancelled" ? "dirty" : "pending"}
+                    className="sm:justify-self-end"
                   />
                 </button>
               );

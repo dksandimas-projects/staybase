@@ -48,7 +48,7 @@ export function StatusBadge({ label, status, className }: StatusBadgeProps) {
   return (
     <span
       className={cn(
-        "inline-flex items-center rounded-full px-3 py-1 text-xs font-semibold ring-1 ring-inset",
+        "inline-flex items-center whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold ring-1 ring-inset",
         toneClasses[tone],
         className
       )}
