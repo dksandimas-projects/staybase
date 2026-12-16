@@ -235898,6 +235898,7 @@ async function handleCreateBooking(req, res) {
   });
   try {
     let finalBookingRef = "";
+    let createdOtherAddOnSelections = null;
     let finalTotalPrice = 0;
     let finalRateBreakdown = null;
     let finalLookupTokens = [];
@@ -236225,7 +236226,7 @@ async function handleCreateBooking(req, res) {
         includedQuotaPerMorning: regularIncludedBreakfastQuotaPerMorning
       }) : validatedBreakfastSelections;
       const rawOtherAddOns = body.otherAddOnSelections;
-      let validatedOtherAddOnSelections2 = null;
+      let validatedOtherAddOnSelections = null;
       let validatedOtherAddOnTotal = 0;
       if (requestsOtherAddOns(rawOtherAddOns)) {
         if (!normalizeOtherAddOnsEnabled(hotelConfig.otherAddOnsEnabled)) {
@@ -236286,7 +236287,8 @@ async function handleCreateBooking(req, res) {
           if (rows.length > 0) rebuilt[dateKey2] = rows;
         }
         if (Object.keys(rebuilt).length > 0) {
-          validatedOtherAddOnSelections2 = rebuilt;
+          validatedOtherAddOnSelections = rebuilt;
+          createdOtherAddOnSelections = rebuilt;
           validatedOtherAddOnTotal = recomputeOtherAddOnTotal(rebuilt);
         }
       }
@@ -237082,10 +237084,10 @@ async function handleCreateBooking(req, res) {
         // The fields are written only when the guest actually
         // selected something, so a booking with no other add-ons
         // carries no `otherAddOnSelections` key at all.
-        ...validatedOtherAddOnSelections2 !== null ? {
-          otherAddOnSelections: validatedOtherAddOnSelections2,
+        ...validatedOtherAddOnSelections !== null ? {
+          otherAddOnSelections: validatedOtherAddOnSelections,
           otherAddOnTotal: validatedOtherAddOnTotal,
-          hasAnyOtherAddOns: hasAnyOtherAddOns(validatedOtherAddOnSelections2)
+          hasAnyOtherAddOns: hasAnyOtherAddOns(validatedOtherAddOnSelections)
         } : {},
         // Per EXB-01 (2026-07-31): the snapshotted extra-bed
         // count + rate. `extraBedRate` is the room-type rate
@@ -237701,10 +237703,11 @@ async function handleCreateBooking(req, res) {
       roomNumber: assignedRoomNumber,
       bookingRef: finalBookingRef
     });
-    if (validatedOtherAddOnSelections !== null && hasAnyOtherAddOns(validatedOtherAddOnSelections)) {
+    const resolvedCreatedAddOns = createdOtherAddOnSelections;
+    if (resolvedCreatedAddOns !== null && hasAnyOtherAddOns(resolvedCreatedAddOns)) {
       const activeItems = [];
-      for (const dateKey2 of Object.keys(validatedOtherAddOnSelections).sort()) {
-        const entries = validatedOtherAddOnSelections[dateKey2] || [];
+      for (const dateKey2 of Object.keys(resolvedCreatedAddOns).sort()) {
+        const entries = resolvedCreatedAddOns[dateKey2] || [];
         for (const entry of entries) {
           if (entry && entry.removedAt == null && Math.floor(Number(entry.quantity) || 0) > 0) {
             activeItems.push({
@@ -238027,6 +238030,7 @@ async function handleCreateWalkin(req, res) {
   }
   try {
     let finalBookingRef = "";
+    let createdOtherAddOnSelections = null;
     let finalTotalPrice = 0;
     const effectiveReservationId = requestedReservationId && RESERVATION_ID_REGEX.test(requestedReservationId) ? requestedReservationId : generateReservationId();
     const reservationDocRef = adminDb.collection("reservations").doc(effectiveReservationId);
@@ -252941,7 +252945,7 @@ async function handleMarkServedAddOns(req, res) {
   const bookingRef2 = adminDb.collection("bookings").doc(bookingId);
   const actorUid = req.staff?.uid || "staff";
   const actorRole = req.staff?.role === "admin" ? "admin" : "front-desk";
-  const actorName = await resolveStaffDisplayName(actorUid, req.staff?.email || null);
+  const actorName = await resolveStaffDisplayName(actorUid);
   let opCode = null;
   const servedAt = Timestamp.now();
   try {
@@ -253049,7 +253053,7 @@ async function handleUpdateOtherAddOnPrep(req, res) {
   const staff = req.staff || {};
   const actorUid = String(staff.uid || "staff");
   const actorRole = staff.role === "admin" ? "admin" : "front-desk";
-  const actorName = await resolveStaffDisplayName(actorUid, staff.email || null);
+  const actorName = await resolveStaffDisplayName(actorUid);
   const bookingRef2 = adminDb.collection("bookings").doc(bookingId);
   const now = Timestamp.now();
   let opCode = null;
@@ -253161,12 +253165,13 @@ async function handleUpdateOtherAddOnPrep(req, res) {
   if (opCode === "SELECTION_NOT_FOUND") {
     return res.status(404).json({ success: false, error: "Active add-on selection not found." });
   }
+  const resolvedPrep = updatedPrepEntry;
   return res.status(200).json({
     success: true,
     data: {
       selectionKey,
-      prep: updatedPrepEntry ? {
-        ...updatedPrepEntry,
+      prep: resolvedPrep ? {
+        ...resolvedPrep,
         updatedAt: now.toDate().toISOString()
       } : null
     }

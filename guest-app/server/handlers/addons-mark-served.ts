@@ -43,7 +43,7 @@ export async function handleMarkServedAddOns(req: VercelRequest, res: VercelResp
   const actorRole = ((req as any).staff?.role === "admin" ? "admin" : "front-desk") as
     | "front-desk"
     | "admin";
-  const actorName = await resolveStaffDisplayName(actorUid, (req as any).staff?.email || null);
+  const actorName = await resolveStaffDisplayName(actorUid);
 
   let opCode: string | null = null;
   const servedAt = Timestamp.now();
