@@ -1,8 +1,8 @@
 # Implementation Plan — December 2026 Paid Feature Updates (Addendum No. 1)
 
 > **Requires:** `CLAUDE.md`, `plan/docs/GOTCHAS.md`, `plan/features/PROMOTIONS.md`, `plan/features/BREAKFAST.md`, `plan/features/MRB-DRAWER-HIERARCHY.md`, `plan/features/ADDON-PREP.md`
-> **Scope:** Section 1.3 (6 Paid Features) + optional Section 1.4 (Promotions Manager Phase 2) of Addendum No. 1.
-> **Status:** Plan locked & grilled (2026-12-11; synced post-Dec 11 UX/Store/MRB-16/AOP updates) — awaiting client approval before implementation.
+> **Scope:** Section 1.3 (6 Paid Features) + Section 1.4 (Promotions Manager Phase 2) of Addendum No. 1.
+> **Status:** ✅ Milestones A–D + Promotions Phase 2 (`PRM-09`..`PRM-12`) implemented & merged to `dev` (2026-12-16) — ready for `dev` → `main` release.
 > **Constraint:** Zero new Vercel serverless functions (all server endpoints live inside `guest-app/server/apiRouter.ts` → rebuilt `guest-app/api/[...route].js`).
 
 ---
