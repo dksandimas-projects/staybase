@@ -428,6 +428,7 @@ export async function handleRegisterMember(req: any, res: any) {
           memberId: uid,
           note: `Welcome bonus (${welcomeAmount} points)`,
           createdAt: now,
+          at: now,
           createdBy: "system"
         });
       }
@@ -702,7 +703,8 @@ async function applyPointsRedemption(
     reason: historyReason,
     bookingId,
     by: appliedBy,
-    at: now
+    at: now,
+    createdAt: now
   });
 
   return {
@@ -831,8 +833,8 @@ export async function handleUndoMemberPointsRedemption(req: any, res: any) {
       }
 
       const booking = bookingDoc.data();
-      if (booking.status !== "confirmed") {
-        throw new Error("Points redemption can only be undone while the booking is confirmed.");
+      if (booking.status === "checked-in" || booking.status === "checked-out") {
+        throw new Error("Points redemption cannot be undone after check-in or check-out.");
       }
       if (!booking.memberId || (booking.pointsRedeemed || 0) <= 0 || (booking.pointsRedeemedValue || 0) <= 0) {
         throw new Error("This booking has no points redemption to undo.");
@@ -875,7 +877,8 @@ export async function handleUndoMemberPointsRedemption(req: any, res: any) {
         reason: "Points redemption undone by admin",
         bookingId,
         by: staff.uid,
-        at: now
+        at: now,
+        createdAt: now
       });
 
       responseData = {
@@ -1041,9 +1044,10 @@ export async function handleManualAdjustPoints(req: any, res: any) {
 
       const historyRef = adminDb.collection(`members/${memberId}/pointsHistory`).doc();
 
+      const adjustAt = new Date();
       transaction.update(memberRef, {
         rewardsPoints: nextBalance,
-        updatedAt: new Date()
+        updatedAt: adjustAt
       });
       transaction.set(historyRef, {
         type: "manual",
@@ -1052,7 +1056,8 @@ export async function handleManualAdjustPoints(req: any, res: any) {
         reason: trimmedReason,
         bookingId: null,
         by: staff.uid,
-        at: new Date()
+        at: adjustAt,
+        createdAt: adjustAt
       });
 
       responseData = {

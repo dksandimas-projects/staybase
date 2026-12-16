@@ -3696,7 +3696,7 @@ export async function handleCreateBooking(req: any, res: any) {
           const isValid =
             vData.isActive !== false &&
             (!voucherExpiresAt || voucherExpiresAt >= now) &&
-            (vData.usageCap === null || (vData.usageCount || 0) < vData.usageCap) &&
+            (vData.usageCap == null || (vData.usageCount || 0) + childrenWithVoucherCount <= vData.usageCap) &&
             // Per BF-19 (booking-flow audit 2026-06-26): the
             // empty-or-undefined case is covered by the optional
             // chaining below; drop the redundant `!vData.applicableRoomTypes`
@@ -4202,7 +4202,8 @@ export async function handleCreateBooking(req: any, res: any) {
           reason: "Points redeemed by member at checkout",
           bookingId,
           by: selfRedeemedBy,
-          at: now
+          at: now,
+          createdAt: now
         });
       }
 
@@ -9488,8 +9489,10 @@ export async function handleCancelBooking(req: any, res: any) {
         const clawbackMemberDocs = new Map<string, any>();
         for (const child of children) {
           if (!cancellableIds.has(child.id)) continue;
-          if (child.data.loyaltyAwardStatus !== "awarded") continue;
-          if (!(Number(child.data.pointsAwarded || 0) > 0)) continue;
+          const hasAwardedPoints =
+            child.data.loyaltyAwardStatus === "awarded" && Number(child.data.pointsAwarded || 0) > 0;
+          const hasRedeemedPoints = Number(child.data.pointsRedeemed || 0) > 0;
+          if (!hasAwardedPoints && !hasRedeemedPoints) continue;
           const memberId = String(child.data.memberId || "").trim();
           if (!memberId || clawbackMemberDocs.has(memberId)) continue;
           clawbackMemberDocs.set(memberId, await transaction.get(adminDb.collection("members").doc(memberId)));
@@ -9575,41 +9578,78 @@ export async function handleCancelBooking(req: any, res: any) {
             cancellationSource,
             updatedAt: now
           });
+        }
+        const memberPointsDelta = new Map<string, number>();
+        let reservationSelfRedeemRefunded = false;
+        for (const child of children) {
+          if (!cancellableIds.has(child.id)) continue;
+          const memberId = String(child.data.memberId || "").trim();
+          if (!memberId) continue;
+          const memberRef = adminDb.collection("members").doc(memberId);
+          const memberDoc = clawbackMemberDocs.get(memberId);
+          if (!memberDoc?.exists) continue;
+
           if (
             child.data.loyaltyAwardStatus === "awarded"
             && Number(child.data.pointsAwarded || 0) > 0
           ) {
-            const memberId = String(child.data.memberId || "").trim();
-            if (memberId) {
-              const memberRef = adminDb.collection("members").doc(memberId);
-              // Per FOL-03: the member document is READ in the read
-              // phase (see `clawbackMemberDocs` above). The pre-FOL-03
-              // code read it here, after the per-child status write
-              // had been queued — Firestore's `runTransaction`
-              // rejects a read after a write, so cancelling a
-              // reservation whose child had earned loyalty died with
-              // a 500 and the points were never clawed back.
-              const memberDoc = clawbackMemberDocs.get(memberId);
-              if (memberDoc?.exists) {
-                const clawbackPoints = -Number(child.data.pointsAwarded || 0);
-                const clawbackHistoryRef = memberRef.collection("pointsHistory").doc(`clawback-${child.id}`);
-                transaction.set(clawbackHistoryRef, {
-                  type: "clawback",
-                  points: clawbackPoints,
-                  bookingId: child.id,
-                  bookingRef: child.data.bookingRef,
-                  description: `Cancellation clawback for cancelled stay (${child.data.bookingRef})`,
-                  by: cancelledBy,
-                  createdAt: now
-                });
-                transaction.update(child.ref, {
-                  pointsAwarded: 0,
-                  loyaltyAwardStatus: "clawback-recorded",
-                  pointsAwardedAt: null
-                });
-              }
-            }
+            const clawbackPoints = -Number(child.data.pointsAwarded || 0);
+            const clawbackHistoryRef = memberRef.collection("pointsHistory").doc(`clawback-${child.id}`);
+            transaction.set(clawbackHistoryRef, {
+              type: "clawback",
+              points: clawbackPoints,
+              bookingId: child.id,
+              bookingRef: child.data.bookingRef,
+              description: `Cancellation clawback for cancelled stay (${child.data.bookingRef})`,
+              by: cancelledBy,
+              createdAt: now,
+              at: now
+            });
+            memberPointsDelta.set(memberId, (memberPointsDelta.get(memberId) || 0) + clawbackPoints);
+            transaction.update(child.ref, {
+              pointsAwarded: 0,
+              loyaltyAwardStatus: "clawback-recorded",
+              pointsAwardedAt: null
+            });
           }
+
+          const redeemedPts = Number(child.data.pointsRedeemed || 0);
+          if (redeemedPts > 0) {
+            const isSelfRedeem = String(child.data.pointsRedeemedBy || "").startsWith("self:");
+            if (!isSelfRedeem || !reservationSelfRedeemRefunded) {
+              if (isSelfRedeem) reservationSelfRedeemRefunded = true;
+              const refundDocId = isSelfRedeem
+                ? `refund-redeem-${lookedUpReservationId}`
+                : `refund-redeem-${child.id}`;
+              const refundHistoryRef = memberRef.collection("pointsHistory").doc(refundDocId);
+              transaction.set(refundHistoryRef, {
+                type: "manual",
+                points: redeemedPts,
+                bookingId: child.id,
+                bookingRef: child.data.bookingRef,
+                description: `Refunded redeemed points for cancelled booking (${child.data.bookingRef})`,
+                reason: "Booking cancelled",
+                by: cancelledBy,
+                createdAt: now,
+                at: now
+              });
+              memberPointsDelta.set(memberId, (memberPointsDelta.get(memberId) || 0) + redeemedPts);
+            }
+            transaction.update(child.ref, {
+              pointsRedeemed: 0,
+              pointsRedeemedValue: 0
+            });
+          }
+        }
+        for (const [memberId, delta] of memberPointsDelta.entries()) {
+          if (delta === 0) continue;
+          const memberDoc = clawbackMemberDocs.get(memberId);
+          if (!memberDoc?.exists) continue;
+          const currentBalance = Number(memberDoc.data()?.rewardsPoints || 0);
+          transaction.update(adminDb.collection("members").doc(memberId), {
+            rewardsPoints: Math.max(currentBalance + delta, 0),
+            updatedAt: now
+          });
         }
 
         // Per MRB-13: deduped voucher decrements.
@@ -10121,20 +10161,6 @@ export async function handleCancelBooking(req: any, res: any) {
           const clawbackMemberDoc = clawbackMemberSnapshot;
           if (clawbackMemberDoc?.exists) {
             const clawbackPoints = -Number(freshBooking.pointsAwarded || 0);
-            // The booking's DOCUMENT id — NOT the `bookingId` from the
-            // request body.
-            //
-            // A cancel may identify the booking by `bookingRef` (the
-            // guest's lookup token) instead of by id, and in that case
-            // the body's `bookingId` is undefined. Writing
-            // `bookingId: undefined` into a Firestore document is
-            // rejected ("Cannot use 'undefined' as a Firestore value"),
-            // so the cancel failed with a 500 — this defect was HIDDEN
-            // behind the read-after-write 500, which fired first.
-            //
-            // `bookingDocumentRef.id` is the canonical document id, and
-            // it is what the multi-child branch uses for the same
-            // entry (`child.id`).
             const clawbackBookingDocumentId = bookingDocumentRef.id;
             const clawbackHistoryRef = clawbackMemberRef.collection("pointsHistory").doc(`clawback-${clawbackBookingDocumentId}`);
             transaction.set(clawbackHistoryRef, {
@@ -10144,37 +10170,17 @@ export async function handleCancelBooking(req: any, res: any) {
               bookingRef: freshBooking.bookingRef,
               description: `Cancellation clawback for cancelled stay (${freshBooking.bookingRef})`,
               by: cancelledBy,
-              createdAt: now
+              createdAt: now,
+              at: now
             });
-            // Per the invariant: rewardsPoints is NOT
-            // decremented in place. The negative
-            // ledger entry is the only mechanism.
-            // The member's `rewardsPoints` field is
-            // unchanged.
-            //
-            // The booking's `pointsAwarded` field is
-            // ALSO reset to 0 on the cancellation
-            // (the original award has been "reversed"
-            // via the negative ledger entry). This
-            // is informational (the field is a
-            // derived snapshot of the ledger sum);
-            // the ledger is the source of truth.
+            const currentMemberPoints = Number(clawbackMemberDoc.data()?.rewardsPoints || 0);
+            transaction.update(clawbackMemberRef, {
+              rewardsPoints: Math.max(currentMemberPoints + clawbackPoints, 0),
+              updatedAt: now
+            });
             bookingUpdate.pointsAwarded = 0;
             bookingUpdate.loyaltyAwardStatus = "clawback-recorded";
             bookingUpdate.pointsAwardedAt = null;
-            // Apply the post-cancellation stamp
-            // atomically with the cancellation status
-            // flip. The earlier
-            // `transaction.update(bookingDocumentRef, ...)`
-            // call at the top of this block already
-            // fired — this is a SECOND write to the
-            // same doc in the same transaction
-            // (Firestore transactions allow multiple
-            // writes to the same doc; the final write
-            // wins). The stamp marks the booking as
-            // clawback-recorded + zeroes the
-            // informational `pointsAwarded` field (the
-            // ledger is the source of truth).
             transaction.update(bookingDocumentRef, {
               pointsAwarded: 0,
               loyaltyAwardStatus: "clawback-recorded",
@@ -10182,6 +10188,39 @@ export async function handleCancelBooking(req: any, res: any) {
             });
           }
         }
+      }
+
+      // Refund redeemed loyalty points on cancellation if the booking had an active redemption
+      const singleRedeemedPoints = Number(freshBooking.pointsRedeemed || 0);
+      if (singleRedeemedPoints > 0 && memberIdForClawbackRead && clawbackMemberSnapshot?.exists) {
+        const refundMemberRef = adminDb.collection("members").doc(memberIdForClawbackRead);
+        const refundHistoryRef = refundMemberRef.collection("pointsHistory").doc(`refund-redeem-${bookingDocumentRef.id}`);
+        transaction.set(refundHistoryRef, {
+          type: "manual",
+          points: singleRedeemedPoints,
+          bookingId: bookingDocumentRef.id,
+          bookingRef: freshBooking.bookingRef,
+          description: `Refunded redeemed points for cancelled booking (${freshBooking.bookingRef})`,
+          reason: "Booking cancelled",
+          by: cancelledBy,
+          createdAt: now,
+          at: now
+        });
+        const baseMemberPoints = Number(clawbackMemberSnapshot.data()?.rewardsPoints || 0);
+        const alreadyClawedBack =
+          freshBooking.loyaltyAwardStatus === "awarded" && Number(freshBooking.pointsAwarded || 0) > 0
+            ? -Number(freshBooking.pointsAwarded || 0)
+            : 0;
+        transaction.update(refundMemberRef, {
+          rewardsPoints: Math.max(baseMemberPoints + alreadyClawedBack + singleRedeemedPoints, 0),
+          updatedAt: now
+        });
+        bookingUpdate.pointsRedeemed = 0;
+        bookingUpdate.pointsRedeemedValue = 0;
+        transaction.update(bookingDocumentRef, {
+          pointsRedeemed: 0,
+          pointsRedeemedValue: 0
+        });
       }
 
       if (voucherDoc?.exists && voucherRef) {
@@ -11164,7 +11203,8 @@ export async function handleAddPayment(req: any, res: any) {
           bookingRef: bookingData.bookingRef,
           description: `Settled Stay Earnings (${bookingData.bookingRef})`,
           by: staffUid,
-          createdAt: awardedAt
+          createdAt: awardedAt,
+          at: awardedAt
         });
       }
 
@@ -14086,7 +14126,8 @@ export async function handleCheckoutBooking(req: any, res: any) {
             bookingRef: bookingData.bookingRef,
             description: `Stay Checkout Earnings (${bookingData.bookingRef})`,
             by: checkedOutBy,
-            createdAt: new Date()
+            createdAt: now,
+            at: now
           });
         } else {
           // Deferred-credit path (guest has an outstanding

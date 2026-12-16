@@ -828,6 +828,15 @@ function row(label: string, value: unknown) {
   `;
 }
 
+function rowHtml(label: string, rawHtmlValue: string) {
+  return `
+    <tr>
+      <td class="row-label" style="padding: 10px 0; color: #6b7280; font-size: 14px;">${escapeHtml(label)}</td>
+      <td class="row-value" style="padding: 10px 0; color: #111827; font-size: 14px; font-weight: 700; text-align: right;">${rawHtmlValue}</td>
+    </tr>
+  `;
+}
+
 function rateBreakdownRows(booking: any) {
   const breakdown = booking.rateBreakdown;
   if (!breakdown || !Array.isArray(breakdown.roomLines) || breakdown.roomLines.length === 0) return "";
@@ -1948,8 +1957,8 @@ function contactInquiryEmail(inquiry: any) {
       </table>`)}
       ${callout("warm", "Message", escapeHtml(inquiry.message))}
     `,
-    ctaLabel: "Open contact inbox",
-    ctaUrl: adminUrl("/contact"),
+    ctaLabel: "Open admin dashboard",
+    ctaUrl: adminUrl("/"),
     bannerHtml: environmentBanner({})
   });
 }
@@ -2399,7 +2408,7 @@ function staffNewPaymentEmail(booking: any, payment: any) {
         ${row("Method", payment?.method || booking.paymentMethod || "—")}
         ${row("Note", payment?.note ? escapeHtml(payment.note) : "—")}
         ${row("Total due", formatMoney(booking.totalPrice))}
-        ${proofUrl ? row("Screenshot", `<a href="${escapeHtml(proofUrl)}" style="color: ${config.colors.primary}; text-decoration: none;">View screenshot</a>`) : ""}
+        ${proofUrl ? rowHtml("Screenshot", `<a href="${escapeHtml(proofUrl)}" style="color: ${config.colors.primary}; text-decoration: none;">View screenshot</a>`) : ""}
       </table>`)}
     `,
     ctaLabel: "Review payment",
@@ -2568,7 +2577,7 @@ function staffRefundReviewEmail(order: any) {
         ${row("Amount", formatMoney(Number(order.totalAmount || 0)))}
         ${row("Method", order.paymentMethod || "—")}
         ${row("Reason", order.cancellationReason ? escapeHtml(order.cancellationReason) : "—")}
-        ${order.paymentProofUrl ? row("Payment proof", `<a href="${escapeHtml(order.paymentProofUrl)}" style="color: ${config.colors.primary}; text-decoration: none;">View screenshot</a>`) : ""}
+        ${order.paymentProofUrl ? rowHtml("Payment proof", `<a href="${escapeHtml(order.paymentProofUrl)}" style="color: ${config.colors.primary}; text-decoration: none;">View screenshot</a>`) : ""}
       </table>`)}
     `,
     ctaLabel: "Open booking",
@@ -3117,37 +3126,40 @@ export async function handleEmailTrigger(req: VercelRequest, res: VercelResponse
         return { anchor, view: buildReservationEmailView({ id: reservationId, ...reservationSnap.data() }, children) };
       });
       const resolvedReservationViews = await Promise.all(reservationViewPromises);
-      // Send one email per reservation (using the
-      // view) + one per legacy single-room booking.
-      const sendTasks: Promise<any>[] = [];
-      for (const { anchor, view } of resolvedReservationViews) {
-        sendTasks.push(sendBookingTrigger(action, view || anchor));
-      }
-      for (const single of legacySingles) {
-        sendTasks.push(sendBookingTrigger(action, single));
-      }
-      await Promise.all(sendTasks);
-      // Stamp `reminderSentAt` on every child of every
-      // reminded reservation, plus every legacy single.
+      // Send one email per reservation (using the view) + one per legacy
+      // single-room booking, stamping `reminderSentAt` immediately per
+      // succeeded send so a single failure never causes duplicate emails on retry.
       const stamp = new Date();
-      const stampTasks: Promise<any>[] = [];
-      for (const [, children] of reservationGroups.entries()) {
-        for (const child of children) {
-          stampTasks.push(
+      let sentCount = 0;
+      let failedCount = 0;
+      const reservationTasks = resolvedReservationViews.map(async ({ anchor, view }) => {
+        const resId = String((anchor as any).reservationId || "");
+        const children = reservationGroups.get(resId) || [anchor];
+        await sendBookingTrigger(action, view || anchor);
+        await Promise.all(
+          children.map((child: any) =>
             adminDb.collection("bookings").doc(child.id).update({ reminderSentAt: stamp }).catch(() => null)
-          );
+          )
+        );
+        sentCount += children.length;
+      });
+      const singleTasks = legacySingles.map(async (single: any) => {
+        await sendBookingTrigger(action, single);
+        await adminDb.collection("bookings").doc(single.id).update({ reminderSentAt: stamp }).catch(() => null);
+        sentCount += 1;
+      });
+      const settled = await Promise.allSettled([...reservationTasks, ...singleTasks]);
+      for (const r of settled) {
+        if (r.status === "rejected") {
+          failedCount += 1;
+          console.error("[checkin-reminder] per-booking send failed:", r.reason);
         }
       }
-      for (const single of legacySingles) {
-        stampTasks.push(
-          adminDb.collection("bookings").doc(single.id).update({ reminderSentAt: stamp }).catch(() => null)
-        );
-      }
-      await Promise.all(stampTasks);
       return res.status(200).json({
         success: true,
         data: {
-          sent: pending.length,
+          sent: sentCount,
+          failed: failedCount,
           skipped: bookings.length - pending.length,
           // Diagnostic — the cron response surfaces
           // the grouping (how many reservation-scope

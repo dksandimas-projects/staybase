@@ -87,7 +87,20 @@ export async function handleHoldExpiryCron(
   // the same cron tick (e.g. a manual re-run for ops
   // investigation) are idempotent: a second run finds zero
   // matches because the first run cancelled them all.
-  const retirements: Array<{ bookingId: string; bookingRef: string; guestEmail: string; holdExpiresAt: Date | null }> = [];
+  const retirements: Array<{
+    bookingId: string;
+    bookingRef: string;
+    guestName: string;
+    guestEmail: string;
+    roomNumber: string;
+    roomName: string;
+    roomType: string;
+    checkIn: any;
+    checkOut: any;
+    numNights: number;
+    totalPrice: number;
+    holdExpiresAt: Date | null;
+  }> = [];
   const errors: Array<{ bookingId: string; error: string }> = [];
 
   try {
@@ -177,32 +190,64 @@ export async function handleHoldExpiryCron(
             }
           ]);
 
+          // Pre-read member doc before writes (FOL-03) if points were redeemed on this hold
+          const redeemedPoints = Number(freshData.pointsRedeemed || 0);
+          const memberIdForRefund = String(freshData.memberId || "").trim();
+          const memberRefForRefund =
+            redeemedPoints > 0 && memberIdForRefund
+              ? adminDb.collection("members").doc(memberIdForRefund)
+              : null;
+          const memberDocForRefund = memberRefForRefund
+            ? await transaction.get(memberRefForRefund)
+            : null;
+
           transaction.update(doc.ref, {
             status: "cancelled",
             cancellationReason: EXPIRED_HOLD_CANCELLATION_REASON,
-            // Per CRL-02 (2026-08-02): the cron-driven retirement is
-            // a server-initiated cancellation, so the audit metadata
-            // is `cancelledBy: "system"` + `cancellationSource: "system"`.
-            // Same shape as the in-transaction retirement at the create
-            // / walkin / reschedule sites. Reports + emails can switch
-            // on either field; the canonical EXPIRED_HOLD_CANCELLATION_REASON
-            // is preserved as the reason.
             cancelledBy: SYSTEM_CANCELLATION_SOURCE,
             cancellationSource: SYSTEM_CANCELLATION_SOURCE,
             cancelledAt: now,
+            ...(redeemedPoints > 0 ? { pointsRedeemed: 0, pointsRedeemedValue: 0 } : {}),
             updatedAt: now
           });
+
+          if (memberRefForRefund && memberDocForRefund?.exists && redeemedPoints > 0) {
+            const currentPts = Number(memberDocForRefund.data()?.rewardsPoints || 0);
+            transaction.update(memberRefForRefund, {
+              rewardsPoints: currentPts + redeemedPoints,
+              updatedAt: now
+            });
+            const historyRef = memberRefForRefund.collection("pointsHistory").doc(`refund-redeem-${doc.id}`);
+            transaction.set(historyRef, {
+              type: "manual",
+              points: redeemedPoints,
+              bookingId: doc.id,
+              bookingRef: String(freshData.bookingRef || doc.id),
+              description: `Refunded redeemed points for expired hold (${String(freshData.bookingRef || doc.id)})`,
+              reason: EXPIRED_HOLD_CANCELLATION_REASON,
+              by: SYSTEM_CANCELLATION_SOURCE,
+              at: now,
+              createdAt: now
+            });
+          }
 
           // Apply the releases. The reads happened above, so every
           // write in this transaction now follows every read (FOL-03).
           applyVoucherReleases(transaction, voucherRelease);
           applyCorporateCodeReleases(transaction, corporateRelease);
 
-
           return {
             bookingId: doc.id,
             bookingRef: String(freshData.bookingRef || doc.id),
+            guestName: String(freshData.guestName || ""),
             guestEmail: String(freshData.guestEmail || ""),
+            roomNumber: String(freshData.roomNumber || ""),
+            roomName: String(freshData.roomName || freshData.roomType || ""),
+            roomType: String(freshData.roomType || ""),
+            checkIn: freshData.checkIn || null,
+            checkOut: freshData.checkOut || null,
+            numNights: Number(freshData.numNights || 0),
+            totalPrice: Number(freshData.totalPrice || 0),
             holdExpiresAt: freshData.holdExpiresAt
               ? (freshData.holdExpiresAt instanceof Date
                 ? freshData.holdExpiresAt
@@ -233,8 +278,18 @@ export async function handleHoldExpiryCron(
       try {
         await sendBookingTrigger("booking-cancelled", {
           bookingRef: retirement.bookingRef,
+          guestName: retirement.guestName,
           guestEmail: retirement.guestEmail,
+          roomNumber: retirement.roomNumber,
+          roomName: retirement.roomName,
+          roomType: retirement.roomType,
+          checkIn: retirement.checkIn,
+          checkOut: retirement.checkOut,
+          numNights: retirement.numNights,
+          totalPrice: retirement.totalPrice,
           source: "online",
+          cancellationSource: SYSTEM_CANCELLATION_SOURCE,
+          cancellationReason: EXPIRED_HOLD_CANCELLATION_REASON,
           notes: "Held until " + (retirement.holdExpiresAt ? retirement.holdExpiresAt.toISOString() : "unknown")
             + " — your reservation has been released. Please rebook at /book to choose new dates."
         });

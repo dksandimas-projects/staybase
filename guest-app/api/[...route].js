@@ -231188,6 +231188,14 @@ function row(label, value) {
     </tr>
   `;
 }
+function rowHtml(label, rawHtmlValue) {
+  return `
+    <tr>
+      <td class="row-label" style="padding: 10px 0; color: #6b7280; font-size: 14px;">${escapeHtml2(label)}</td>
+      <td class="row-value" style="padding: 10px 0; color: #111827; font-size: 14px; font-weight: 700; text-align: right;">${rawHtmlValue}</td>
+    </tr>
+  `;
+}
 function rateBreakdownRows(booking) {
   const breakdown = booking.rateBreakdown;
   if (!breakdown || !Array.isArray(breakdown.roomLines) || breakdown.roomLines.length === 0) return "";
@@ -231829,8 +231837,8 @@ function contactInquiryEmail(inquiry) {
       </table>`)}
       ${callout2("warm", "Message", escapeHtml2(inquiry.message))}
     `,
-    ctaLabel: "Open contact inbox",
-    ctaUrl: adminUrl("/contact"),
+    ctaLabel: "Open admin dashboard",
+    ctaUrl: adminUrl("/"),
     bannerHtml: environmentBanner({})
   });
 }
@@ -232211,7 +232219,7 @@ function staffNewPaymentEmail(booking, payment) {
         ${row("Method", payment?.method || booking.paymentMethod || "\u2014")}
         ${row("Note", payment?.note ? escapeHtml2(payment.note) : "\u2014")}
         ${row("Total due", formatMoney(booking.totalPrice))}
-        ${proofUrl ? row("Screenshot", `<a href="${escapeHtml2(proofUrl)}" style="color: ${hotel_config_default.colors.primary}; text-decoration: none;">View screenshot</a>`) : ""}
+        ${proofUrl ? rowHtml("Screenshot", `<a href="${escapeHtml2(proofUrl)}" style="color: ${hotel_config_default.colors.primary}; text-decoration: none;">View screenshot</a>`) : ""}
       </table>`)}
     `,
     ctaLabel: "Review payment",
@@ -232335,7 +232343,7 @@ function staffRefundReviewEmail(order) {
         ${row("Amount", formatMoney(Number(order.totalAmount || 0)))}
         ${row("Method", order.paymentMethod || "\u2014")}
         ${row("Reason", order.cancellationReason ? escapeHtml2(order.cancellationReason) : "\u2014")}
-        ${order.paymentProofUrl ? row("Payment proof", `<a href="${escapeHtml2(order.paymentProofUrl)}" style="color: ${hotel_config_default.colors.primary}; text-decoration: none;">View screenshot</a>`) : ""}
+        ${order.paymentProofUrl ? rowHtml("Payment proof", `<a href="${escapeHtml2(order.paymentProofUrl)}" style="color: ${hotel_config_default.colors.primary}; text-decoration: none;">View screenshot</a>`) : ""}
       </table>`)}
     `,
     ctaLabel: "Open booking",
@@ -232657,33 +232665,37 @@ async function handleEmailTrigger(req, res, action) {
         return { anchor, view: buildReservationEmailView({ id: reservationId, ...reservationSnap.data() }, children) };
       });
       const resolvedReservationViews = await Promise.all(reservationViewPromises);
-      const sendTasks = [];
-      for (const { anchor, view } of resolvedReservationViews) {
-        sendTasks.push(sendBookingTrigger(action, view || anchor));
-      }
-      for (const single of legacySingles) {
-        sendTasks.push(sendBookingTrigger(action, single));
-      }
-      await Promise.all(sendTasks);
       const stamp = /* @__PURE__ */ new Date();
-      const stampTasks = [];
-      for (const [, children] of reservationGroups.entries()) {
-        for (const child of children) {
-          stampTasks.push(
-            adminDb.collection("bookings").doc(child.id).update({ reminderSentAt: stamp }).catch(() => null)
-          );
+      let sentCount = 0;
+      let failedCount = 0;
+      const reservationTasks = resolvedReservationViews.map(async ({ anchor, view }) => {
+        const resId = String(anchor.reservationId || "");
+        const children = reservationGroups.get(resId) || [anchor];
+        await sendBookingTrigger(action, view || anchor);
+        await Promise.all(
+          children.map(
+            (child) => adminDb.collection("bookings").doc(child.id).update({ reminderSentAt: stamp }).catch(() => null)
+          )
+        );
+        sentCount += children.length;
+      });
+      const singleTasks = legacySingles.map(async (single) => {
+        await sendBookingTrigger(action, single);
+        await adminDb.collection("bookings").doc(single.id).update({ reminderSentAt: stamp }).catch(() => null);
+        sentCount += 1;
+      });
+      const settled = await Promise.allSettled([...reservationTasks, ...singleTasks]);
+      for (const r4 of settled) {
+        if (r4.status === "rejected") {
+          failedCount += 1;
+          console.error("[checkin-reminder] per-booking send failed:", r4.reason);
         }
       }
-      for (const single of legacySingles) {
-        stampTasks.push(
-          adminDb.collection("bookings").doc(single.id).update({ reminderSentAt: stamp }).catch(() => null)
-        );
-      }
-      await Promise.all(stampTasks);
       return res.status(200).json({
         success: true,
         data: {
-          sent: pending.length,
+          sent: sentCount,
+          failed: failedCount,
           skipped: bookings.length - pending.length,
           // Diagnostic — the cron response surfaces
           // the grouping (how many reservation-scope
@@ -236261,7 +236273,7 @@ async function handleCreateBooking(req, res) {
           );
           const applicableTypes = Array.isArray(vData.applicableRoomTypes) ? vData.applicableRoomTypes : [];
           const allSelectedTypesApplicable = applicableTypes.length === 0 || resolvedRoomSelections.every((selection) => applicableTypes.includes(selection.roomType));
-          const isValid2 = vData.isActive !== false && (!voucherExpiresAt || voucherExpiresAt >= now2) && (vData.usageCap === null || (vData.usageCount || 0) < vData.usageCap) && // Per BF-19 (booking-flow audit 2026-06-26): the
+          const isValid2 = vData.isActive !== false && (!voucherExpiresAt || voucherExpiresAt >= now2) && (vData.usageCap == null || (vData.usageCount || 0) + childrenWithVoucherCount <= vData.usageCap) && // Per BF-19 (booking-flow audit 2026-06-26): the
           // empty-or-undefined case is covered by the optional
           // chaining below; drop the redundant `!vData.applicableRoomTypes`
           // short-circuit. The `length === 0` covers both the
@@ -236577,7 +236589,8 @@ async function handleCreateBooking(req, res) {
           reason: "Points redeemed by member at checkout",
           bookingId,
           by: selfRedeemedBy,
-          at: now
+          at: now,
+          createdAt: now
         });
       }
       const guestName = `${guestDetails.firstName.trim()} ${guestDetails.lastName.trim()}`;
@@ -240081,8 +240094,9 @@ async function handleCancelBooking(req, res) {
         const clawbackMemberDocs = /* @__PURE__ */ new Map();
         for (const child of children) {
           if (!cancellableIds.has(child.id)) continue;
-          if (child.data.loyaltyAwardStatus !== "awarded") continue;
-          if (!(Number(child.data.pointsAwarded || 0) > 0)) continue;
+          const hasAwardedPoints = child.data.loyaltyAwardStatus === "awarded" && Number(child.data.pointsAwarded || 0) > 0;
+          const hasRedeemedPoints = Number(child.data.pointsRedeemed || 0) > 0;
+          if (!hasAwardedPoints && !hasRedeemedPoints) continue;
           const memberId = String(child.data.memberId || "").trim();
           if (!memberId || clawbackMemberDocs.has(memberId)) continue;
           clawbackMemberDocs.set(memberId, await transaction.get(adminDb.collection("members").doc(memberId)));
@@ -240123,31 +240137,71 @@ async function handleCancelBooking(req, res) {
             cancellationSource,
             updatedAt: now
           });
+        }
+        const memberPointsDelta = /* @__PURE__ */ new Map();
+        let reservationSelfRedeemRefunded = false;
+        for (const child of children) {
+          if (!cancellableIds.has(child.id)) continue;
+          const memberId = String(child.data.memberId || "").trim();
+          if (!memberId) continue;
+          const memberRef = adminDb.collection("members").doc(memberId);
+          const memberDoc = clawbackMemberDocs.get(memberId);
+          if (!memberDoc?.exists) continue;
           if (child.data.loyaltyAwardStatus === "awarded" && Number(child.data.pointsAwarded || 0) > 0) {
-            const memberId = String(child.data.memberId || "").trim();
-            if (memberId) {
-              const memberRef = adminDb.collection("members").doc(memberId);
-              const memberDoc = clawbackMemberDocs.get(memberId);
-              if (memberDoc?.exists) {
-                const clawbackPoints = -Number(child.data.pointsAwarded || 0);
-                const clawbackHistoryRef = memberRef.collection("pointsHistory").doc(`clawback-${child.id}`);
-                transaction.set(clawbackHistoryRef, {
-                  type: "clawback",
-                  points: clawbackPoints,
-                  bookingId: child.id,
-                  bookingRef: child.data.bookingRef,
-                  description: `Cancellation clawback for cancelled stay (${child.data.bookingRef})`,
-                  by: cancelledBy,
-                  createdAt: now
-                });
-                transaction.update(child.ref, {
-                  pointsAwarded: 0,
-                  loyaltyAwardStatus: "clawback-recorded",
-                  pointsAwardedAt: null
-                });
-              }
-            }
+            const clawbackPoints = -Number(child.data.pointsAwarded || 0);
+            const clawbackHistoryRef = memberRef.collection("pointsHistory").doc(`clawback-${child.id}`);
+            transaction.set(clawbackHistoryRef, {
+              type: "clawback",
+              points: clawbackPoints,
+              bookingId: child.id,
+              bookingRef: child.data.bookingRef,
+              description: `Cancellation clawback for cancelled stay (${child.data.bookingRef})`,
+              by: cancelledBy,
+              createdAt: now,
+              at: now
+            });
+            memberPointsDelta.set(memberId, (memberPointsDelta.get(memberId) || 0) + clawbackPoints);
+            transaction.update(child.ref, {
+              pointsAwarded: 0,
+              loyaltyAwardStatus: "clawback-recorded",
+              pointsAwardedAt: null
+            });
           }
+          const redeemedPts = Number(child.data.pointsRedeemed || 0);
+          if (redeemedPts > 0) {
+            const isSelfRedeem = String(child.data.pointsRedeemedBy || "").startsWith("self:");
+            if (!isSelfRedeem || !reservationSelfRedeemRefunded) {
+              if (isSelfRedeem) reservationSelfRedeemRefunded = true;
+              const refundDocId = isSelfRedeem ? `refund-redeem-${lookedUpReservationId}` : `refund-redeem-${child.id}`;
+              const refundHistoryRef = memberRef.collection("pointsHistory").doc(refundDocId);
+              transaction.set(refundHistoryRef, {
+                type: "manual",
+                points: redeemedPts,
+                bookingId: child.id,
+                bookingRef: child.data.bookingRef,
+                description: `Refunded redeemed points for cancelled booking (${child.data.bookingRef})`,
+                reason: "Booking cancelled",
+                by: cancelledBy,
+                createdAt: now,
+                at: now
+              });
+              memberPointsDelta.set(memberId, (memberPointsDelta.get(memberId) || 0) + redeemedPts);
+            }
+            transaction.update(child.ref, {
+              pointsRedeemed: 0,
+              pointsRedeemedValue: 0
+            });
+          }
+        }
+        for (const [memberId, delta] of memberPointsDelta.entries()) {
+          if (delta === 0) continue;
+          const memberDoc = clawbackMemberDocs.get(memberId);
+          if (!memberDoc?.exists) continue;
+          const currentBalance = Number(memberDoc.data()?.rewardsPoints || 0);
+          transaction.update(adminDb.collection("members").doc(memberId), {
+            rewardsPoints: Math.max(currentBalance + delta, 0),
+            updatedAt: now
+          });
         }
         for (const [code, count] of voucherCounts.entries()) {
           const vRef = adminDb.collection("vouchers").doc(code);
@@ -240415,7 +240469,13 @@ async function handleCancelBooking(req, res) {
                 bookingRef: freshBooking.bookingRef,
                 description: `Cancellation clawback for cancelled stay (${freshBooking.bookingRef})`,
                 by: cancelledBy,
-                createdAt: now
+                createdAt: now,
+                at: now
+              });
+              const currentMemberPoints = Number(clawbackMemberDoc.data()?.rewardsPoints || 0);
+              transaction.update(clawbackMemberRef, {
+                rewardsPoints: Math.max(currentMemberPoints + clawbackPoints, 0),
+                updatedAt: now
               });
               bookingUpdate.pointsAwarded = 0;
               bookingUpdate.loyaltyAwardStatus = "clawback-recorded";
@@ -240427,6 +240487,34 @@ async function handleCancelBooking(req, res) {
               });
             }
           }
+        }
+        const singleRedeemedPoints = Number(freshBooking.pointsRedeemed || 0);
+        if (singleRedeemedPoints > 0 && memberIdForClawbackRead && clawbackMemberSnapshot?.exists) {
+          const refundMemberRef = adminDb.collection("members").doc(memberIdForClawbackRead);
+          const refundHistoryRef = refundMemberRef.collection("pointsHistory").doc(`refund-redeem-${bookingDocumentRef.id}`);
+          transaction.set(refundHistoryRef, {
+            type: "manual",
+            points: singleRedeemedPoints,
+            bookingId: bookingDocumentRef.id,
+            bookingRef: freshBooking.bookingRef,
+            description: `Refunded redeemed points for cancelled booking (${freshBooking.bookingRef})`,
+            reason: "Booking cancelled",
+            by: cancelledBy,
+            createdAt: now,
+            at: now
+          });
+          const baseMemberPoints = Number(clawbackMemberSnapshot.data()?.rewardsPoints || 0);
+          const alreadyClawedBack = freshBooking.loyaltyAwardStatus === "awarded" && Number(freshBooking.pointsAwarded || 0) > 0 ? -Number(freshBooking.pointsAwarded || 0) : 0;
+          transaction.update(refundMemberRef, {
+            rewardsPoints: Math.max(baseMemberPoints + alreadyClawedBack + singleRedeemedPoints, 0),
+            updatedAt: now
+          });
+          bookingUpdate.pointsRedeemed = 0;
+          bookingUpdate.pointsRedeemedValue = 0;
+          transaction.update(bookingDocumentRef, {
+            pointsRedeemed: 0,
+            pointsRedeemedValue: 0
+          });
         }
         if (voucherDoc?.exists && voucherRef) {
           const voucherData = voucherDoc.data() || {};
@@ -240926,7 +241014,8 @@ async function handleAddPayment(req, res) {
           bookingRef: bookingData.bookingRef,
           description: `Settled Stay Earnings (${bookingData.bookingRef})`,
           by: staffUid2,
-          createdAt: awardedAt
+          createdAt: awardedAt,
+          at: awardedAt
         });
       }
       if (Object.keys(bookingUpdates).length > 0) {
@@ -242490,7 +242579,8 @@ async function handleCheckoutBooking(req, res) {
             bookingRef: bookingData.bookingRef,
             description: `Stay Checkout Earnings (${bookingData.bookingRef})`,
             by: checkedOutBy,
-            createdAt: /* @__PURE__ */ new Date()
+            createdAt: now,
+            at: now
           });
         } else {
           transaction.update(memberRef, {
@@ -247097,6 +247187,7 @@ async function handleRegisterMember(req, res) {
           memberId: uid,
           note: `Welcome bonus (${welcomeAmount} points)`,
           createdAt: now,
+          at: now,
           createdBy: "system"
         });
       }
@@ -247256,7 +247347,8 @@ async function applyPointsRedemption(transaction, args) {
     reason: historyReason,
     bookingId,
     by: appliedBy,
-    at: now
+    at: now,
+    createdAt: now
   });
   return {
     bookingId,
@@ -247352,8 +247444,8 @@ async function handleUndoMemberPointsRedemption(req, res) {
         throw new Error("Booking not found.");
       }
       const booking = bookingDoc.data();
-      if (booking.status !== "confirmed") {
-        throw new Error("Points redemption can only be undone while the booking is confirmed.");
+      if (booking.status === "checked-in" || booking.status === "checked-out") {
+        throw new Error("Points redemption cannot be undone after check-in or check-out.");
       }
       if (!booking.memberId || (booking.pointsRedeemed || 0) <= 0 || (booking.pointsRedeemedValue || 0) <= 0) {
         throw new Error("This booking has no points redemption to undo.");
@@ -247393,7 +247485,8 @@ async function handleUndoMemberPointsRedemption(req, res) {
         reason: "Points redemption undone by admin",
         bookingId,
         by: staff.uid,
-        at: now
+        at: now,
+        createdAt: now
       });
       responseData = {
         bookingId,
@@ -247516,9 +247609,10 @@ async function handleManualAdjustPoints(req, res) {
         throw new Error("Points adjustment cannot reduce the member balance below zero.");
       }
       const historyRef = adminDb.collection(`members/${memberId}/pointsHistory`).doc();
+      const adjustAt = /* @__PURE__ */ new Date();
       transaction.update(memberRef, {
         rewardsPoints: nextBalance,
-        updatedAt: /* @__PURE__ */ new Date()
+        updatedAt: adjustAt
       });
       transaction.set(historyRef, {
         type: "manual",
@@ -247527,7 +247621,8 @@ async function handleManualAdjustPoints(req, res) {
         reason: trimmedReason,
         bookingId: null,
         by: staff.uid,
-        at: /* @__PURE__ */ new Date()
+        at: adjustAt,
+        createdAt: adjustAt
       });
       responseData = {
         memberId,
@@ -253876,27 +253971,52 @@ async function handleHoldExpiryCron(req, res) {
               now
             }
           ]);
+          const redeemedPoints = Number(freshData.pointsRedeemed || 0);
+          const memberIdForRefund = String(freshData.memberId || "").trim();
+          const memberRefForRefund = redeemedPoints > 0 && memberIdForRefund ? adminDb.collection("members").doc(memberIdForRefund) : null;
+          const memberDocForRefund = memberRefForRefund ? await transaction.get(memberRefForRefund) : null;
           transaction.update(doc.ref, {
             status: "cancelled",
             cancellationReason: EXPIRED_HOLD_CANCELLATION_REASON,
-            // Per CRL-02 (2026-08-02): the cron-driven retirement is
-            // a server-initiated cancellation, so the audit metadata
-            // is `cancelledBy: "system"` + `cancellationSource: "system"`.
-            // Same shape as the in-transaction retirement at the create
-            // / walkin / reschedule sites. Reports + emails can switch
-            // on either field; the canonical EXPIRED_HOLD_CANCELLATION_REASON
-            // is preserved as the reason.
             cancelledBy: SYSTEM_CANCELLATION_SOURCE,
             cancellationSource: SYSTEM_CANCELLATION_SOURCE,
             cancelledAt: now,
+            ...redeemedPoints > 0 ? { pointsRedeemed: 0, pointsRedeemedValue: 0 } : {},
             updatedAt: now
           });
+          if (memberRefForRefund && memberDocForRefund?.exists && redeemedPoints > 0) {
+            const currentPts = Number(memberDocForRefund.data()?.rewardsPoints || 0);
+            transaction.update(memberRefForRefund, {
+              rewardsPoints: currentPts + redeemedPoints,
+              updatedAt: now
+            });
+            const historyRef = memberRefForRefund.collection("pointsHistory").doc(`refund-redeem-${doc.id}`);
+            transaction.set(historyRef, {
+              type: "manual",
+              points: redeemedPoints,
+              bookingId: doc.id,
+              bookingRef: String(freshData.bookingRef || doc.id),
+              description: `Refunded redeemed points for expired hold (${String(freshData.bookingRef || doc.id)})`,
+              reason: EXPIRED_HOLD_CANCELLATION_REASON,
+              by: SYSTEM_CANCELLATION_SOURCE,
+              at: now,
+              createdAt: now
+            });
+          }
           applyVoucherReleases(transaction, voucherRelease);
           applyCorporateCodeReleases(transaction, corporateRelease);
           return {
             bookingId: doc.id,
             bookingRef: String(freshData.bookingRef || doc.id),
+            guestName: String(freshData.guestName || ""),
             guestEmail: String(freshData.guestEmail || ""),
+            roomNumber: String(freshData.roomNumber || ""),
+            roomName: String(freshData.roomName || freshData.roomType || ""),
+            roomType: String(freshData.roomType || ""),
+            checkIn: freshData.checkIn || null,
+            checkOut: freshData.checkOut || null,
+            numNights: Number(freshData.numNights || 0),
+            totalPrice: Number(freshData.totalPrice || 0),
             holdExpiresAt: freshData.holdExpiresAt ? freshData.holdExpiresAt instanceof Date ? freshData.holdExpiresAt : typeof freshData.holdExpiresAt.toDate === "function" ? freshData.holdExpiresAt.toDate() : null : null
           };
         });
@@ -253913,8 +254033,18 @@ async function handleHoldExpiryCron(req, res) {
       try {
         await sendBookingTrigger("booking-cancelled", {
           bookingRef: retirement.bookingRef,
+          guestName: retirement.guestName,
           guestEmail: retirement.guestEmail,
+          roomNumber: retirement.roomNumber,
+          roomName: retirement.roomName,
+          roomType: retirement.roomType,
+          checkIn: retirement.checkIn,
+          checkOut: retirement.checkOut,
+          numNights: retirement.numNights,
+          totalPrice: retirement.totalPrice,
           source: "online",
+          cancellationSource: SYSTEM_CANCELLATION_SOURCE,
+          cancellationReason: EXPIRED_HOLD_CANCELLATION_REASON,
           notes: "Held until " + (retirement.holdExpiresAt ? retirement.holdExpiresAt.toISOString() : "unknown") + " \u2014 your reservation has been released. Please rebook at /book to choose new dates."
         });
       } catch (emailErr) {
