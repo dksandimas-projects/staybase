@@ -84,16 +84,16 @@ describe("the dashboard's pending-refunds card", () => {
     expect(source).toContain("excluded");
   });
 
-  // The Pending Payments card. It counted rehearsal payment proofs as
+  // The Pending Payments alert. It counted rehearsal payment proofs as
   // if a guest were waiting.
   it("shows only REAL guest payment proofs as the headline", () => {
     expect(source).toContain("pendingPaymentRealCount");
     expect(source).toContain("pendingPaymentFixtureCount");
-    expect(source).toMatch(/value=\{String\(pendingPaymentRealCount\)\}/);
+    expect(source).toMatch(/\{pendingPaymentRealCount\} queued/);
   });
 
   it("does not raise the payment alert for rehearsal proofs alone", () => {
-    expect(source).toMatch(/tone=\{pendingPaymentRealCount > 0 \? "warning" : "neutral"\}/);
+    expect(source).toMatch(/pendingPaymentRealCount > 0\s*\?\s*"border border-amber-200 bg-amber-50/);
   });
 
   it("badges a rehearsal payment row so the desk knows before acting", () => {
