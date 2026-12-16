@@ -27,7 +27,7 @@ interface ActiveOrderWidgetProps {
   order: GuestActiveOrder;
   roomNumber: string;
   isCancelling?: boolean;
-  onCancelOrder: () => void;
+  onCancelOrder?: () => void;
   onDismiss: () => void;
 }
 
@@ -212,7 +212,7 @@ export function ActiveOrderWidget({
         )}
 
         {/* Footer actions */}
-        {order.status === "placed" && (
+        {order.status === "placed" && onCancelOrder && (
           <div className="flex justify-end pt-0.5">
             <button
               type="button"

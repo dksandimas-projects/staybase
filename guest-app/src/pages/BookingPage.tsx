@@ -1995,7 +1995,27 @@ export function BookingPage() {
 
   function handleResetAutoGuestSplit() {
     setCustomGuestSplit(false);
-    const resetRooms = roomCart.map((room) => ({ ...room, extraBedCount: 0 }));
+    const baseZeroRooms = roomCart.map((room) => ({ ...room, extraBedCount: 0 }));
+    const zeroCheck = rebalanceGuestDistribution(baseZeroRooms, roomTypes, numAdults, numChildren);
+    let resetRooms = baseZeroRooms;
+    if (zeroCheck.unassignedAdults > 0 || zeroCheck.unassignedChildren > 0) {
+      let overflowRemaining = zeroCheck.unassignedAdults + zeroCheck.unassignedChildren;
+      resetRooms = baseZeroRooms.map((room) => ({ ...room }));
+      let madeProgress = true;
+      while (overflowRemaining > 0 && madeProgress) {
+        madeProgress = false;
+        for (const room of resetRooms) {
+          if (overflowRemaining <= 0) break;
+          const rt = roomTypes.find((t) => t.value === room.roomType);
+          const maxExtra = Math.max(0, Math.floor(Number(rt?.maxExtraBeds) || 0));
+          if (room.extraBedCount < maxExtra) {
+            room.extraBedCount += 1;
+            overflowRemaining -= 1;
+            madeProgress = true;
+          }
+        }
+      }
+    }
     setRoomCart(resetRooms);
     const nextParams = new URLSearchParams(searchParams);
     nextParams.set("rooms", serializeBookingRoomCart(resetRooms));

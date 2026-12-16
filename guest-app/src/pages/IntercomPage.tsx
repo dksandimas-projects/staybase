@@ -1660,12 +1660,13 @@ export function IntercomPage() {
   const handleDismissOrder = (orderId: string) => {
     setActiveOrders((prev) => {
       const next = prev.filter((o) => o.orderId !== orderId);
+      const persistable = next.filter((o) => !o.isSynthetic && o.orderId !== o.orderRef);
       if (activeOrdersStorageKey) {
         try {
-          if (next.length === 0) {
+          if (persistable.length === 0) {
             localStorage.removeItem(activeOrdersStorageKey);
           } else {
-            localStorage.setItem(activeOrdersStorageKey, JSON.stringify(next));
+            localStorage.setItem(activeOrdersStorageKey, JSON.stringify(persistable));
           }
         } catch {
           // Ignore storage errors
@@ -2244,7 +2245,11 @@ export function IntercomPage() {
                     order={selectedActiveOrder}
                     roomNumber={roomNumber || roomId || ""}
                     isCancelling={isCancellingOrder}
-                    onCancelOrder={() => void handleCancelOrder(selectedActiveOrder)}
+                    onCancelOrder={
+                      selectedActiveOrder.isSynthetic || selectedActiveOrder.orderId === selectedActiveOrder.orderRef
+                        ? undefined
+                        : () => void handleCancelOrder(selectedActiveOrder)
+                    }
                     onDismiss={() => handleDismissOrder(selectedActiveOrder.orderId)}
                   />
                 </div>

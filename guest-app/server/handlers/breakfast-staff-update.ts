@@ -366,11 +366,13 @@ export async function handleStaffUpdateBreakfast(
       }
       const booking: any = { id: bookingSnap.id, ...bookingSnap.data() };
 
-      // Pre-read sibling rooms before any writes (FOL-03) so multi-room
-      // reservations preserve their full summed complimentary breakfast quota.
+      // Pre-read sibling rooms before any writes (FOL-03) so the lead room
+      // of a multi-room reservation preserves the full summed quota without
+      // letting non-lead rooms double-claim the entire group's quota.
       const staffQuotaBookingsInTx: any[] = [];
       const staffBookingResId = String(booking.reservationId || "").trim();
-      if (staffBookingResId) {
+      const isLeadRoomForStaff = Number(booking.reservationPosition || 1) === 1;
+      if (staffBookingResId && isLeadRoomForStaff) {
         const siblingSnap = await transaction.get(
           adminDb.collection("bookings").where("reservationId", "==", staffBookingResId)
         );
@@ -619,7 +621,10 @@ export async function handleStaffUpdateBreakfast(
           (breakfastConfigAny as any)?.defaultIncludedBreakfastGuestsPerRoom
         );
       }, 0);
-      const pricedSelections = staffRoomIncludedQuota > 0
+      const hasAnyStaffComplimentary = Object.values(nextSelections).some(
+        (entry: any) => entry && entry.isComplimentary === true
+      );
+      const pricedSelections = staffRoomIncludedQuota > 0 || hasAnyStaffComplimentary
         ? applyComplimentaryBreakfastQuota(nextSelections as any, staffRoomIncludedQuota)
         : nextSelections;
 

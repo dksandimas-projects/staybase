@@ -1870,6 +1870,7 @@ export function ReportsPage() {
           const paymentsSnap = await getDocs(collection(db, "bookings", b.id, "payments"));
           paymentsSnap.forEach((paymentDoc) => {
             const payment = paymentDoc.data();
+            if (payment.voided === true) return;
             paymentRows.push({
               "Booking Ref": b.bookingRef,
               Type: payment.type || (Number(payment.amount || 0) < 0 ? "refund" : "payment"),

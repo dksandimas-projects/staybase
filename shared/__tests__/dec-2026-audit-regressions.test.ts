@@ -91,6 +91,24 @@ describe("Dec 2026 Audit Regressions — Shared Behavioral Invariants", () => {
       expect(priced["2026-12-20_g2"].isComplimentary).toBe(false);
       expect(recomputeBreakfastTotal(priced as any)).toBe(180);
     });
+
+    it("restores originalPrice when quota drops to 0 (e.g. after promo cleared on reschedule)", () => {
+      const previouslyComplimentary = {
+        "2026-12-20-g1": {
+          mealId: "m1",
+          mealName: "Tapsilog",
+          price: 0,
+          originalPrice: 250,
+          isComplimentary: true,
+          removedAt: null,
+        },
+      };
+
+      const restored = applyComplimentaryBreakfastQuota(previouslyComplimentary as any, 0);
+      expect(restored["2026-12-20-g1"].price).toBe(250);
+      expect(restored["2026-12-20-g1"].isComplimentary).toBe(false);
+      expect(recomputeBreakfastTotal(restored as any)).toBe(250);
+    });
   });
 
   describe("Cancellation policy live summary fallback", () => {

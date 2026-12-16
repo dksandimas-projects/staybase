@@ -491,7 +491,8 @@ export async function handleGetBreakfastManage(req: VercelRequest, res: VercelRe
         : [];
     const quotaBookings: any[] = [];
     const resId = String((booking as any).reservationId || "").trim();
-    if (resId) {
+    const isLeadRoom = Number((booking as any).reservationPosition || 1) === 1;
+    if (resId && isLeadRoom) {
       const siblingSnap = await adminDb
         .collection("bookings")
         .where("reservationId", "==", resId)
@@ -691,11 +692,13 @@ export async function handleUpdateBreakfast(req: VercelRequest, res: VercelRespo
         throw new Error("BOOKING_NOT_FOUND");
       }
 
-      // Pre-read sibling rooms before any writes (FOL-03) so multi-room
-      // reservations keep their full summed complimentary breakfast quota.
+      // Pre-read sibling rooms before any writes (FOL-03) so the lead room
+      // of a multi-room reservation keeps the full summed quota without
+      // letting non-lead rooms double-claim the entire group's quota.
       const quotaBookingsInTx: any[] = [];
       const bookingResId = String((booking as any).reservationId || "").trim();
-      if (bookingResId) {
+      const isLeadRoomInTx = Number((booking as any).reservationPosition || 1) === 1;
+      if (bookingResId && isLeadRoomInTx) {
         const siblingSnap = await transaction.get(
           adminDb.collection("bookings").where("reservationId", "==", bookingResId)
         );
@@ -968,7 +971,10 @@ export async function handleUpdateBreakfast(req: VercelRequest, res: VercelRespo
           breakfastConfig.defaultIncludedBreakfastGuestsPerRoom
         );
       }, 0);
-      if (roomIncludedQuota > 0) {
+      const hasAnyComplimentaryFlag = Object.values(nextSelections).some(
+        (entry: any) => entry && entry.isComplimentary === true
+      );
+      if (roomIncludedQuota > 0 || hasAnyComplimentaryFlag) {
         nextSelections = applyComplimentaryBreakfastQuota(nextSelections, roomIncludedQuota);
       }
 

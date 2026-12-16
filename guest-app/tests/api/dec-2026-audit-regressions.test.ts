@@ -52,4 +52,19 @@ describe("Dec 2026 Audit Regressions — Server & UI Invariant Guards", () => {
     expect(slice).toContain('data-testid="add-room-button"');
     expect(slice).not.toContain("!selectedReservationContext && selectedBooking.reservationId");
   });
+
+  it("second-pass audit guards: MRB appliedPromotion stripping, cancel preview voided filter, zero-quota restore, PaymentCorrectionModal ref guard", () => {
+    const bookingsSrc = readRepoFile("guest-app/server/handlers/bookings.ts");
+    const manageSrc = readRepoFile("guest-app/server/handlers/breakfast-manage.ts");
+    const staffSrc = readRepoFile("guest-app/server/handlers/breakfast-staff-update.ts");
+    const paymentModalSrc = readRepoFile("admin-app/src/components/PaymentCorrectionModal.tsx");
+
+    expect(bookingsSrc).toContain("appliedPromotion: _resAppliedPromo");
+    expect(bookingsSrc).toContain("appliedPromotion: _walkinAppliedPromo");
+    expect(bookingsSrc).toContain("walkinPromoVoucherAmount");
+    expect(bookingsSrc).not.toContain("stay.regularRoomTotal + (idx === 0 ? breakfastTotal : 0)");
+    expect(manageSrc).toContain("hasAnyComplimentaryFlag");
+    expect(staffSrc).toContain("hasAnyStaffComplimentary");
+    expect(paymentModalSrc).toContain("initializedPaymentKeyRef");
+  });
 });

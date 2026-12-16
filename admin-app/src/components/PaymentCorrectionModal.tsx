@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { AlertCircle } from "lucide-react";
 import type { OnsitePayment } from "../context/AdminContext";
 import type { CreateBookingEditRequestInput } from "@spark-inn/shared";
@@ -41,9 +41,16 @@ export const PaymentCorrectionModal: React.FC<PaymentCorrectionModalProps> = ({
   const [applyImmediately, setApplyImmediately] = useState(isAdmin);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const initializedPaymentKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!open || !payment) return;
+    if (!open || !payment) {
+      initializedPaymentKeyRef.current = null;
+      return;
+    }
+    const paymentKey = `${payment.id}:${(payment as any).path || ""}`;
+    if (initializedPaymentKeyRef.current === paymentKey) return;
+    initializedPaymentKeyRef.current = paymentKey;
     setAmountStr(String(Number(payment.amount || 0)));
     setMethod(payment.method || paymentMethods[0]?.method || "cash");
     setTransactionReference(payment.transactionReference || "");
