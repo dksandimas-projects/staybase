@@ -1641,11 +1641,32 @@ export function BookingsPage() {
 
   const processedStaffHoldRef = useRef("");
   useEffect(() => {
+    if (searchParams.get("newBooking") !== "1") return;
     const holdId = searchParams.get("staffHoldId") || "";
     const roomIds = (searchParams.get("roomIds") || "").split(",").filter(Boolean);
     const requestedCheckIn = searchParams.get("checkIn") || "";
     const requestedCheckOut = searchParams.get("checkOut") || "";
-    if (searchParams.get("newBooking") !== "1" || !holdId || roomIds.length === 0) return;
+
+    // Plain shortcut from Dashboard (`?newBooking=1` without a staff hold):
+    // open the standard New Booking modal with the first available room pre-selected
+    // and strip the query param so reloading doesn't re-open it.
+    if (!holdId && roomIds.length === 0) {
+      if (rooms.length === 0) return;
+      const defaultType = roomTypes[0]?.value || "";
+      const firstFree = rooms.find(
+        (r) => r.type === defaultType && r.status === "available"
+      );
+      setWalkinRoomStays([
+        { ...createWalkinRoomStay(defaultType), roomNumber: firstFree?.roomNumber || "" }
+      ]);
+      setIsModalOpen(true);
+      const next = new URLSearchParams(searchParams);
+      next.delete("newBooking");
+      setSearchParams(next, { replace: true });
+      return;
+    }
+
+    if (!holdId || roomIds.length === 0) return;
     if (processedStaffHoldRef.current === holdId || rooms.length === 0) return;
     const selectedRooms = roomIds.map((id) => rooms.find((room) => room.id === id)).filter(Boolean) as typeof rooms;
     if (selectedRooms.length !== roomIds.length) return;
@@ -1660,7 +1681,7 @@ export function BookingsPage() {
     setActiveStaffHoldExpiresAt(searchParams.get("holdExpiresAt") || "");
     setStaffHoldNow(Date.now());
     setIsModalOpen(true);
-  }, [searchParams, rooms]);
+  }, [searchParams, rooms, roomTypes, setSearchParams]);
 
   useEffect(() => {
     if (!activeStaffHoldId) return;
