@@ -2060,6 +2060,81 @@ export function DashboardPage() {
               </div>
             )}
 
+            <section
+              data-testid="dashboard-guest-chats-rail"
+              className={`rounded-card p-4 shadow-sm ring-1 ${
+                activeIntercomThreads.some(t => t.unreadCount > 0)
+                  ? "border border-amber-200 bg-amber-50 ring-amber-100"
+                  : "bg-white ring-gray-200"
+              }`}
+            >
+              <div className="mb-2.5 flex items-center justify-between gap-2">
+                <h2 className="flex items-center gap-2 text-base font-heading text-gray-950 lowercase tracking-tight">
+                  <MessageSquare size={16} className="text-primary" />
+                  active guest chats
+                </h2>
+                <div className="flex items-center gap-2">
+                  {unreadIntercomCount > 0 && (
+                    <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-800">
+                      {unreadIntercomCount} unread
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => navigate("/intercom")}
+                    className="text-[11px] font-bold text-primary hover:underline"
+                  >
+                    Inbox
+                  </button>
+                </div>
+              </div>
+              <div className="space-y-2">
+                {activeIntercomThreads.length > 0 ? (
+                  activeIntercomThreads.slice(0, 5).map((thread) => {
+                    const hasUnread = thread.unreadCount > 0;
+                    return (
+                      <button
+                        key={thread.roomId}
+                        type="button"
+                        onClick={() => navigate(`/intercom?room=${encodeURIComponent(thread.roomNumber)}`)}
+                        className={`flex min-h-[48px] w-full items-center justify-between gap-2.5 rounded-lg border px-3 py-2 text-left transition hover:bg-white ${
+                          hasUnread ? "border-amber-200 bg-white/90 shadow-sm" : "border-gray-200 bg-gray-50/70 hover:bg-gray-50"
+                        }`}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${hasUnread ? "bg-amber-500 animate-pulse" : "bg-gray-300"}`} />
+                            <span className="text-xs font-bold text-gray-900">Room {thread.roomNumber}</span>
+                            <span className="truncate text-[10px] font-semibold text-gray-400">· {thread.guestName}</span>
+                          </div>
+                          {thread.lastMessage ? (
+                            <p className="mt-0.5 truncate text-[10px] font-semibold leading-normal text-gray-600">
+                              <span className="font-bold text-gray-550">{thread.lastMessage.sender === "guest" ? "Guest: " : "Staff: "}</span>
+                              {thread.lastMessage.text}
+                            </p>
+                          ) : (
+                            <p className="mt-0.5 text-[10px] italic text-gray-400">No messages yet</p>
+                          )}
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          {hasUnread && (
+                            <span className="rounded-full bg-amber-500 px-2 py-0.5 text-[9px] font-bold leading-none text-white">
+                              {thread.unreadCount}
+                            </span>
+                          )}
+                          <ExternalLink size={12} className="text-gray-400" />
+                        </div>
+                      </button>
+                    );
+                  })
+                ) : (
+                  <p className="rounded-lg bg-gray-50 px-3 py-2.5 text-xs font-medium text-gray-500">
+                    No active guest chats.
+                  </p>
+                )}
+              </div>
+            </section>
+
           {/* Per EC-01 (2026-08-21) + feat/early-checkin-empty-state
               (2026-08-22): the Spark Rewards early check-in
               approval widget. Container ALWAYS renders so staff
@@ -2444,83 +2519,8 @@ export function DashboardPage() {
           </div>
         </div>
 
-        {/* Right Rail: Active Guest Chats + Weekly Occupancy + Low Stock Alerts */}
+        {/* Right Rail: Weekly Occupancy + Low Stock Alerts */}
         <div className="space-y-4 min-w-0">
-          <section
-            data-testid="dashboard-guest-chats-rail"
-            className={`rounded-card p-4 shadow-sm ring-1 ${
-              activeIntercomThreads.some(t => t.unreadCount > 0)
-                ? "border border-amber-200 bg-amber-50 ring-amber-100"
-                : "bg-white ring-gray-200"
-            }`}
-          >
-            <div className="mb-3 flex items-center justify-between gap-2">
-              <h2 className="flex items-center gap-2 text-base font-heading text-gray-950 lowercase tracking-tight">
-                <MessageSquare size={16} className="text-primary" />
-                active guest chats
-              </h2>
-              <div className="flex items-center gap-2">
-                {unreadIntercomCount > 0 && (
-                  <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-800">
-                    {unreadIntercomCount} unread
-                  </span>
-                )}
-                <button
-                  type="button"
-                  onClick={() => navigate("/intercom")}
-                  className="text-[11px] font-bold text-primary hover:underline"
-                >
-                  Inbox
-                </button>
-              </div>
-            </div>
-            <div className="space-y-2">
-              {activeIntercomThreads.length > 0 ? (
-                activeIntercomThreads.slice(0, 5).map((thread) => {
-                  const hasUnread = thread.unreadCount > 0;
-                  return (
-                    <button
-                      key={thread.roomId}
-                      type="button"
-                      onClick={() => navigate(`/intercom?room=${encodeURIComponent(thread.roomNumber)}`)}
-                      className={`flex min-h-[48px] w-full items-center justify-between gap-2.5 rounded-lg border px-3 py-2 text-left transition hover:bg-white ${
-                        hasUnread ? "border-amber-200 bg-white/90 shadow-sm" : "border-gray-200 bg-gray-50/70 hover:bg-gray-50"
-                      }`}
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5">
-                          <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${hasUnread ? "bg-amber-500 animate-pulse" : "bg-gray-300"}`} />
-                          <span className="text-xs font-bold text-gray-900">Room {thread.roomNumber}</span>
-                          <span className="truncate text-[10px] font-semibold text-gray-400">· {thread.guestName}</span>
-                        </div>
-                        {thread.lastMessage ? (
-                          <p className="mt-0.5 truncate text-[10px] font-semibold leading-normal text-gray-600">
-                            <span className="font-bold text-gray-550">{thread.lastMessage.sender === "guest" ? "Guest: " : "Staff: "}</span>
-                            {thread.lastMessage.text}
-                          </p>
-                        ) : (
-                          <p className="mt-0.5 text-[10px] italic text-gray-400">No messages yet</p>
-                        )}
-                      </div>
-                      <div className="flex shrink-0 items-center gap-1.5">
-                        {hasUnread && (
-                          <span className="rounded-full bg-amber-500 px-2 py-0.5 text-[9px] font-bold leading-none text-white">
-                            {thread.unreadCount}
-                          </span>
-                        )}
-                        <ExternalLink size={12} className="text-gray-400" />
-                      </div>
-                    </button>
-                  );
-                })
-              ) : (
-                <p className="rounded-lg bg-gray-50 px-3 py-2.5 text-xs font-medium text-gray-500">
-                  No active guest chats.
-                </p>
-              )}
-            </div>
-          </section>
-
           <div className="rounded-card bg-white p-5 shadow-sm ring-1 ring-gray-200 flex flex-col justify-between">
             <div>
               <h2 className="text-base font-heading text-gray-950 lowercase tracking-tight mb-3">weekly occupancy</h2>
