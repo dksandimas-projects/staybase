@@ -1,7 +1,7 @@
 # Add-On Advance Prep & Notifications (AOP)
 > App: admin-app (Dashboard homepage + Notification Center + Booking Drawer) + guest-app/server (API handlers)
 > Phase: Phase 12 — Post-Launch (Block `AOP`, proposed 2026-12-11)
-> Status: Proposed (Spec locked — not yet implemented)
+> Status: ✅ Implemented & merged to `dev` (2026-12-16, `feature/addon-prep`, `AOP-01`..`AOP-06`)
 > Decision reserved: `#348` (to be written in `plan/docs/DECISIONS-FEATURES.md` on implementation)
 > Requires: `CLAUDE.md`, `plan/docs/BACKEND.md`, `plan/docs/TYPES.md`, `plan/docs/API-ROUTES.md`, `plan/docs/FRONTEND.md`, `plan/features/OTHER-ADD-ONS.md`, `plan/features/DASHBOARD-OVERVIEW.md`, `plan/features/NOTIFICATION-CENTER.md`, `plan/features/ADMIN-MOBILE.md`
 
@@ -97,21 +97,21 @@ Additive sibling map keyed by `selectionKey` (`yyyy-mm-dd-{addOnId}`), mirroring
 ## UI & UX Checklist
 
 ### Admin Dashboard Homepage (`DashboardPage.tsx`)
-- [ ] New **Upcoming Add-Ons to Prepare** widget in the daily operations band (sibling to **Today's Breakfast Prep**)
-- [ ] Header shows pending-prep count badge (count of `pending` items in the active window) + filter pills: **Today**, **Next 3 Days** (default), **Next 7 Days**
-- [ ] Rows grouped by urgency bucket: **Today** (amber accent), **Tomorrow**, **Upcoming** — sorted by service date ascending, then room number
-- [ ] Each row shows: service date badge, add-on name + quantity (e.g., `Airport Transfer × 2`), room number, guest name, booking ref (clickable to open booking drawer), status selector/cycle (`To Prepare` / `Arranged` / `Done`), inline `prepNote` preview + quick edit popover/inline input, and `by {updatedByName}` attribution when touched
-- [ ] Optimistic update + error toast on failure (no full page reload)
-- [ ] Empty state renders a compact muted row (*"No add-ons to prepare in the next 3 days"*) matching the dashboard's quiet-empty convention
-- [ ] Mobile `< 768px` (`ADMIN-MOBILE.md`): stacked cards, 44px minimum touch targets on status controls and note edit button
+- [x] New **Upcoming Add-Ons to Prepare** widget in the daily operations band (sibling to **Today's Breakfast Prep**)
+- [x] Header shows pending-prep count badge (count of `pending` items in the active window) + filter pills: **Today**, **Next 3 Days** (default), **Next 7 Days**
+- [x] Rows grouped by urgency bucket: **Today** (amber accent), **Tomorrow**, **Upcoming** — sorted by service date ascending, then room number
+- [x] Each row shows: service date badge, add-on name + quantity (e.g., `Airport Transfer × 2`), room number, guest name, booking ref (clickable to open booking drawer), status selector/cycle (`To Prepare` / `Arranged` / `Done`), inline `prepNote` preview + quick edit popover/inline input, and `by {updatedByName}` attribution when touched
+- [x] Optimistic update + error toast on failure (no full page reload)
+- [x] Empty state renders a compact muted row (*"No add-ons to prepare in the next 3 days"*) matching the dashboard's quiet-empty convention
+- [x] Mobile `< 768px` (`ADMIN-MOBILE.md`): stacked cards, 44px minimum touch targets on status controls and note edit button
 
 ### Booking Drawer Add-Ons Tab (`BookingDrawerWorkspace.tsx`)
-- [ ] Display each selection's current `otherAddOnPrep` status badge (`To Prepare` / `Arranged` / `Done`) and `prepNote` inline alongside the existing `Served` indicator
-- [ ] Allow staff to update prep status and `prepNote` directly from the drawer using the same `updateOtherAddOnPrep` helper in `AdminContext`
+- [x] Display each selection's current `otherAddOnPrep` status badge (`To Prepare` / `Arranged` / `Done`) and `prepNote` inline alongside the existing `Served` indicator
+- [x] Allow staff to update prep status and `prepNote` directly from the drawer using the same `updateOtherAddOnPrep` helper in `AdminContext`
 
 ### Notification Center (`NotificationCenter`)
-- [ ] Add icon + label (`Add-On Prep`) for `type: "addon-prep"`
-- [ ] Clicking an `"addon-prep"` notification deep-links to `/bookings?bookingId=<id>&tab=addons` (or dashboard focus) and marks read for the current staff UID
+- [x] Add icon + label (`Add-On Prep`) for `type: "addon-prep"`
+- [x] Clicking an `"addon-prep"` notification deep-links to `/bookings?bookingId=<id>&tab=addons` (or dashboard focus) and marks read for the current staff UID
 
 ---
 
