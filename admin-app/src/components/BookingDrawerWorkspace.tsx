@@ -18,6 +18,7 @@ import {
   Phone,
   Save,
   Sparkles,
+  StickyNote,
   Utensils,
   User,
   Users,
@@ -55,6 +56,11 @@ import {
   // drop every row.
   computeOtherAddOnCutoffState,
   recomputeOtherAddOnTotal,
+  OTHER_ADD_ON_PREP_STATUS_LABELS,
+  MAX_OTHER_ADD_ON_PREP_NOTE_LENGTH,
+  normalizeOtherAddOnPrepStatus,
+  isOtherAddOnBookingMutable,
+  type OtherAddOnPrepStatus,
   type BreakfastSelectionEntry,
   type BreakfastServedEntry,
   type OtherAddOnSelectionEntry,
@@ -2549,7 +2555,8 @@ export function BookingDrawerOtherAddOnsTab({
 }: BookingDrawerOtherAddOnsTabProps) {
   const {
     staffUpdateOtherAddOns,
-    markOtherAddOnServed
+    markOtherAddOnServed,
+    updateOtherAddOnPrep
   } = useAdmin();
   const toast = useToast();
 
@@ -2695,6 +2702,8 @@ export function BookingDrawerOtherAddOnsTab({
   // history but excluded from the live total.
   const selections = booking.otherAddOnSelections || {};
   const served = (booking as any).otherAddOnServed || {};
+  const prepMap = booking.otherAddOnPrep || {};
+  const bookingMutable = isOtherAddOnBookingMutable(booking.status);
   const paidAmount = Math.max(0, Number(booking.paidAmount || 0));
 
   // Per (date, addOnId) lock state. The lock is per-add-on
@@ -3061,7 +3070,7 @@ export function BookingDrawerOtherAddOnsTab({
                         key={key}
                         data-testid={`booking-drawer-addons-row-${key}`}
                         className={cn(
-                          "flex items-center justify-between gap-2 rounded-lg p-3 ring-1",
+                          "space-y-2 rounded-lg p-3 ring-1",
                           isRemoved
                             ? "bg-red-50 ring-red-200"
                             : isLocked
@@ -3069,6 +3078,7 @@ export function BookingDrawerOtherAddOnsTab({
                               : "bg-gray-50 ring-gray-100"
                         )}
                       >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="min-w-0 flex-1">
                           <p className="text-sm font-semibold text-gray-950">
                             {entry.nameSnapshot || entry.addOnId}
@@ -3138,6 +3148,19 @@ export function BookingDrawerOtherAddOnsTab({
                             <XCircle size={14} aria-hidden="true" />
                           </button>
                         </div>
+                        </div>
+
+                        {!isRemoved ? (
+                          <OtherAddOnPrepControls
+                            bookingId={booking.id}
+                            selectionKey={key}
+                            prepEntry={prepMap[key]}
+                            isServed={isServed}
+                            mutable={bookingMutable}
+                            onUpdate={updateOtherAddOnPrep}
+                            onAfterSave={onAfterSave}
+                          />
+                        ) : null}
                       </div>
                     );
                   })
@@ -3282,6 +3305,180 @@ function OtherAddOnAddRow({
       >
         <Save size={12} aria-hidden="true" /> Add
       </button>
+    </div>
+  );
+}
+
+// Per AOP-05 (decision #348): 3-state prep status + inline staff logistics note
+// rendered inside each active add-on row in BookingDrawerOtherAddOnsTab.
+function OtherAddOnPrepControls({
+  bookingId,
+  selectionKey,
+  prepEntry,
+  isServed,
+  mutable,
+  onUpdate,
+  onAfterSave
+}: {
+  bookingId: string;
+  selectionKey: string;
+  prepEntry?: { status?: string; note?: string | null; updatedByName?: string };
+  isServed: boolean;
+  mutable: boolean;
+  onUpdate: (input: {
+    bookingId: string;
+    selectionKey: string;
+    status: OtherAddOnPrepStatus;
+    note?: string | null;
+  }) => Promise<{ success: boolean; error?: string }>;
+  onAfterSave?: () => void;
+}) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const [editingNote, setEditingNote] = useState(false);
+  const [noteDraft, setNoteDraft] = useState("");
+
+  const prepStatus: OtherAddOnPrepStatus = prepEntry
+    ? normalizeOtherAddOnPrepStatus(prepEntry.status)
+    : isServed
+      ? "done"
+      : "pending";
+  const prepNote = prepEntry?.note ?? null;
+
+  const handleStatusClick = async (nextStatus: OtherAddOnPrepStatus) => {
+    if (prepStatus === nextStatus || !mutable) return;
+    setBusy(true);
+    const res = await onUpdate({
+      bookingId,
+      selectionKey,
+      status: nextStatus,
+      note: prepNote
+    });
+    setBusy(false);
+    if (!res.success) {
+      toast.error(res.error || "Failed to update prep status.");
+      return;
+    }
+    onAfterSave?.();
+  };
+
+  const handleSaveNote = async () => {
+    if (!mutable) return;
+    setBusy(true);
+    const res = await onUpdate({
+      bookingId,
+      selectionKey,
+      status: prepStatus,
+      note: noteDraft
+    });
+    setBusy(false);
+    if (!res.success) {
+      toast.error(res.error || "Failed to save logistics note.");
+      return;
+    }
+    setEditingNote(false);
+    toast.success("Logistics note saved.");
+    onAfterSave?.();
+  };
+
+  return (
+    <div className="border-t border-gray-200/80 pt-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500">
+            Prep:
+          </span>
+          {(["pending", "arranged", "done"] as OtherAddOnPrepStatus[]).map((st) => {
+            const active = prepStatus === st;
+            const tone = !active
+              ? "border-gray-200 bg-white text-gray-600 hover:bg-gray-50"
+              : st === "pending"
+                ? "border-amber-300 bg-amber-100 text-amber-900"
+                : st === "arranged"
+                  ? "border-sky-300 bg-sky-100 text-sky-900"
+                  : "border-emerald-300 bg-emerald-100 text-emerald-900";
+            return (
+              <button
+                key={st}
+                type="button"
+                disabled={!mutable || busy}
+                data-testid={`booking-drawer-addons-prep-${st}-${selectionKey}`}
+                onClick={() => handleStatusClick(st)}
+                aria-pressed={active}
+                className={`inline-flex min-h-[32px] items-center rounded-lg border px-2 text-[11px] font-bold transition disabled:opacity-50 ${tone}`}
+              >
+                {OTHER_ADD_ON_PREP_STATUS_LABELS[st]}
+              </button>
+            );
+          })}
+          {prepEntry?.updatedByName ? (
+            <span className="text-[10px] text-gray-400">by {prepEntry.updatedByName}</span>
+          ) : null}
+        </div>
+        {mutable ? (
+          <button
+            type="button"
+            disabled={busy}
+            data-testid={`booking-drawer-addons-note-btn-${selectionKey}`}
+            onClick={() => {
+              if (editingNote) {
+                setEditingNote(false);
+              } else {
+                setEditingNote(true);
+                setNoteDraft(prepNote || "");
+              }
+            }}
+            className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-gray-200 bg-white px-2 text-[11px] font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+          >
+            <StickyNote size={12} aria-hidden="true" />
+            {prepNote ? "Edit note" : "Add note"}
+          </button>
+        ) : null}
+      </div>
+
+      {prepNote && !editingNote ? (
+        <p
+          data-testid={`booking-drawer-addons-note-preview-${selectionKey}`}
+          className="mt-1.5 flex items-start gap-1.5 rounded-md bg-white px-2 py-1 text-xs text-gray-700 ring-1 ring-gray-200"
+        >
+          <StickyNote size={12} className="mt-0.5 shrink-0 text-amber-600" aria-hidden="true" />
+          <span className="break-words">{prepNote}</span>
+        </p>
+      ) : null}
+
+      {editingNote ? (
+        <div className="mt-2 flex flex-col gap-1.5 sm:flex-row sm:items-center">
+          <input
+            type="text"
+            value={noteDraft}
+            maxLength={MAX_OTHER_ADD_ON_PREP_NOTE_LENGTH}
+            onChange={(e) => setNoteDraft(e.target.value)}
+            placeholder="Staff logistics note (max 300 chars)"
+            data-testid={`booking-drawer-addons-note-input-${selectionKey}`}
+            className="min-h-[44px] flex-1 rounded-lg border border-gray-300 bg-white px-2.5 text-xs text-gray-900 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+          />
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={handleSaveNote}
+              data-testid={`booking-drawer-addons-note-save-${selectionKey}`}
+              className="inline-flex min-h-[44px] items-center gap-1 rounded-lg bg-primary px-3 text-xs font-bold text-white hover:bg-primary-dark disabled:opacity-50"
+            >
+              <Check size={12} aria-hidden="true" />
+              Save
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setEditingNote(false)}
+              className="inline-flex min-h-[44px] items-center rounded-lg border border-gray-200 bg-white px-2.5 text-xs font-semibold text-gray-600 hover:bg-gray-50"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -182,6 +182,7 @@ export interface AuditOtherAddOnOpInput {
     | "change"
     | "remove"
     | "mark-served"
+    | "prep-update"
     | "override-add"
     | "override-change"
     | "override-remove";

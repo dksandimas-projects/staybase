@@ -82,6 +82,10 @@ describe("OCT-H4 — the admin booking mapper hydrates the add-on fields", () =>
     expect(code).toMatch(/otherAddOnServed: data\.otherAddOnServed \|\| \{\},/);
   });
 
+  it("hydrates the other add-on prep map (AOP-04, decision #348)", () => {
+    expect(code).toMatch(/otherAddOnPrep: normalizeOtherAddOnPrepMap\(data\.otherAddOnPrep\),/);
+  });
+
   it("derives the mirrors with the SERVER's own helpers (one source of truth)", () => {
     expect(code).toMatch(/recomputeBreakfastTotal\(breakfastSelectionsHydrated\)/);
     expect(code).toMatch(/recomputeOtherAddOnTotal\(otherAddOnSelectionsHydrated\)/);

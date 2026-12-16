@@ -23,9 +23,11 @@ import {
   // read-only-booking rule.
   isOtherAddOnBookingMutable,
   OTHER_ADD_ON_READ_ONLY_ERROR,
+  type OtherAddOnPrepEntry,
   type OtherAddOnSelectionEntry
 } from "@spark-inn/shared";
 import { auditOtherAddOnOp } from "../lib/otherAddOn-selections";
+import { resolveStaffDisplayName } from "../lib/staffNames";
 
 export async function handleMarkServedAddOns(req: VercelRequest, res: VercelResponse) {
   if (req.method !== "POST") {
@@ -41,6 +43,7 @@ export async function handleMarkServedAddOns(req: VercelRequest, res: VercelResp
   const actorRole = ((req as any).staff?.role === "admin" ? "admin" : "front-desk") as
     | "front-desk"
     | "admin";
+  const actorName = await resolveStaffDisplayName(actorUid, (req as any).staff?.email || null);
 
   let opCode: string | null = null;
   const servedAt = Timestamp.now();
@@ -73,8 +76,13 @@ export async function handleMarkServedAddOns(req: VercelRequest, res: VercelResp
         liveBooking.otherAddOnServed && typeof liveBooking.otherAddOnServed === "object"
           ? { ...liveBooking.otherAddOnServed }
           : {};
+      const livePrep: Record<string, OtherAddOnPrepEntry> =
+        liveBooking.otherAddOnPrep && typeof liveBooking.otherAddOnPrep === "object"
+          ? { ...(liveBooking.otherAddOnPrep as Record<string, OtherAddOnPrepEntry>) }
+          : {};
 
       const servedSnapshot: Record<string, unknown> = { ...liveServed };
+      const prepSnapshot: Record<string, OtherAddOnPrepEntry> = { ...livePrep };
       for (const key of selectionKeys) {
         const parsedKey = parseOtherAddOnSelectionKey(key);
         if (!parsedKey) {
@@ -91,6 +99,16 @@ export async function handleMarkServedAddOns(req: VercelRequest, res: VercelResp
         servedSnapshot[key] = {
           servedAt,
           servedBy: actorUid
+        };
+        // Per AOP (decision #348): bidirectional sync — stamping served also
+        // sets `otherAddOnPrep[key].status = "done"` while preserving any
+        // existing staff logistics note.
+        prepSnapshot[key] = {
+          status: "done",
+          note: prepSnapshot[key]?.note ?? null,
+          updatedAt: servedAt,
+          updatedBy: actorUid,
+          updatedByName: actorName
         };
         auditOtherAddOnOp({
           transaction,
@@ -111,6 +129,7 @@ export async function handleMarkServedAddOns(req: VercelRequest, res: VercelResp
 
       transaction.update(bookingRef, {
         otherAddOnServed: servedSnapshot,
+        otherAddOnPrep: prepSnapshot,
         updatedAt: Timestamp.now()
       });
     });

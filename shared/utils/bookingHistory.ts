@@ -280,7 +280,8 @@ export function otherAddOnAuditEvent(row: unknown, fallbackId = ""): BookingHist
     add: "Added add-on",
     change: "Changed add-on",
     remove: "Removed add-on",
-    "mark-served": "Marked add-on served"
+    "mark-served": "Marked add-on served",
+    "prep-update": "Updated add-on prep"
   };
   const summary = summaries[base];
   if (!summary) return null;

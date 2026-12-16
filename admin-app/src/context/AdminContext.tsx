@@ -35,6 +35,9 @@ import {
   MAX_ROOM_TYPE_PHOTOS,
   Notification,
   type NotificationType,
+  type OtherAddOnPrepEntry,
+  type OtherAddOnPrepStatus,
+  normalizeOtherAddOnPrepMap,
   // Per #11 (operator-reported 2026-08-20, tracked in
   // `plan/project/ROADMAP.md §Open Operator-Reported Bugs
   // → #11 row`): the canonical shape of a row in the
@@ -722,6 +725,8 @@ export interface Booking {
   hasAnyOtherAddOns?: boolean;
   /** Per BR-12: the served map keyed by `yyyy-mm-dd-{addOnId}`. */
   otherAddOnServed?: Record<string, { servedAt: any; servedBy: string }>;
+  /** Per AOP (decision #348): operational prep state + staff logistics note keyed by `yyyy-mm-dd-{addOnId}`. */
+  otherAddOnPrep?: Record<string, OtherAddOnPrepEntry>;
   // Per OCT-H4 (2026-10-20, decision #285): the O(1) read mirror
   // of "does this booking carry any breakfast". Declared on the
   // shared `Booking` type and written server-side alongside
@@ -1132,6 +1137,12 @@ export interface AdminContextType {
   markOtherAddOnServed: (input: {
     bookingId: string;
     selectionKey: string;
+  }) => Promise<{ success: boolean; error?: string; data?: any }>;
+  updateOtherAddOnPrep: (input: {
+    bookingId: string;
+    selectionKey: string;
+    status: OtherAddOnPrepStatus;
+    note?: string | null;
   }) => Promise<{ success: boolean; error?: string; data?: any }>;
   // Per fix/walkin-split-name (2026-07-25): the walk-in modal
   // mirrors the guest `/book` page and collects `firstName` +
@@ -3003,6 +3014,9 @@ export function AdminProvider({ children, idleTimeoutMs }: { children: ReactNode
             // `yyyy-mm-dd-{addOnId}`. Hydrated so the drawer's
             // served state survives a snapshot echo.
             otherAddOnServed: data.otherAddOnServed || {},
+            // Per AOP (decision #348): hydrate the 3-state prep map so the
+            // Dashboard widget and Booking Drawer survive snapshot echoes.
+            otherAddOnPrep: normalizeOtherAddOnPrepMap(data.otherAddOnPrep),
             // Per EC-01 (2026-08-21, fix shipped 2026-08-21):
             // hydrate `earlyCheckIn` from the snapshot. Same shape
             // of bug as FOL-02 (decision #198) — the admin
@@ -4541,6 +4555,102 @@ export function AdminProvider({ children, idleTimeoutMs }: { children: ReactNode
       return { success: true, data: data.data || null };
     } catch (err: any) {
       console.error("Error marking other add-on as served:", err);
+      return { success: false, error: err?.message || String(err) };
+    }
+  };
+
+  // Per AOP-04 (decision #348): update operational prep status (`pending` |
+  // `arranged` | `done`) and optional staff logistics note (`note`) via
+  // `POST /api/bookings/addons/prep-update`, with optimistic local state and
+  // automatic rollback on failure.
+  const updateOtherAddOnPrep = async (input: {
+    bookingId: string;
+    selectionKey: string;
+    status: OtherAddOnPrepStatus;
+    note?: string | null;
+  }) => {
+    const previousBooking = bookings.find((b) => b.id === input.bookingId);
+    const previousPrep = previousBooking?.otherAddOnPrep ? { ...previousBooking.otherAddOnPrep } : undefined;
+    const previousServed = previousBooking?.otherAddOnServed ? { ...previousBooking.otherAddOnServed } : undefined;
+
+    const trimmedNote = typeof input.note === "string" ? input.note.trim().slice(0, 300) : "";
+    const normalizedNote = trimmedNote.length > 0 ? trimmedNote : null;
+    const nowIso = new Date().toISOString();
+    const actorUid = currentUser?.uid || "staff";
+    const actorName = currentUser?.displayName || currentUser?.email || "Staff";
+
+    if (previousBooking) {
+      setBookings((prev) =>
+        prev.map((b) => {
+          if (b.id !== input.bookingId) return b;
+          const nextPrep: Record<string, OtherAddOnPrepEntry> = {
+            ...(b.otherAddOnPrep || {}),
+            [input.selectionKey]: {
+              status: input.status,
+              note: normalizedNote,
+              updatedAt: nowIso,
+              updatedBy: actorUid,
+              updatedByName: actorName
+            }
+          };
+          const nextServed = { ...(b.otherAddOnServed || {}) };
+          if (input.status === "done") {
+            if (!nextServed[input.selectionKey]) {
+              nextServed[input.selectionKey] = { servedAt: nowIso, servedBy: actorUid };
+            }
+          } else {
+            delete nextServed[input.selectionKey];
+          }
+          return { ...b, otherAddOnPrep: nextPrep, otherAddOnServed: nextServed };
+        })
+      );
+    }
+
+    const rollback = () => {
+      if (!previousBooking) return;
+      setBookings((prev) =>
+        prev.map((b) =>
+          b.id === input.bookingId
+            ? {
+                ...b,
+                otherAddOnPrep: previousPrep || {},
+                otherAddOnServed: previousServed || {}
+              }
+            : b
+        )
+      );
+    };
+
+    try {
+      const token = await auth.currentUser?.getIdToken();
+      const res = await fetch(
+        `${getApiBaseUrl().replace(/\/$/, "")}/api/bookings/addons/prep-update`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Authorization": token ? `Bearer ${token}` : ""
+          },
+          body: JSON.stringify({
+            bookingId: input.bookingId,
+            selectionKey: input.selectionKey,
+            status: input.status,
+            note: normalizedNote
+          })
+        }
+      );
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        rollback();
+        return {
+          success: false,
+          error: data.error || "Failed to update add-on prep status."
+        };
+      }
+      return { success: true, data: data.data || null };
+    } catch (err: any) {
+      rollback();
+      console.error("Error updating add-on prep status:", err);
       return { success: false, error: err?.message || String(err) };
     }
   };
@@ -10012,6 +10122,7 @@ if (!nextCall) {
         markBreakfastRefundPaid,
         staffUpdateOtherAddOns,
         markOtherAddOnServed,
+        updateOtherAddOnPrep,
         addWalkinBooking,
         resendBookingEmail,
         verifyAndRecordPayment,
