@@ -19,8 +19,8 @@ describe("Dashboard corporate inquiry updates", () => {
 
   it("uses the available desktop action rail for corporate alerts", () => {
     expect(dashboardSrc).toMatch(/xl:grid-cols-\[minmax\(0,1\.25fr\)_minmax\(320px,0\.75fr\)\]/);
-    expect(dashboardSrc).toMatch(/overdueCheckouts\.length > 0 \|\| newCorporateInquiries\.length > 0/);
-    expect(dashboardSrc).toMatch(/<div className="space-y-5">/);
+    expect(dashboardSrc).toMatch(/newCorporateInquiries\.length > 0/);
+    expect(dashboardSrc).toMatch(/<div className="space-y-4 min-w-0">/);
   });
 
   it("opens the corporate inquiry drawer from the dashboard deep link", () => {

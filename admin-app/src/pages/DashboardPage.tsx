@@ -1,14 +1,22 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { collection, collectionGroup, doc, getDocs } from "firebase/firestore";
-import { getDateKeyInTimezone, getManilaDateInfo, normalizeBreakfastSelections, sumCollectedPayments, type DiscountType } from "@spark-inn/shared";
+import {
+  doesStorePaymentMethodRequireReference,
+  getDateKeyInTimezone,
+  getEffectiveStorePaymentMethods,
+  getManilaDateInfo,
+  normalizeBreakfastSelections,
+  sumCollectedPayments,
+  type DiscountType
+} from "@spark-inn/shared";
 // Per VPM-01 (decision #322): the shared money-verdict resolver.
 // The dashboard used to compute "is this payment complete?" on its
 // own (against the scope's `totalPrice`) while the drawer computed
 // it against the folio grand total — so the same payment produced
 // two different answers. Both call this now.
 import { resolveVerifyPaymentOutcome } from "@spark-inn/shared";
-import { useAdmin, type Booking } from "../context/AdminContext";
+import { useAdmin, type Booking, type StoreOrder } from "../context/AdminContext";
 import {
   hasUnverifiedDiscount,
   getDueAmountPreDiscount,
@@ -27,8 +35,15 @@ import type { RoomAssignment } from "../components/PaymentSuccessModal";
 import { ConfirmWithBalanceForm } from "../components/ConfirmWithBalanceForm";
 import { ConfirmForm } from "../components/ConfirmForm";
 import { FailedEmailsBanner } from "../components/FailedEmailsBanner";
+import { CreateStoreOrderModal } from "../components/CreateStoreOrderModal";
+import {
+  StoreOrderPaymentConfirmModal,
+  type StoreOrderPaymentConfirmationPayload,
+  type StoreOrderPaymentModalMode
+} from "../components/StoreOrderPaymentConfirmModal";
+import { getNextStoreOrderAction } from "../utils/bookingsExport";
 import { useToast } from "../components/Toast";
-import { BedDouble, Building2, CalendarDays, CalendarClock, Check, RefreshCw, AlertTriangle, ShieldCheck, CreditCard, Eye, EyeOff, LogIn, LogOut, Clock, ArrowRight, MessageSquare, ExternalLink, Utensils, PhilippinePeso, XCircle, Wallet } from "lucide-react";
+import { BedDouble, Building2, CalendarDays, CalendarClock, Check, RefreshCw, AlertTriangle, ShieldCheck, CreditCard, Eye, EyeOff, LogIn, LogOut, Clock, ArrowRight, MessageSquare, ExternalLink, Utensils, PhilippinePeso, XCircle, Wallet, ShoppingBag, Plus, Loader2, Package } from "lucide-react";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
 import config from "@config";
 import { formatPrice } from "../utils/format";
@@ -192,11 +207,20 @@ type PendingPaymentItem = {
 export function DashboardPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { rooms, bookings, toggleHousekeepingStatus, roomTypes, updateBookingStatus, dashboardLoading, intercoms, intercomThreads, unreadIntercomCount, hotelConfig, corporateInquiries, verifyAndRecordPayment, rejectPayment, resolveEarlyCheckin, reservations, reservationPaidAmount, currentUser, paymentMethods, assignBookingRoom } = useAdmin();
+  const { rooms, bookings, toggleHousekeepingStatus, roomTypes, updateBookingStatus, dashboardLoading, intercoms, intercomThreads, unreadIntercomCount, hotelConfig, corporateInquiries, verifyAndRecordPayment, rejectPayment, resolveEarlyCheckin, reservations, reservationPaidAmount, currentUser, paymentMethods, assignBookingRoom, storeOrders, storeItems, storeConfig, createStoreOrder, updateStoreOrderStatus } = useAdmin();
   const [imagePreview, setImagePreview] = useState<{ title: string; url: string } | null>(null);
   const [clockTick, setClockTick] = useState(() => Date.now());
   const [showRevenue, setShowRevenue] = useState(false);
   const [corporateHelpOpen, setCorporateHelpOpen] = useState(false);
+  const [recentActivityTab, setRecentActivityTab] = useState<"bookings" | "store">("bookings");
+  const [showCreateStoreOrderModal, setShowCreateStoreOrderModal] = useState(false);
+  const [quickAdvancingOrderId, setQuickAdvancingOrderId] = useState<string | null>(null);
+  const [storePaymentModal, setStorePaymentModal] = useState<{
+    order: StoreOrder;
+    mode: StoreOrderPaymentModalMode;
+    targetStatus: "confirmed" | "delivered";
+  } | null>(null);
+  const [isConfirmingStorePayment, setIsConfirmingStorePayment] = useState(false);
 
   // Per EC-01 (2026-08-21): the early-check-in approval
   // widget. When the bell panel deep-links to
@@ -935,31 +959,159 @@ export function DashboardPage() {
       .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()); // Latest first
   }, [intercomThreads, intercoms]);
 
+  // Store Orders & Inventory Derivations (derived from existing AdminContext listeners)
+  const activeStoreOrders = useMemo(() => {
+    return storeOrders
+      .filter((order) => order.status === "placed" || order.status === "confirmed" || order.status === "out-for-delivery")
+      .slice()
+      .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+  }, [storeOrders]);
+
+  const activeStoreOrdersRealCount = useMemo(
+    () => activeStoreOrders.filter((order) => order.isTestData !== true).length,
+    [activeStoreOrders]
+  );
+
+  const activeStoreOrdersFixtureCount = activeStoreOrders.length - activeStoreOrdersRealCount;
+
+  const monthlyStoreRevenue = useMemo(() => {
+    return storeOrders
+      .filter(
+        (order) =>
+          order.status === "delivered" &&
+          order.isTestData !== true &&
+          isCreatedInCurrentMonth(order.deliveredAt || order.createdAt)
+      )
+      .reduce((sum, order) => sum + Number(order.totalAmount || 0), 0);
+  }, [storeOrders, monthKey]);
+
+  const recentStoreOrders = useMemo(() => storeOrders.slice(0, 10), [storeOrders]);
+
+  const lowStockStoreItems = useMemo(() => {
+    const threshold = Number(storeConfig?.lowStockThreshold ?? 3);
+    return storeItems
+      .filter((item) => item.isActive && item.stock !== null && item.stock <= threshold)
+      .slice()
+      .sort((a, b) => Number(a.stock ?? 0) - Number(b.stock ?? 0));
+  }, [storeItems, storeConfig?.lowStockThreshold]);
+
+  const getStorePaymentLabel = (methodKey: string) => {
+    const matched = paymentMethods.find((entry) => entry.method.trim() === methodKey);
+    if (matched?.label) return matched.label;
+    if (methodKey === "add-to-bill") return "Room Bill";
+    if (methodKey === "cod") return "Cash on Delivery";
+    return methodKey;
+  };
+
+  const getStoreOrderRequiredModal = (
+    order: StoreOrder,
+    nextStatus: StoreOrder["status"]
+  ): { mode: StoreOrderPaymentModalMode; targetStatus: "confirmed" | "delivered" } | null => {
+    const total = Number(order.totalAmount || 0);
+    if (total <= 0) return null;
+
+    if (nextStatus === "delivered" && order.paymentMethod === "cod") {
+      return { mode: "cod-deliver", targetStatus: "delivered" };
+    }
+
+    if (
+      (nextStatus === "confirmed" || nextStatus === "delivered") &&
+      !order.paymentReferenceNumber &&
+      doesStorePaymentMethodRequireReference(order.paymentMethod, paymentMethods)
+    ) {
+      return { mode: "reference-confirm", targetStatus: nextStatus };
+    }
+
+    return null;
+  };
+
+  const handleQuickAdvanceStoreOrder = async (order: StoreOrder) => {
+    const nextAction = getNextStoreOrderAction(order.status);
+    if (!nextAction) return;
+    const modalSpec = getStoreOrderRequiredModal(order, nextAction.nextStatus);
+    if (modalSpec) {
+      setStorePaymentModal({ order, ...modalSpec });
+      return;
+    }
+    setQuickAdvancingOrderId(order.id);
+    try {
+      await updateStoreOrderStatus(order.id, nextAction.nextStatus);
+      if (nextAction.nextStatus === "delivered" && order.paymentMethod === "add-to-bill" && order.bookingId) {
+        toast.success(
+          "Order delivered & billed to folio",
+          `${order.orderRef} (${formatPrice(order.totalAmount)}) was added to Room ${order.roomNumber}'s folio.`
+        );
+      } else {
+        toast.success("Order updated", `${order.orderRef} marked ${nextAction.nextStatus.replace(/-/g, " ")}.`);
+      }
+    } catch (error) {
+      toast.error("Could not update order", error instanceof Error ? error.message : String(error));
+    } finally {
+      setQuickAdvancingOrderId(null);
+    }
+  };
+
+  const handleConfirmStorePaymentModal = async (payload: StoreOrderPaymentConfirmationPayload) => {
+    if (!storePaymentModal) return;
+    const { order, mode, targetStatus } = storePaymentModal;
+    setIsConfirmingStorePayment(true);
+    try {
+      await updateStoreOrderStatus(order.id, targetStatus, "", payload);
+      const cashChange = mode === "cod-deliver" && typeof payload.amountReceived === "number"
+        ? Math.max(0, Math.round((payload.amountReceived - Number(order.totalAmount || 0)) * 100) / 100)
+        : null;
+      if (mode === "cod-deliver") {
+        const changeNote = cashChange && cashChange > 0 ? ` Change: ${formatPrice(cashChange)}.` : "";
+        toast.success("Cash payment confirmed & delivered", `${order.orderRef} marked delivered.${changeNote}`);
+      } else if (targetStatus === "delivered") {
+        toast.success("Payment verified & delivered", `${order.orderRef} delivered with ref ${payload.paymentReferenceNumber}.`);
+      } else {
+        toast.success("Order confirmed", `${order.orderRef} confirmed with payment ref ${payload.paymentReferenceNumber}.`);
+      }
+      setStorePaymentModal(null);
+    } catch (error) {
+      toast.error("Could not update order", error instanceof Error ? error.message : String(error));
+    } finally {
+      setIsConfirmingStorePayment(false);
+    }
+  };
+
   if (dashboardLoading) {
     return (
-      <div className="space-y-8 font-body">
-        <header className="space-y-2">
-          <div className="h-8 w-52 animate-pulse rounded bg-gray-200" />
-          <div className="h-4 w-80 max-w-full animate-pulse rounded bg-gray-100" />
+      <div className="space-y-4 font-body">
+        <header className="flex items-center justify-between gap-3">
+          <div className="h-7 w-48 animate-pulse rounded bg-gray-200" />
+          <div className="h-9 w-36 animate-pulse rounded-lg bg-gray-100" />
         </header>
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
           {Array.from({ length: 4 }).map((_, index) => (
-            <div key={index} className="rounded-card bg-white p-5 shadow-sm ring-1 ring-gray-200">
-              <div className="h-4 w-24 animate-pulse rounded bg-gray-100" />
-              <div className="mt-4 h-8 w-20 animate-pulse rounded bg-gray-200" />
-              <div className="mt-3 h-3 w-32 animate-pulse rounded bg-gray-100" />
+            <div key={index} className="rounded-card bg-white px-3.5 py-3 shadow-sm ring-1 ring-gray-200">
+              <div className="flex items-center justify-between gap-3">
+                <div className="space-y-1.5">
+                  <div className="h-3.5 w-20 animate-pulse rounded bg-gray-100" />
+                  <div className="h-3 w-28 animate-pulse rounded bg-gray-100" />
+                </div>
+                <div className="h-6 w-14 animate-pulse rounded bg-gray-200" />
+              </div>
             </div>
           ))}
         </div>
-        <div className="grid gap-6 xl:grid-cols-[1.2fr_0.8fr]">
-          <div className="h-80 rounded-card bg-white p-5 shadow-sm ring-1 ring-gray-200">
+        <div className="grid gap-4 xl:grid-cols-[1.25fr_0.75fr]">
+          <div className="h-44 rounded-card bg-white p-4 shadow-sm ring-1 ring-gray-200">
             <div className="h-full animate-pulse rounded bg-gray-100" />
           </div>
-          <div className="space-y-3 rounded-card bg-white p-5 shadow-sm ring-1 ring-gray-200">
-            {Array.from({ length: 5 }).map((_, index) => (
-              <div key={index} className="h-14 animate-pulse rounded-lg bg-gray-100" />
+          <div className="space-y-3 rounded-card bg-white p-4 shadow-sm ring-1 ring-gray-200">
+            {Array.from({ length: 3 }).map((_, index) => (
+              <div key={index} className="h-12 animate-pulse rounded-lg bg-gray-100" />
             ))}
           </div>
+        </div>
+        <div className="grid gap-4 lg:grid-cols-3">
+          {Array.from({ length: 3 }).map((_, index) => (
+            <div key={index} className="h-20 rounded-card bg-white p-4 shadow-sm ring-1 ring-gray-200">
+              <div className="h-full animate-pulse rounded bg-gray-100" />
+            </div>
+          ))}
         </div>
       </div>
     );
@@ -1263,10 +1415,23 @@ export function DashboardPage() {
   };
 
   return (
-    <div className="space-y-8 font-body">
-      <header>
-        <h1 className="font-heading text-3xl text-gray-950 lowercase">dashboard overview</h1>
-        <p className="text-xs text-gray-500 mt-1">Real-time room occupancy and housekeeping operations overview.</p>
+    <div className="space-y-4 font-body">
+      <header className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+          <h1 className="font-heading text-2xl sm:text-3xl text-gray-950 lowercase leading-tight">dashboard overview</h1>
+          <span className="text-xs font-medium text-gray-400">{todayKey}</span>
+        </div>
+        {storeConfig?.isEnabled !== false && (
+          <button
+            type="button"
+            onClick={() => setShowCreateStoreOrderModal(true)}
+            data-testid="dashboard-new-store-order-btn"
+            className="inline-flex min-h-[44px] sm:min-h-[38px] items-center gap-1.5 rounded-lg bg-primary px-3.5 text-xs font-bold text-white shadow-sm transition hover:bg-primary-dark focus:outline-none focus:ring-2 focus:ring-primary/40"
+          >
+            <Plus size={14} />
+            New Store Order
+          </button>
+        )}
       </header>
 
       {/* Per #11 (operator-reported 2026-08-20, tracked in
@@ -1286,17 +1451,19 @@ export function DashboardPage() {
           noise). */}
       <FailedEmailsBanner />
 
-      {/* Stats Cards Row */}
-      <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+      {/* Band 1: Compact 4-column KPI Strip */}
+      <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-4" data-testid="dashboard-kpi-strip">
         <StatsCard
+          variant="compact"
           label="Occupancy"
           value={`${occupancyPercentage}%`}
           context={`${occupiedRoomsCount} of ${totalRoomsCount} rooms occupied`}
-          icon={<BedDouble size={18} />}
+          icon={<BedDouble size={16} />}
           tone={occupiedRoomsCount > 0 ? "primary" : "neutral"}
           helpText={occupancyHelpText}
         />
         <StatsCard
+          variant="compact"
           label="Bookings"
           value={String(monthlyBookingsCount)}
           context={
@@ -1304,11 +1471,12 @@ export function DashboardPage() {
               ? `${monthKey} check-in activity — ${monthlyBookingsFixtures} QA test fixture${monthlyBookingsFixtures === 1 ? "" : "s"} excluded`
               : `${monthKey} check-in activity`
           }
-          icon={<CalendarDays size={18} />}
+          icon={<CalendarDays size={16} />}
           tone={monthlyBookingsCount > 0 ? "info" : "neutral"}
           helpText={bookingsHelpText}
         />
         <StatsCard
+          variant="compact"
           label="Revenue"
           value={showRevenue ? formatPrice(monthlyRevenue) : `${config.currencySymbol}•••••`}
           context={
@@ -1316,113 +1484,76 @@ export function DashboardPage() {
               ? `Real guest bookings this month — ${formatPrice(monthlyRevenueFixtures)} is QA test data`
               : "Booking value this month"
           }
-          icon={<PhilippinePeso size={18} />}
+          icon={<PhilippinePeso size={16} />}
           tone={monthlyRevenue > 0 ? "success" : "neutral"}
           helpText={revenueHelpText}
           headerAction={
             <button
               type="button"
               onClick={() => setShowRevenue((current) => !current)}
-              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-primary-light text-primary transition hover:bg-primary/10 focus:outline-none focus:ring-2 focus:ring-primary/40"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary-light text-primary transition hover:bg-primary/10 focus:outline-none focus:ring-2 focus:ring-primary/40"
               aria-label={showRevenue ? "Hide dashboard revenue" : "Show dashboard revenue"}
               title={showRevenue ? "Hide revenue" : "Show revenue"}
             >
-              {showRevenue ? <EyeOff size={18} /> : <Eye size={18} />}
+              {showRevenue ? <EyeOff size={15} /> : <Eye size={15} />}
             </button>
           }
         />
         <StatsCard
-          label="Pending Payments"
-          value={String(pendingPaymentRealCount)}
+          variant="compact"
+          label={`${config.storeName || "Store"} Sales`}
+          value={showRevenue ? formatPrice(monthlyStoreRevenue) : `${config.currencySymbol}•••••`}
           context={
-            pendingPaymentRealCount > 0
-              ? `${pendingPaymentRealCount} proof${pendingPaymentRealCount === 1 ? "" : "s"} queued`
-              : pendingPaymentFixtureCount > 0
-                ? `No guest proof queued — ${pendingPaymentFixtureCount} QA test fixture${pendingPaymentFixtureCount === 1 ? "" : "s"} only`
-                : "No payment proofs queued"
+            activeStoreOrdersRealCount > 0
+              ? `${activeStoreOrdersRealCount} active order${activeStoreOrdersRealCount === 1 ? "" : "s"} · ${monthKey}`
+              : `Delivered this month (${monthKey})`
           }
-          icon={<CreditCard size={18} />}
-          tone={pendingPaymentRealCount > 0 ? "warning" : "neutral"}
-        />
-        {/* Per BR-06 (#235, 2026-10-13): the Pending
-            Refunds aggregate card. Count = union of
-            cancellation pending (CRL-01) + breakfast
-            pending (BR-04). Clicks through to the
-            Reports → Liability tab (the desk's
-            money-to-process surface). */}
-        <StatsCard
-          label="Pending refunds"
-          value={String(pendingRefundsTotal)}
-          context={
-            pendingRefundsTotal > 0
-              ? `${cancellationPendingRefunds} cancellation + ${breakfastPendingRefunds} breakfast`
-              : pendingRefundFixtures > 0
-                ? `No guest refunds pending — ${pendingRefundFixtures} QA test fixture${pendingRefundFixtures === 1 ? "" : "s"} only`
-                : "No refunds pending"
-          }
-          onClick={
-            // Per RPT-04 the Liability tab is admin-only, and the
-            // front desk's Reports default is "daily-close". Clicking
-            // through would land them on a tab they did not ask for,
-            // so the shortcut is offered to admins only — the same rule
-            // the admin navigation now follows (see `Sidebar.tsx`).
-            currentUser?.role === "admin" ? () => navigate("/reports?tab=liability") : undefined
-          }
-          icon={<Wallet size={18} />}
-          tone={pendingRefundsTotal > 0 ? "warning" : "neutral"}
-          data-testid="dashboard-pending-refunds-card"
-        />
-        {/* The QA-fixture note. It is its own line so the headline card
-            stays a clean number, and it says plainly that the fixture
-            money is NOT a guest's. */}
-        {pendingRefundFixtures > 0 && (
-          <p
-            className="col-span-full -mt-2 text-xs text-gray-500"
-            data-testid="dashboard-pending-refunds-fixture-note"
-          >
-            {pendingRefundFixtures} QA test fixture{pendingRefundFixtures === 1 ? "" : "s"} also pending
-            {" — "}rehearsal data, not guest money.
-          </p>
-        )}
-        <StatsCard
-          label="Unread Messages"
-          value={String(unreadIntercomCount)}
-          context={unreadIntercomCount > 0 ? `${unreadIntercomCount} guest chat${unreadIntercomCount === 1 ? "" : "s"} unread` : "No unread guest chats"}
-          onClick={() => navigate("/intercom")}
-          icon={<MessageSquare size={18} />}
-          tone={unreadIntercomCount > 0 ? "warning" : "neutral"}
+          onClick={() => navigate("/bookings?tab=store")}
+          icon={<ShoppingBag size={16} />}
+          tone={activeStoreOrdersRealCount > 0 ? "warning" : monthlyStoreRevenue > 0 ? "success" : "neutral"}
+          data-testid="dashboard-store-sales-card"
         />
       </div>
-      {/* Operational workflow sections */}
-      <div className="space-y-6">
-        <section className={`grid gap-5 ${
-          overdueCheckouts.length > 0 || newCorporateInquiries.length > 0
-            ? "xl:grid-cols-[minmax(0,1.25fr)_minmax(320px,0.75fr)]"
-            : ""
-        }`}>
-          <div className={`rounded-card p-5 shadow-sm ring-1 ${
+
+      {/* Band 2: Needs Action Now — 2-column stacked Action Hub */}
+      <div className="space-y-4">
+        <section className="grid gap-4 items-start xl:grid-cols-[minmax(0,1.25fr)_minmax(320px,0.75fr)]">
+          {/* Left Stack: Primary High-Frequency Queues */}
+          <div className="space-y-4 min-w-0">
+          <div className={`rounded-card shadow-sm ring-1 ${
             pendingPaymentRealCount > 0
-              ? "border border-amber-200 bg-amber-50 ring-amber-100"
-              : "bg-white ring-gray-200"
+              ? "border border-amber-200 bg-amber-50 p-4 ring-amber-100"
+              : "bg-white px-4 py-3 ring-gray-200"
           }`}>
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-              <h2 className={`flex items-center gap-2 text-lg font-heading lowercase tracking-tight ${
+            <div className={`flex flex-wrap items-center justify-between gap-2 ${pendingPayments.length > 0 ? "mb-2.5" : ""}`}>
+              <h2 className={`flex items-center gap-2 text-base font-heading lowercase tracking-tight ${
                 pendingPaymentRealCount > 0 ? "text-amber-950" : "text-gray-950"
               }`}>
-                <CreditCard size={18} className={pendingPaymentRealCount > 0 ? "text-amber-700" : "text-primary"} />
+                <CreditCard size={16} className={pendingPaymentRealCount > 0 ? "text-amber-700" : "text-primary"} />
                 pending payment alerts
               </h2>
-              <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider ${
-                pendingPaymentRealCount > 0
-                  ? "bg-amber-100 text-amber-800"
-                  : "bg-gray-100 text-gray-500"
-              }`}>
-                {pendingPaymentRealCount} queued
-                {pendingPaymentFixtureCount > 0 ? ` (+${pendingPaymentFixtureCount} QA fixtures)` : ""}
-              </span>
+              <div className="flex items-center gap-2">
+                {pendingPayments.length > 3 && (
+                  <button
+                    type="button"
+                    onClick={() => navigate("/bookings?status=payment-uploaded")}
+                    className="text-[11px] font-bold text-amber-800 hover:underline"
+                  >
+                    View all ({pendingPayments.length})
+                  </button>
+                )}
+                <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                  pendingPaymentRealCount > 0
+                    ? "bg-amber-100 text-amber-800"
+                    : "bg-gray-100 text-gray-500"
+                }`}>
+                  {pendingPaymentRealCount} queued
+                  {pendingPaymentFixtureCount > 0 ? ` (+${pendingPaymentFixtureCount} QA fixtures)` : ""}
+                </span>
+              </div>
             </div>
-            <div className="space-y-3">
-              {pendingPayments.length > 0 ? pendingPayments.map((item) => {
+            <div className="space-y-2.5">
+              {pendingPayments.length > 0 ? pendingPayments.slice(0, 3).map((item) => {
                 // Per FOL-05 (2026-08-07, per decision #201):
                 // the card renders one row per
                 // `PendingPaymentItem`. For grouped
@@ -1590,54 +1721,206 @@ export function DashboardPage() {
                   </div>
                 );
               }) : (
-                <p className="rounded-lg border border-dashed border-gray-250 bg-gray-50 px-4 py-3 text-xs font-semibold text-gray-500">
+                <p className="mt-1.5 text-xs font-medium text-gray-500">
                   No payment proofs are waiting for review.
                 </p>
               )}
             </div>
           </div>
 
+          {/* Active Store Orders Widget (Left Stack) */}
+          {(storeConfig?.isEnabled !== false || activeStoreOrders.length > 0) && (
+            <div
+              data-testid="dashboard-store-orders-widget"
+              className={`rounded-card shadow-sm ring-1 ${
+                activeStoreOrdersRealCount > 0
+                  ? "border border-amber-200 bg-amber-50 p-4 ring-amber-100"
+                  : "bg-white px-4 py-3 ring-gray-200"
+              }`}
+            >
+              <div className={`flex flex-wrap items-center justify-between gap-2 ${activeStoreOrders.length > 0 ? "mb-2.5" : ""}`}>
+                <h2 className={`flex items-center gap-2 text-base font-heading lowercase tracking-tight ${
+                  activeStoreOrdersRealCount > 0 ? "text-amber-950" : "text-gray-950"
+                }`}>
+                  <ShoppingBag size={16} className={activeStoreOrdersRealCount > 0 ? "text-amber-700" : "text-primary"} />
+                  {`${(config.storeName || "store").toLowerCase()} orders`}
+                </h2>
+                <div className="flex items-center gap-2">
+                  {activeStoreOrders.length > 3 && (
+                    <button
+                      type="button"
+                      onClick={() => navigate("/bookings?tab=store")}
+                      className="text-[11px] font-bold text-amber-800 hover:underline"
+                    >
+                      View all ({activeStoreOrders.length})
+                    </button>
+                  )}
+                  <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                    activeStoreOrdersRealCount > 0
+                      ? "bg-amber-100 text-amber-800"
+                      : "bg-gray-100 text-gray-500"
+                  }`}>
+                    {activeStoreOrdersRealCount} active
+                    {activeStoreOrdersFixtureCount > 0 ? ` (+${activeStoreOrdersFixtureCount} QA)` : ""}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => navigate("/bookings?tab=store")}
+                    className="inline-flex min-h-[28px] items-center gap-1 rounded-md border border-gray-200 bg-white px-2 text-[10px] font-bold text-gray-700 transition hover:bg-gray-50"
+                  >
+                    Manage
+                    <ArrowRight size={11} />
+                  </button>
+                </div>
+              </div>
+
+              {activeStoreOrders.length > 0 ? (
+                <div className="space-y-2">
+                  {activeStoreOrders.slice(0, 3).map((order) => {
+                    const nextAction = getNextStoreOrderAction(order.status);
+                    const isAdvancing = quickAdvancingOrderId === order.id;
+                    const isWalkInOrder = !order.bookingId && order.roomNumber === "WALK-IN";
+                    const itemsSummary = order.items
+                      .slice(0, 2)
+                      .map((item) => `${item.quantity}× ${item.name}`)
+                      .join(", ") + (order.items.length > 2 ? ` +${order.items.length - 2} more` : "");
+                    return (
+                      <div
+                        key={order.id}
+                        className="grid gap-2.5 rounded-lg border border-amber-200 bg-white/90 p-3 shadow-sm sm:grid-cols-[1fr_auto] sm:items-center"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => navigate(`/bookings?tab=store&orderId=${encodeURIComponent(order.id)}`)}
+                          className="min-w-0 text-left focus:outline-none"
+                        >
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-xs font-bold text-gray-900">{order.orderRef}</span>
+                            <StatusBadge
+                              label={order.status.replace(/-/g, " ")}
+                              status={order.status === "placed" ? "pending" : "in-progress"}
+                            />
+                            <span className={`inline-flex items-center rounded-full px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider ${
+                              isWalkInOrder ? "bg-gray-100 text-gray-700" : "bg-amber-100 text-amber-800"
+                            }`}>
+                              {isWalkInOrder ? "WALK-IN" : `Room ${order.roomNumber}`}
+                            </span>
+                            {order.isTestData && (
+                              <span className="inline-flex rounded-full border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[9px] font-semibold text-slate-600">
+                                QA
+                              </span>
+                            )}
+                          </div>
+                          <p className="mt-0.5 truncate text-xs font-medium text-gray-700">
+                            {itemsSummary || "Store order"}
+                          </p>
+                          <p className="text-[10px] font-semibold text-gray-500">
+                            {order.guestName || "Guest"} · {formatPrice(order.totalAmount)} · {getStorePaymentLabel(order.paymentMethod)}
+                          </p>
+                        </button>
+                        <div className="flex items-center justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => navigate(`/bookings?tab=store&orderId=${encodeURIComponent(order.id)}`)}
+                            className="inline-flex min-h-[40px] items-center justify-center rounded-lg border border-gray-200 bg-white px-2.5 text-xs font-bold text-gray-700 transition hover:bg-gray-50"
+                            title="View order details"
+                          >
+                            Details
+                          </button>
+                          {nextAction && (
+                            <button
+                              type="button"
+                              disabled={isAdvancing}
+                              onClick={() => void handleQuickAdvanceStoreOrder(order)}
+                              data-testid={`dashboard-store-advance-${order.orderRef}`}
+                              className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg bg-primary px-3.5 text-xs font-bold text-white shadow-sm transition hover:bg-primary-dark disabled:opacity-50"
+                            >
+                              {isAdvancing ? <Loader2 size={13} className="animate-spin" /> : null}
+                              {nextAction.label}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="mt-1.5 text-xs font-medium text-gray-500">
+                  No active store orders right now.
+                </p>
+              )}
+            </div>
+          )}
+          </div>
+
+          {/* Right Stack: Exceptions, Early Check-Ins, Pending Refunds & Corporate Leads */}
+          <div className="space-y-4 min-w-0">
+            {overdueCheckouts.length > 0 && (
+              <div className="rounded-card border border-amber-200 bg-amber-50 p-4 shadow-sm ring-1 ring-amber-100">
+                <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="flex items-center gap-2 text-base font-heading text-amber-950 lowercase tracking-tight">
+                    <AlertTriangle size={16} className="text-amber-700" />
+                    overdue check-outs
+                  </h2>
+                  <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-800">
+                    {overdueCheckouts.length} urgent
+                  </span>
+                </div>
+                <div className="space-y-2">
+                  {overdueCheckouts.map((booking) => {
+                    const daysOverdue = getDaysOverdue(booking.checkOut, todayKey);
+                    const overdueLabel = daysOverdue > 0
+                      ? `${daysOverdue} day${daysOverdue === 1 ? "" : "s"} overdue`
+                      : `checkout time passed (${configuredCheckOutTime})`;
+                    return (
+                      <button
+                        key={booking.id}
+                        type="button"
+                        onClick={() => openBooking(booking.id)}
+                        className="flex min-h-[44px] w-full items-center justify-between gap-3 rounded-lg border border-amber-200 bg-white/85 px-3 py-2 text-left shadow-sm hover:bg-white"
+                      >
+                        <span className="min-w-0">
+                          <span className="block truncate text-xs font-bold text-gray-900">{booking.guestName}</span>
+                          <span className="block text-[10px] font-semibold text-amber-800">
+                            Room {booking.roomNumber || "TBD"} · {overdueLabel}
+                          </span>
+                        </span>
+                        <ArrowRight size={14} className="shrink-0 text-amber-700" />
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
           {/* Per EC-01 (2026-08-21) + feat/early-checkin-empty-state
               (2026-08-22): the Spark Rewards early check-in
-              approval widget. Sits beside (and styled like) the
-              pending-payments card. Container ALWAYS renders so
-              staff see "0 pending" rather than wondering whether
-              the section is missing or broken; tone + badge copy
-              toggle on `length > 0` (amber + "N pending" when
-              populated, neutral gray + "No pending requests"
-              when empty). Body row list is still gated on
-              `length > 0` so the empty state is visible-but-not-
-              noisy. Mirrors the pending-payments summary tile
-              at line 962. One row per booking with
-              `earlyCheckIn.status === "requested"`; Approve and
-              Decline actions call the existing
-              `AdminContext.resolveEarlyCheckin` action (no new
-              API route, stays under the Vercel 12-function cap).
-              Reverses the prior "hide entirely when empty"
-              decision (DASHBOARD-OVERVIEW.md §Edge Cases,
-              2026-08-21). */}
+              approval widget. Container ALWAYS renders so staff
+              see "No pending requests" rather than wondering
+              whether the section is missing or broken; compact
+              1-line bar when empty so it never stretches. */}
           <div
             data-testid="early-checkin-widget"
-            className={`rounded-card border p-5 shadow-sm ring-1 ${
+            className={`rounded-card border shadow-sm ring-1 ${
               pendingEarlyCheckIns.length > 0
-                ? "border-amber-200 bg-amber-50 ring-amber-100"
-                : "border-gray-200 bg-gray-50 ring-gray-100"
+                ? "border-amber-200 bg-amber-50 p-4 ring-amber-100"
+                : "border-gray-200 bg-gray-50 px-4 py-3 ring-gray-100"
             }`}
           >
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <div className={`flex flex-wrap items-center justify-between gap-2 ${pendingEarlyCheckIns.length > 0 ? "mb-2.5" : ""}`}>
                 <h2
-                  className={`flex items-center gap-2 text-lg font-heading lowercase tracking-tight ${
+                  className={`flex items-center gap-2 text-base font-heading lowercase tracking-tight ${
                     pendingEarlyCheckIns.length > 0 ? "text-amber-950" : "text-gray-700"
                   }`}
                 >
                   <CalendarClock
-                    size={18}
+                    size={16}
                     className={pendingEarlyCheckIns.length > 0 ? "text-amber-700" : "text-gray-500"}
                   />
                   early check-in requests
                 </h2>
                 <span
-                  className={`rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider ${
+                  className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
                     pendingEarlyCheckIns.length > 0
                       ? "bg-amber-100 text-amber-800"
                       : "bg-gray-100 text-gray-600"
@@ -1648,7 +1931,7 @@ export function DashboardPage() {
                     : "No pending requests"}
                 </span>
               </div>
-              <div className="space-y-3">
+              <div className={pendingEarlyCheckIns.length > 0 ? "mt-2.5 space-y-2.5" : ""}>
                 {pendingEarlyCheckIns.length > 0
                   ? pendingEarlyCheckIns.map((b) => {
                       const isFocused = b.id === focusedEarlyCheckinBookingId;
@@ -1758,51 +2041,46 @@ export function DashboardPage() {
             />
           )}
 
-          {(overdueCheckouts.length > 0 || newCorporateInquiries.length > 0) && (
-            <div className="space-y-5">
-              {overdueCheckouts.length > 0 && (
-                <div className="rounded-card border border-amber-200 bg-amber-50 p-5 shadow-sm ring-1 ring-amber-100">
-                  <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-                    <h2 className="flex items-center gap-2 text-lg font-heading text-amber-950 lowercase tracking-tight">
-                      <AlertTriangle size={18} className="text-amber-700" />
-                      overdue check-outs
-                    </h2>
-                    <span className="rounded-full bg-amber-100 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-amber-800">
-                      {overdueCheckouts.length} urgent
-                    </span>
-                  </div>
-                  <div className="space-y-2">
-                    {overdueCheckouts.map((booking) => {
-                      const daysOverdue = getDaysOverdue(booking.checkOut, todayKey);
-                      const overdueLabel = daysOverdue > 0
-                        ? `${daysOverdue} day${daysOverdue === 1 ? "" : "s"} overdue`
-                        : `checkout time passed (${configuredCheckOutTime})`;
-                      return (
-                        <button
-                          key={booking.id}
-                          type="button"
-                          onClick={() => openBooking(booking.id)}
-                          className="flex min-h-[44px] w-full items-center justify-between gap-3 rounded-lg border border-amber-200 bg-white/85 px-3 py-2 text-left shadow-sm hover:bg-white"
-                        >
-                          <span className="min-w-0">
-                            <span className="block truncate text-xs font-bold text-gray-900">{booking.guestName}</span>
-                            <span className="block text-[10px] font-semibold text-amber-800">
-                              Room {booking.roomNumber || "TBD"} · {overdueLabel}
-                            </span>
-                          </span>
-                          <ArrowRight size={14} className="shrink-0 text-amber-700" />
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
+          {/* Per BR-06 (#235, 2026-10-13): compact Pending
+              Refunds card in the Right Stack. Count = union of
+              cancellation pending (CRL-01) + breakfast pending
+              (BR-04). Clicks through to Reports → Liability
+              (admin-only per RPT-04). */}
+          <div className="space-y-1.5">
+            <StatsCard
+              variant="compact"
+              label="Pending refunds"
+              value={String(pendingRefundsTotal)}
+              context={
+                pendingRefundsTotal > 0
+                  ? `${cancellationPendingRefunds} cancellation + ${breakfastPendingRefunds} breakfast`
+                  : pendingRefundFixtures > 0
+                    ? `No guest refunds pending — ${pendingRefundFixtures} QA test fixture${pendingRefundFixtures === 1 ? "" : "s"} only`
+                    : "No refunds pending"
+              }
+              onClick={
+                currentUser?.role === "admin" ? () => navigate("/reports?tab=liability") : undefined
+              }
+              icon={<Wallet size={16} />}
+              tone={pendingRefundsTotal > 0 ? "warning" : "neutral"}
+              data-testid="dashboard-pending-refunds-card"
+            />
+            {pendingRefundFixtures > 0 && (
+              <p
+                className="px-1 text-xs text-gray-500"
+                data-testid="dashboard-pending-refunds-fixture-note"
+              >
+                {pendingRefundFixtures} QA test fixture{pendingRefundFixtures === 1 ? "" : "s"} also pending
+                {" — "}rehearsal data, not guest money.
+              </p>
+            )}
+          </div>
 
-              {newCorporateInquiries.length > 0 && (
-                <section className="rounded-card border border-amber-200 bg-amber-50 p-5 shadow-sm ring-1 ring-amber-100">
-                  <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-                    <h2 className="flex items-center gap-2 text-lg font-heading text-amber-950 lowercase tracking-tight">
-                      <Building2 size={18} className="text-amber-700" />
+          {newCorporateInquiries.length > 0 && (
+                <section className="rounded-card border border-amber-200 bg-amber-50 p-4 shadow-sm ring-1 ring-amber-100">
+                  <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="flex items-center gap-2 text-base font-heading text-amber-950 lowercase tracking-tight">
+                      <Building2 size={16} className="text-amber-700" />
                       new corporate inquiries
                       <span className="relative inline-flex">
                         <button
@@ -1812,7 +2090,7 @@ export function DashboardPage() {
                           aria-expanded={corporateHelpOpen}
                           aria-controls={corporateHelpId}
                           aria-label="About new corporate inquiries"
-                          className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-amber-200 bg-white/70 text-[11px] font-bold text-amber-800 hover:bg-white focus:outline-none focus:ring-2 focus:ring-primary/40"
+                          className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-amber-200 bg-white/70 text-[10px] font-bold text-amber-800 hover:bg-white focus:outline-none focus:ring-2 focus:ring-primary/40"
                         >
                           i
                         </button>
@@ -1820,7 +2098,7 @@ export function DashboardPage() {
                           id={corporateHelpId}
                           role="tooltip"
                           className={
-                            "absolute right-0 top-8 z-20 w-64 rounded-lg bg-gray-950 px-3 py-2 font-body text-[11px] font-medium leading-relaxed text-white shadow-lg " +
+                            "absolute right-0 top-7 z-20 w-64 rounded-lg bg-gray-950 px-3 py-2 font-body text-[11px] font-medium leading-relaxed text-white shadow-lg " +
                             (corporateHelpOpen ? "block" : "hidden")
                           }
                         >
@@ -1831,7 +2109,7 @@ export function DashboardPage() {
                     <button
                       type="button"
                       onClick={() => navigate("/corporate")}
-                      className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg bg-primary px-3 text-[10px] font-bold text-white hover:bg-primary-dark"
+                      className="inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-lg bg-primary px-3 text-[10px] font-bold text-white hover:bg-primary-dark"
                     >
                       View Pipeline
                       <ArrowRight size={12} />
@@ -1843,7 +2121,7 @@ export function DashboardPage() {
                         key={inquiry.id}
                         type="button"
                         onClick={() => navigate(`/corporate?inquiryId=${encodeURIComponent(inquiry.id)}`)}
-                        className="flex min-h-[58px] w-full items-center justify-between gap-3 rounded-lg border border-amber-200 bg-white/85 px-3 py-2 text-left shadow-sm hover:bg-white"
+                        className="flex min-h-[52px] w-full items-center justify-between gap-3 rounded-lg border border-amber-200 bg-white/85 px-3 py-2 text-left shadow-sm hover:bg-white"
                       >
                         <span className="min-w-0">
                           <span className="block truncate text-xs font-bold text-gray-900">{inquiry.companyName}</span>
@@ -1857,16 +2135,16 @@ export function DashboardPage() {
                   </div>
                 </section>
               )}
-            </div>
-          )}
+          </div>
         </section>
 
-        <section className="grid gap-5 lg:grid-cols-3">
-          <div className={`rounded-card p-5 shadow-sm ring-1 ${
-            todaysArrivals.length > 0 ? "bg-white ring-gray-200" : "bg-gray-50 ring-gray-200"
+        {/* Band 3: Today's Shift Ops (Arrivals, Departures, Breakfast Prep) */}
+        <section className="grid gap-4 lg:grid-cols-3" data-testid="dashboard-daily-ops-band">
+          <div className={`rounded-card shadow-sm ring-1 ${
+            todaysArrivals.length > 0 ? "bg-white p-4 ring-gray-200" : "bg-gray-50 px-4 py-3 ring-gray-200"
           }`}>
-            <div className="mb-3 flex items-center justify-between gap-3">
-              <h2 className="flex items-center gap-2 text-lg font-heading text-gray-950 lowercase tracking-tight">
+            <div className={`flex items-center justify-between gap-2 ${todaysArrivals.length > 0 ? "mb-2.5" : "mb-1"}`}>
+              <h2 className="flex items-center gap-2 text-base font-heading text-gray-950 lowercase tracking-tight">
                 <LogIn size={18} className="text-primary" />
                 today's arrivals
               </h2>
@@ -1923,11 +2201,11 @@ export function DashboardPage() {
             </div>
           </div>
 
-          <div className={`rounded-card p-5 shadow-sm ring-1 ${
-            todaysDepartures.length > 0 ? "bg-white ring-gray-200" : "bg-gray-50 ring-gray-200"
+          <div className={`rounded-card shadow-sm ring-1 ${
+            todaysDepartures.length > 0 ? "bg-white p-4 ring-gray-200" : "bg-gray-50 px-4 py-3 ring-gray-200"
           }`}>
-            <div className="mb-3 flex items-center justify-between gap-3">
-              <h2 className="flex items-center gap-2 text-lg font-heading text-gray-950 lowercase tracking-tight">
+            <div className={`flex items-center justify-between gap-2 ${todaysDepartures.length > 0 ? "mb-2.5" : "mb-1"}`}>
+              <h2 className="flex items-center gap-2 text-base font-heading text-gray-950 lowercase tracking-tight">
                 <LogOut size={18} className="text-primary" />
                 today's departures
               </h2>
@@ -1953,12 +2231,12 @@ export function DashboardPage() {
             </div>
           </div>
 
-          <div className={`rounded-card p-5 shadow-sm ring-1 ${
-            todaysBreakfastItems.length > 0 ? "bg-white ring-gray-200" : "bg-gray-50 ring-gray-200"
+          <div className={`rounded-card shadow-sm ring-1 ${
+            todaysBreakfastItems.length > 0 ? "bg-white p-4 ring-gray-200" : "bg-gray-50 px-4 py-3 ring-gray-200"
           }`}>
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-              <h2 className="flex items-center gap-2 text-lg font-heading text-gray-950 lowercase tracking-tight">
-                <Utensils size={18} className="text-primary" />
+            <div className={`flex flex-wrap items-center justify-between gap-2 ${todaysBreakfastItems.length > 0 ? "mb-2.5" : "mb-1"}`}>
+              <h2 className="flex items-center gap-2 text-base font-heading text-gray-950 lowercase tracking-tight">
+                <Utensils size={16} className="text-primary" />
                 today's breakfast prep
               </h2>
               {todaysBreakfastItems.length > 0 ? (
@@ -2020,75 +2298,12 @@ export function DashboardPage() {
             </div>
           </div>
         </section>
-
-        <section className={`rounded-card p-5 shadow-sm ring-1 ${
-          activeIntercomThreads.some(t => t.unreadCount > 0)
-            ? "border border-amber-200 bg-amber-50 ring-amber-100"
-            : "bg-white ring-gray-200"
-        }`}>
-          <h2 className="mb-3 flex items-center justify-between gap-2 text-lg font-heading text-gray-950 lowercase tracking-tight">
-            <span className="flex items-center gap-2">
-              <MessageSquare size={18} className="text-primary" />
-              active guest chats
-            </span>
-            {activeIntercomThreads.some(t => t.unreadCount > 0) && (
-              <span className="rounded-full bg-amber-100 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-amber-800">
-                unread
-              </span>
-            )}
-          </h2>
-          <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
-            {activeIntercomThreads.length > 0 ? (
-              activeIntercomThreads.slice(0, 6).map((thread) => {
-                const hasUnread = thread.unreadCount > 0;
-                return (
-                  <button
-                    key={thread.roomId}
-                    type="button"
-                    onClick={() => navigate(`/intercom?room=${encodeURIComponent(thread.roomNumber)}`)}
-                    className={`flex min-h-[48px] w-full items-center justify-between gap-3 rounded-lg border px-3 py-2 text-left transition hover:bg-white ${
-                      hasUnread ? "border-amber-200 bg-white/85 shadow-sm" : "border-gray-200 bg-white hover:bg-gray-50"
-                    }`}
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5">
-                        <span className={`h-1.5 w-1.5 rounded-full ${hasUnread ? "bg-amber-500 animate-pulse" : "bg-gray-300"}`} />
-                        <span className="text-xs font-bold text-gray-900">Room {thread.roomNumber}</span>
-                        <span className="truncate text-[10px] font-semibold text-gray-400">· {thread.guestName}</span>
-                      </div>
-                      {thread.lastMessage ? (
-                        <p className="mt-0.5 truncate text-[10px] font-semibold leading-normal text-gray-600">
-                          <span className="font-bold text-gray-550">{thread.lastMessage.sender === "guest" ? "Guest: " : "Staff: "}</span>
-                          {thread.lastMessage.text}
-                        </p>
-                      ) : (
-                        <p className="mt-0.5 text-[10px] italic text-gray-400">No messages yet</p>
-                      )}
-                    </div>
-                    <div className="flex shrink-0 items-center gap-2">
-                      {hasUnread && (
-                        <span className="rounded-full bg-amber-500 px-2 py-0.5 text-[9px] font-bold leading-none text-white">
-                          {thread.unreadCount}
-                        </span>
-                      )}
-                      <ExternalLink size={12} className="text-gray-400" />
-                    </div>
-                  </button>
-                );
-              })
-            ) : (
-              <p className="rounded-lg bg-gray-50 px-4 py-3 text-xs font-semibold text-gray-500 md:col-span-2 xl:col-span-3">
-                No active guest chats.
-              </p>
-            )}
-          </div>
-        </section>
       </div>
 
-      {/* Room Grid and Chart grid */}
-      <div className="grid gap-8 lg:grid-cols-[1fr_360px] items-start">
+      {/* Band 4: Live Room Grid + Stacked Right Rail */}
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px] items-start">
         {/* Left: Interactive Room Grid */}
-        <div className="rounded-card bg-white p-6 shadow-sm ring-1 ring-gray-200 space-y-6">
+        <div className="rounded-card bg-white p-5 shadow-sm ring-1 ring-gray-200 space-y-5">
           <div className="flex justify-between items-center">
             <h2 className="text-lg font-heading text-gray-950 lowercase tracking-tight">Room Grid</h2>
             <div className="flex items-center gap-1 text-[10px] text-gray-400 font-semibold uppercase tracking-wider">
@@ -2201,70 +2416,258 @@ export function DashboardPage() {
           </div>
         </div>
 
-        {/* Right: Occupancy Chart */}
-        <div className="rounded-card bg-white p-6 shadow-sm ring-1 ring-gray-200 flex flex-col justify-between">
-          <div>
-            <h2 className="text-lg font-heading text-gray-950 lowercase tracking-tight mb-4">weekly occupancy</h2>
-            <div className="h-64 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={chartData} margin={{ top: 10, right: 10, left: -25, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                  <XAxis dataKey="day" tick={{ fontSize: 10, fill: "rgb(107 114 128)" }} axisLine={false} tickLine={false} />
-                  <YAxis tick={{ fontSize: 10, fill: "rgb(107 114 128)" }} axisLine={false} tickLine={false} />
-                  <Tooltip 
-                    contentStyle={{ background: config.colors.sidebar, border: "0", borderRadius: "8px", color: "white", fontSize: "11px" }}
-                    itemStyle={{ color: "white" }}
-                    labelStyle={{ display: "none" }}
-                  />
-                  <Bar dataKey="rate" fill={config.colors.primary} radius={[4, 4, 0, 0]} barSize={24} />
-                </BarChart>
-              </ResponsiveContainer>
+        {/* Right Rail: Active Guest Chats + Weekly Occupancy + Low Stock Alerts */}
+        <div className="space-y-4 min-w-0">
+          <section
+            data-testid="dashboard-guest-chats-rail"
+            className={`rounded-card p-4 shadow-sm ring-1 ${
+              activeIntercomThreads.some(t => t.unreadCount > 0)
+                ? "border border-amber-200 bg-amber-50 ring-amber-100"
+                : "bg-white ring-gray-200"
+            }`}
+          >
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <h2 className="flex items-center gap-2 text-base font-heading text-gray-950 lowercase tracking-tight">
+                <MessageSquare size={16} className="text-primary" />
+                active guest chats
+              </h2>
+              <div className="flex items-center gap-2">
+                {unreadIntercomCount > 0 && (
+                  <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-800">
+                    {unreadIntercomCount} unread
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => navigate("/intercom")}
+                  className="text-[11px] font-bold text-primary hover:underline"
+                >
+                  Inbox
+                </button>
+              </div>
+            </div>
+            <div className="space-y-2">
+              {activeIntercomThreads.length > 0 ? (
+                activeIntercomThreads.slice(0, 5).map((thread) => {
+                  const hasUnread = thread.unreadCount > 0;
+                  return (
+                    <button
+                      key={thread.roomId}
+                      type="button"
+                      onClick={() => navigate(`/intercom?room=${encodeURIComponent(thread.roomNumber)}`)}
+                      className={`flex min-h-[48px] w-full items-center justify-between gap-2.5 rounded-lg border px-3 py-2 text-left transition hover:bg-white ${
+                        hasUnread ? "border-amber-200 bg-white/90 shadow-sm" : "border-gray-200 bg-gray-50/70 hover:bg-gray-50"
+                      }`}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
+                          <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${hasUnread ? "bg-amber-500 animate-pulse" : "bg-gray-300"}`} />
+                          <span className="text-xs font-bold text-gray-900">Room {thread.roomNumber}</span>
+                          <span className="truncate text-[10px] font-semibold text-gray-400">· {thread.guestName}</span>
+                        </div>
+                        {thread.lastMessage ? (
+                          <p className="mt-0.5 truncate text-[10px] font-semibold leading-normal text-gray-600">
+                            <span className="font-bold text-gray-550">{thread.lastMessage.sender === "guest" ? "Guest: " : "Staff: "}</span>
+                            {thread.lastMessage.text}
+                          </p>
+                        ) : (
+                          <p className="mt-0.5 text-[10px] italic text-gray-400">No messages yet</p>
+                        )}
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        {hasUnread && (
+                          <span className="rounded-full bg-amber-500 px-2 py-0.5 text-[9px] font-bold leading-none text-white">
+                            {thread.unreadCount}
+                          </span>
+                        )}
+                        <ExternalLink size={12} className="text-gray-400" />
+                      </div>
+                    </button>
+                  );
+                })
+              ) : (
+                <p className="rounded-lg bg-gray-50 px-3 py-2.5 text-xs font-medium text-gray-500">
+                  No active guest chats.
+                </p>
+              )}
+            </div>
+          </section>
+
+          <div className="rounded-card bg-white p-5 shadow-sm ring-1 ring-gray-200 flex flex-col justify-between">
+            <div>
+              <h2 className="text-base font-heading text-gray-950 lowercase tracking-tight mb-3">weekly occupancy</h2>
+              <div className="h-56 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={chartData} margin={{ top: 10, right: 10, left: -25, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                    <XAxis dataKey="day" tick={{ fontSize: 10, fill: "rgb(107 114 128)" }} axisLine={false} tickLine={false} />
+                    <YAxis tick={{ fontSize: 10, fill: "rgb(107 114 128)" }} axisLine={false} tickLine={false} />
+                    <Tooltip 
+                      contentStyle={{ background: config.colors.sidebar, border: "0", borderRadius: "8px", color: "white", fontSize: "11px" }}
+                      itemStyle={{ color: "white" }}
+                      labelStyle={{ display: "none" }}
+                    />
+                    <Bar dataKey="rate" fill={config.colors.primary} radius={[4, 4, 0, 0]} barSize={24} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+
+            <div className="border-t border-gray-100 pt-3 mt-3 flex items-start gap-2">
+              <ShieldCheck className="text-primary shrink-0 mt-0.5" size={15} />
+              <p className="text-[10px] text-gray-500 leading-relaxed font-semibold">
+                Weekly occupancy uses confirmed, in-house, and completed stays only, so abandoned pending bookings do not inflate the trend.
+              </p>
             </div>
           </div>
 
-          <div className="border-t border-gray-100 pt-4 mt-4 flex items-start gap-2.5">
-            <ShieldCheck className="text-primary shrink-0 mt-0.5" size={16} />
-            <p className="text-[10px] text-gray-500 leading-relaxed font-semibold">
-              Weekly occupancy uses confirmed, in-house, and completed stays only, so abandoned pending bookings do not inflate the trend.
-            </p>
-          </div>
+          {lowStockStoreItems.length > 0 && (
+            <section
+              data-testid="dashboard-low-stock-rail"
+              className="rounded-card border border-amber-200 bg-amber-50 p-4 shadow-sm ring-1 ring-amber-100"
+            >
+              <div className="mb-2.5 flex items-center justify-between gap-2">
+                <h2 className="flex items-center gap-2 text-base font-heading text-amber-950 lowercase tracking-tight">
+                  <Package size={16} className="text-amber-700" />
+                  low stock items
+                </h2>
+                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-800">
+                  {lowStockStoreItems.length} alert{lowStockStoreItems.length === 1 ? "" : "s"}
+                </span>
+              </div>
+              <div className="space-y-1.5">
+                {lowStockStoreItems.slice(0, 5).map((item) => {
+                  const isOut = Number(item.stock ?? 0) <= 0;
+                  return (
+                    <div
+                      key={item.id}
+                      className="flex items-center justify-between gap-2 rounded-lg border border-amber-200 bg-white/85 px-3 py-2 text-xs"
+                    >
+                      <span className="truncate font-semibold text-gray-900">{item.name}</span>
+                      <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                        isOut ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-800"
+                      }`}>
+                        {isOut ? "Out" : `${item.stock} left`}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+              {currentUser?.role === "admin" && (
+                <button
+                  type="button"
+                  onClick={() => navigate("/settings?tab=store")}
+                  className="mt-2.5 inline-flex items-center gap-1 text-[11px] font-bold text-amber-900 hover:underline"
+                >
+                  Restock in Store Settings
+                  <ArrowRight size={11} />
+                </button>
+              )}
+            </section>
+          )}
         </div>
       </div>
 
-      <section className="rounded-card bg-white p-5 shadow-sm ring-1 ring-gray-200">
-        <div className="mb-4 flex items-center justify-between gap-3">
-          <h2 className="flex items-center gap-2 text-lg font-heading text-gray-950 lowercase tracking-tight">
-            <Clock size={18} className="text-primary" />
-            recent bookings
-          </h2>
+      {/* Band 5: Recent Activity (Bookings | Store Orders) */}
+      <section className="rounded-card bg-white p-4 sm:p-5 shadow-sm ring-1 ring-gray-200">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <h2 className="flex items-center gap-2 text-base sm:text-lg font-heading text-gray-950 lowercase tracking-tight">
+              <Clock size={17} className="text-primary" />
+              {recentActivityTab === "bookings" ? "recent bookings" : `recent ${(config.storeName || "store").toLowerCase()} orders`}
+            </h2>
+            <div className="inline-flex rounded-lg bg-gray-100 p-0.5" role="tablist" aria-label="Recent activity view">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={recentActivityTab === "bookings"}
+                onClick={() => setRecentActivityTab("bookings")}
+                className={`rounded-md px-2.5 py-1 text-[11px] font-bold transition ${
+                  recentActivityTab === "bookings"
+                    ? "bg-white text-gray-900 shadow-sm"
+                    : "text-gray-500 hover:text-gray-800"
+                }`}
+              >
+                Bookings
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={recentActivityTab === "store"}
+                onClick={() => setRecentActivityTab("store")}
+                data-testid="dashboard-recent-store-tab"
+                className={`rounded-md px-2.5 py-1 text-[11px] font-bold transition ${
+                  recentActivityTab === "store"
+                    ? "bg-white text-gray-900 shadow-sm"
+                    : "text-gray-500 hover:text-gray-800"
+                }`}
+              >
+                Store Orders
+              </button>
+            </div>
+          </div>
           <button
             type="button"
-            onClick={() => navigate("/bookings")}
+            onClick={() => navigate(recentActivityTab === "store" ? "/bookings?tab=store" : "/bookings")}
             className="min-h-[34px] rounded-lg border border-gray-250 px-3 text-[10px] font-bold text-gray-700 hover:bg-gray-50"
           >
             View All
           </button>
         </div>
-        <div className="divide-y divide-gray-100 rounded-lg border border-gray-200">
-          {recentBookings.length > 0 ? recentBookings.map((booking) => (
-            <button
-              key={booking.id}
-              type="button"
-              onClick={() => openBooking(booking.id)}
-              className="grid min-h-[54px] w-full gap-2 px-3 py-2 text-left hover:bg-gray-50 sm:grid-cols-[1fr_1fr_140px_120px] sm:items-center"
-            >
-              <span>
-                <span className="block text-xs font-bold text-gray-900">{booking.bookingRef}</span>
-                <span className="block truncate text-[10px] font-semibold text-gray-500">{booking.guestName}</span>
-              </span>
-              <span className="text-[10px] font-semibold text-gray-500">Room {booking.roomNumber || "TBD"} · {booking.checkIn}</span>
-              <span className="text-xs font-bold text-gray-900">{formatPrice(booking.totalPrice)}</span>
-              <StatusBadge label={booking.status.replace("-", " ")} status={booking.status} />
-            </button>
-          )) : (
-            <p className="p-4 text-center text-xs font-semibold text-gray-500">No bookings yet.</p>
-          )}
-        </div>
+        {recentActivityTab === "bookings" ? (
+          <div className="divide-y divide-gray-100 rounded-lg border border-gray-200">
+            {recentBookings.length > 0 ? recentBookings.map((booking) => (
+              <button
+                key={booking.id}
+                type="button"
+                onClick={() => openBooking(booking.id)}
+                className="grid min-h-[54px] w-full gap-2 px-3 py-2 text-left hover:bg-gray-50 sm:grid-cols-[1fr_1fr_140px_120px] sm:items-center"
+              >
+                <span>
+                  <span className="block text-xs font-bold text-gray-900">{booking.bookingRef}</span>
+                  <span className="block truncate text-[10px] font-semibold text-gray-500">{booking.guestName}</span>
+                </span>
+                <span className="text-[10px] font-semibold text-gray-500">Room {booking.roomNumber || "TBD"} · {booking.checkIn}</span>
+                <span className="text-xs font-bold text-gray-900">{formatPrice(booking.totalPrice)}</span>
+                <StatusBadge label={booking.status.replace("-", " ")} status={booking.status} />
+              </button>
+            )) : (
+              <p className="p-4 text-center text-xs font-semibold text-gray-500">No bookings yet.</p>
+            )}
+          </div>
+        ) : (
+          <div className="divide-y divide-gray-100 rounded-lg border border-gray-200" data-testid="dashboard-recent-store-list">
+            {recentStoreOrders.length > 0 ? recentStoreOrders.map((order) => {
+              const isWalkInOrder = !order.bookingId && order.roomNumber === "WALK-IN";
+              const totalItemCount = order.items.reduce((sum, item) => sum + Number(item.quantity || 0), 0);
+              return (
+                <button
+                  key={order.id}
+                  type="button"
+                  onClick={() => navigate(`/bookings?tab=store&orderId=${encodeURIComponent(order.id)}`)}
+                  className="grid min-h-[54px] w-full gap-2 px-3 py-2 text-left hover:bg-gray-50 sm:grid-cols-[1fr_1fr_140px_120px] sm:items-center"
+                >
+                  <span>
+                    <span className="block text-xs font-bold text-gray-900">{order.orderRef}</span>
+                    <span className="block truncate text-[10px] font-semibold text-gray-500">
+                      {order.guestName || "Guest"} · {totalItemCount} item{totalItemCount === 1 ? "" : "s"}
+                    </span>
+                  </span>
+                  <span className="text-[10px] font-semibold text-gray-500">
+                    {isWalkInOrder ? "WALK-IN" : `Room ${order.roomNumber}`} · {getStorePaymentLabel(order.paymentMethod)}
+                  </span>
+                  <span className="text-xs font-bold text-gray-900">{formatPrice(order.totalAmount)}</span>
+                  <StatusBadge
+                    label={order.status.replace(/-/g, " ")}
+                    status={order.status === "delivered" ? "confirmed" : order.status === "cancelled" ? "dirty" : "pending"}
+                  />
+                </button>
+              );
+            }) : (
+              <p className="p-4 text-center text-xs font-semibold text-gray-500">No store orders yet.</p>
+            )}
+          </div>
+        )}
       </section>
       <Modal
         title={rejectionTarget ? `Reject payment — ${rejectionTarget.bookingRef}` : "Reject payment"}
@@ -2650,6 +3053,34 @@ export function DashboardPage() {
           onConfirmed={() => setConfirmWithBalanceContext(null)}
         />
       )}
+      <CreateStoreOrderModal
+        open={showCreateStoreOrderModal}
+        onClose={() => setShowCreateStoreOrderModal(false)}
+        bookings={bookings}
+        rooms={rooms}
+        storeItems={storeItems}
+        paymentMethods={getEffectiveStorePaymentMethods(hotelConfig?.paymentMethods)}
+        onCreateOrder={async (input) => {
+          const result = await createStoreOrder(input);
+          if (result.success) {
+            toast.success(
+              "Store order placed",
+              `${result.orderRef || "Order"} created for ${input.isWalkIn ? "Walk-in" : `Room ${input.roomNumber}`} (${formatPrice(result.totalAmount || 0)}).`
+            );
+          }
+          return result;
+        }}
+      />
+      <StoreOrderPaymentConfirmModal
+        open={Boolean(storePaymentModal)}
+        order={storePaymentModal?.order ?? null}
+        mode={storePaymentModal?.mode ?? "cod-deliver"}
+        targetStatus={storePaymentModal?.targetStatus ?? "delivered"}
+        paymentMethodLabel={storePaymentModal ? getStorePaymentLabel(storePaymentModal.order.paymentMethod) : ""}
+        isSubmitting={isConfirmingStorePayment}
+        onConfirm={handleConfirmStorePaymentModal}
+        onClose={() => setStorePaymentModal(null)}
+      />
       <Modal
         title={imagePreview?.title ?? "Image preview"}
         open={!!imagePreview}
