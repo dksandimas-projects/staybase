@@ -144094,7 +144094,7 @@ var VERSION2;
 var init_VERSION = __esm({
   "../shared/VERSION.ts"() {
     "use strict";
-    VERSION2 = "2.79.0";
+    VERSION2 = "2.81.0";
   }
 });
 
@@ -149208,7 +149208,12 @@ var init_promotion = __esm({
       allowWalkIn: external_exports.boolean().default(true),
       beatsSeasonalOverride: external_exports.boolean().default(true),
       repriceOnRescheduleOutsideWindow: external_exports.boolean().default(true),
-      priority: external_exports.coerce.number().int().min(-1e3).max(1e3).default(0)
+      priority: external_exports.coerce.number().int().min(-1e3).max(1e3).default(0),
+      // Phase 2 (PRM-09..11): eligibility constraints & booking cap
+      minNights: external_exports.coerce.number().int().min(1).max(365).nullable().optional().default(null),
+      applicableDaysOfWeek: external_exports.array(external_exports.coerce.number().int().min(0).max(6)).max(7).optional().default([]),
+      blackoutDates: external_exports.array(external_exports.string().regex(ISO_DATE_RE, "Invalid blackout date")).max(365).optional().default([]),
+      usageCap: external_exports.coerce.number().int().min(1).max(1e6).nullable().optional().default(null)
     }).superRefine((data, ctx) => {
       if (data.bookingStartDate > data.bookingEndDate) {
         ctx.addIssue({
@@ -151451,6 +151456,22 @@ function normalizePromotion(id, raw) {
   const includedBreakfastGuestsPerRoom = Number.isFinite(breakfastQuotaRaw) ? Math.max(0, Math.floor(breakfastQuotaRaw)) : 0;
   const priorityRaw = Number(r4.priority ?? 0);
   const priority = Number.isFinite(priorityRaw) ? Math.round(priorityRaw) : 0;
+  const minNightsRaw = r4.minNights !== void 0 && r4.minNights !== null && r4.minNights !== "" ? Number(r4.minNights) : null;
+  const minNights = minNightsRaw !== null && Number.isFinite(minNightsRaw) && Math.floor(minNightsRaw) >= 1 ? Math.floor(minNightsRaw) : null;
+  const applicableDaysOfWeek = Array.isArray(r4.applicableDaysOfWeek) ? Array.from(
+    new Set(
+      r4.applicableDaysOfWeek.map((d) => Number(d)).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6)
+    )
+  ).sort((a, b3) => a - b3) : [];
+  const blackoutDates = Array.isArray(r4.blackoutDates) ? Array.from(
+    new Set(
+      r4.blackoutDates.map((d) => String(d ?? "").trim()).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
+    )
+  ).sort() : [];
+  const usageCapRaw = r4.usageCap !== void 0 && r4.usageCap !== null && r4.usageCap !== "" ? Number(r4.usageCap) : null;
+  const usageCap = usageCapRaw !== null && Number.isFinite(usageCapRaw) && Math.floor(usageCapRaw) >= 1 ? Math.floor(usageCapRaw) : null;
+  const usageCountRaw = Number(r4.usageCount ?? 0);
+  const usageCount = Number.isFinite(usageCountRaw) && usageCountRaw >= 0 ? Math.floor(usageCountRaw) : 0;
   const posterImageUrl = typeof r4.posterImageUrl === "string" && r4.posterImageUrl.trim() ? r4.posterImageUrl.trim() : void 0;
   return {
     id,
@@ -151479,6 +151500,11 @@ function normalizePromotion(id, raw) {
     beatsSeasonalOverride: r4.beatsSeasonalOverride !== false,
     repriceOnRescheduleOutsideWindow: r4.repriceOnRescheduleOutsideWindow !== false,
     priority,
+    minNights,
+    applicableDaysOfWeek,
+    blackoutDates,
+    usageCap,
+    usageCount,
     createdAt: toIsoStringMaybe(r4.createdAt),
     createdBy: typeof r4.createdBy === "string" ? r4.createdBy : null,
     updatedAt: toIsoStringMaybe(r4.updatedAt),
@@ -151510,8 +151536,18 @@ function toPublicPromotion(promo) {
     allowMemberDiscountStacking: promo.allowMemberDiscountStacking,
     beatsSeasonalOverride: promo.beatsSeasonalOverride,
     priority: promo.priority,
+    minNights: promo.minNights ?? null,
+    applicableDaysOfWeek: Array.isArray(promo.applicableDaysOfWeek) ? [...promo.applicableDaysOfWeek] : [],
+    blackoutDates: Array.isArray(promo.blackoutDates) ? [...promo.blackoutDates] : [],
     ...typeof promo.updatedAt === "string" ? { updatedAt: promo.updatedAt } : {}
   };
+}
+function isPromotionUsageAvailable(promo) {
+  if (promo.usageCap === void 0 || promo.usageCap === null || promo.usageCap <= 0) {
+    return true;
+  }
+  const used = Math.max(0, Math.floor(Number(promo.usageCount ?? 0) || 0));
+  return used < Math.floor(promo.usageCap);
 }
 function getDerivedPromotionStatus(promo, todayIso) {
   if (promo.status === "draft") return "draft";
@@ -151603,6 +151639,69 @@ function evaluateSeniorVsPromoBestOfTwo(input) {
     promoTotal: promoChain.total,
     seniorTotal: seniorChain.total,
     chosenChain: winner === "promo" ? promoChain : seniorChain
+  };
+}
+function computePromotionRevenueAttribution(bookings) {
+  const byPromo = /* @__PURE__ */ new Map();
+  let totalPromoBookings = 0;
+  let totalRoomNights = 0;
+  let totalPromoRoomRevenue = 0;
+  let totalRegularRoomSubtotal = 0;
+  let totalPromoSavings = 0;
+  if (Array.isArray(bookings)) {
+    for (const b3 of bookings) {
+      if (!b3 || b3.status === "cancelled" || !b3.appliedPromotion) continue;
+      const snap = b3.appliedPromotion;
+      const promoId = String(snap.promotionId || "").trim();
+      if (!promoId) continue;
+      const nights = Math.max(0, Math.floor(Number(b3.numNights) || 0));
+      const regularSub = Math.max(0, Number(snap.regularRoomSubtotal) || 0);
+      const promoSub = Math.max(
+        0,
+        Number(snap.promoRoomSubtotal ?? snap.regularRoomSubtotal ?? 0) || 0
+      );
+      const savings = Math.max(0, Math.round((regularSub - promoSub) * 100) / 100);
+      const bookingRevenue = Math.max(0, Number(b3.totalPrice) || 0);
+      totalPromoBookings += 1;
+      totalRoomNights += nights;
+      totalRegularRoomSubtotal += regularSub;
+      totalPromoRoomRevenue += promoSub;
+      totalPromoSavings += savings;
+      const existing = byPromo.get(promoId);
+      if (existing) {
+        existing.bookingCount += 1;
+        existing.roomNights += nights;
+        existing.regularRoomSubtotal = Math.round((existing.regularRoomSubtotal + regularSub) * 100) / 100;
+        existing.promoRoomRevenue = Math.round((existing.promoRoomRevenue + promoSub) * 100) / 100;
+        existing.totalSavings = Math.round((existing.totalSavings + savings) * 100) / 100;
+        existing.totalBookingRevenue = Math.round((existing.totalBookingRevenue + bookingRevenue) * 100) / 100;
+      } else {
+        byPromo.set(promoId, {
+          promotionId: promoId,
+          name: String(snap.name || promoId),
+          slug: String(snap.slug || ""),
+          bookingCount: 1,
+          roomNights: nights,
+          regularRoomSubtotal: Math.round(regularSub * 100) / 100,
+          promoRoomRevenue: Math.round(promoSub * 100) / 100,
+          totalSavings: savings,
+          totalBookingRevenue: Math.round(bookingRevenue * 100) / 100
+        });
+      }
+    }
+  }
+  const rows = Array.from(byPromo.values()).sort((a, b3) => {
+    if (b3.promoRoomRevenue !== a.promoRoomRevenue) return b3.promoRoomRevenue - a.promoRoomRevenue;
+    return b3.bookingCount - a.bookingCount;
+  });
+  return {
+    totalPromoBookings,
+    totalRoomNights,
+    totalPromoRoomRevenue: Math.round(totalPromoRoomRevenue * 100) / 100,
+    totalRegularRoomSubtotal: Math.round(totalRegularRoomSubtotal * 100) / 100,
+    totalPromoSavings: Math.round(totalPromoSavings * 100) / 100,
+    avgSavingsPerBooking: totalPromoBookings > 0 ? Math.round(totalPromoSavings / totalPromoBookings * 100) / 100 : 0,
+    rows
   };
 }
 var init_promotions = __esm({
@@ -153062,11 +153161,15 @@ function calculateSeasonalAwareRoomBreakdown(input) {
   const overrides = input.seasonalRateOverrides ?? [];
   const promotions = input.promotions ?? [];
   const todayIso = input.todayIso ?? "";
+  const requestedPromoSlug = String(input.promoSlug ?? "").trim().toLowerCase();
+  const stayNights = eachStayNight(input.checkIn, input.checkOut);
+  const totalStayNights = stayNights.length;
   const lines = [];
   let regularRoomSubtotal = 0;
   let winningPromotion = null;
-  for (const night of eachStayNight(input.checkIn, input.checkOut)) {
+  for (const night of stayNights) {
     const date = dateKey(night);
+    const nightDayOfWeek = startOfDayUtc(night).getUTCDay();
     const seasonal = getSeasonalRateForNight(night, input.roomType, overrides);
     const nonPromoLine = seasonal ? { source: "seasonal", label: seasonal.name, nightlyRate: seasonal.rate } : isWeekendNight(night) && weekendRate ? { source: "weekend", label: "Weekend nights", nightlyRate: weekendRate } : { source: "regular", label: "Regular nights", nightlyRate: baseRate };
     regularRoomSubtotal += nonPromoLine.nightlyRate;
@@ -153075,9 +153178,19 @@ function calculateSeasonalAwareRoomBreakdown(input) {
       const candidates = [];
       for (const promo of promotions) {
         if (input.selectedPromotionId && promo.id !== input.selectedPromotionId) continue;
-        if (!input.includeLinkOnly && !input.selectedPromotionId && promo.applicationMode !== "auto") continue;
+        if (promo.applicationMode === "link_only") {
+          const matchesId = Boolean(input.selectedPromotionId && promo.id === input.selectedPromotionId);
+          const matchesSlug = Boolean(requestedPromoSlug && promo.slug.toLowerCase() === requestedPromoSlug);
+          if (!input.includeLinkOnly && !matchesId && !matchesSlug) continue;
+        }
         if (!isPromotionActiveForBookingDate(promo, todayIso)) continue;
+        if (!isPromotionUsageAvailable(promo)) continue;
+        if (promo.minNights && promo.minNights > 0 && totalStayNights < promo.minNights) continue;
         if (date < promo.stayStartDate || date > promo.stayEndDate) continue;
+        if (Array.isArray(promo.applicableDaysOfWeek) && promo.applicableDaysOfWeek.length > 0 && !promo.applicableDaysOfWeek.includes(nightDayOfWeek)) {
+          continue;
+        }
+        if (Array.isArray(promo.blackoutDates) && promo.blackoutDates.includes(date)) continue;
         if (seasonal && !promo.beatsSeasonalOverride) continue;
         const rate = resolvePromoNightlyRate(promo, input.roomType, nonPromoLine.nightlyRate);
         if (rate === null) continue;
@@ -155347,6 +155460,7 @@ __export(shared_exports, {
   computeInFlowHoldExpiresAt: () => computeInFlowHoldExpiresAt,
   computeNextBookingPaidAmount: () => computeNextBookingPaidAmount,
   computeOtherAddOnCutoffState: () => computeOtherAddOnCutoffState,
+  computePromotionRevenueAttribution: () => computePromotionRevenueAttribution,
   computeRequestFingerprint: () => computeRequestFingerprint,
   computeReservationActualDateRange: () => computeReservationActualDateRange,
   computeReservationAggregatePaymentStatus: () => computeReservationAggregatePaymentStatus,
@@ -155424,6 +155538,7 @@ __export(shared_exports, {
   isPaymentQrMethodKey: () => isPaymentQrMethodKey,
   isPaymentVerified: () => isPaymentVerified,
   isPromotionActiveForBookingDate: () => isPromotionActiveForBookingDate,
+  isPromotionUsageAvailable: () => isPromotionUsageAvailable,
   isRewardVoucher: () => isRewardVoucher,
   isSettleAtPropertyPaymentMethod: () => isSettleAtPropertyPaymentMethod,
   isUnlimitedStay: () => isUnlimitedStay,
@@ -235327,6 +235442,9 @@ var createBookingSchema = external_exports.object({
   }),
   discountIdPhotoPath: external_exports.string().trim().max(512).nullable().optional().default(null),
   voucherCode: external_exports.string().trim().max(80).optional().default(""),
+  // Per PRM-10 (Promotions Phase 2): optional `?promo=<slug>` deep-link slug
+  // unlocking a matching `link_only` promotion.
+  promoSlug: external_exports.string().trim().max(120).optional().default(""),
   paymentMethod: external_exports.string().trim().min(1).max(80),
   paymentProofUrl: external_exports.string().url().max(2048).nullable().optional().default(null).refine(storageUrlRefiner, {
     message: "payment proof URL must point to the project's Firebase Storage bucket"
@@ -235952,6 +236070,7 @@ async function handleCreateBooking(req, res) {
       const typeCorporateRate = Number(typeEntry.corporateRate) || 0;
       const seasonalRateOverrides = normalizeSeasonalRateOverrides(hotelConfig.seasonalRateOverrides);
       const promoTodayIso = getDateKeyInTimezone(String(hotelConfig.timezone || "Asia/Manila"));
+      const requestedPromoSlug = String(parsedBody.data.promoSlug || "").trim().toLowerCase();
       const activeAutoPromos = [];
       if (!isCorporateIntent) {
         const promoSnap = await transaction.get(
@@ -235959,9 +236078,12 @@ async function handleCreateBooking(req, res) {
         );
         for (const docSnap of promoSnap.docs) {
           const p = normalizePromotion(docSnap.id, docSnap.data());
-          if (p && p.applicationMode === "auto" && isPromotionActiveForBookingDate(p, promoTodayIso)) {
-            activeAutoPromos.push(p);
-          }
+          if (!p) continue;
+          const allowedByMode = p.applicationMode === "auto" || p.applicationMode === "link_only" && requestedPromoSlug.length > 0 && p.slug.toLowerCase() === requestedPromoSlug;
+          if (!allowedByMode) continue;
+          if (!isPromotionActiveForBookingDate(p, promoTodayIso)) continue;
+          if (!isPromotionUsageAvailable(p)) continue;
+          activeAutoPromos.push(p);
         }
       }
       const candidatesByType = /* @__PURE__ */ new Map();
@@ -236079,7 +236201,8 @@ async function handleCreateBooking(req, res) {
           weekendRate: Number(matchedRt?.weekendRate) || 0,
           seasonalRateOverrides,
           promotions: activeAutoPromos,
-          todayIso: promoTodayIso
+          todayIso: promoTodayIso,
+          promoSlug: requestedPromoSlug || null
         }).winningPromotion : null;
         if (promoForQuota) {
           return sum + Math.max(0, Number(promoForQuota.includedBreakfastGuestsPerRoom) || 0);
@@ -236337,7 +236460,8 @@ async function handleCreateBooking(req, res) {
           weekendRate: Number(stayType.weekendRate) || 0,
           seasonalRateOverrides,
           promotions: activeAutoPromos,
-          todayIso: promoTodayIso
+          todayIso: promoTodayIso,
+          promoSlug: requestedPromoSlug || null
         });
         const stayRegularRoomBreakdown = stayRoomBreakdown.winningPromotion ? calculateSeasonalAwareRoomBreakdown({
           checkIn: checkInDate,
@@ -236665,6 +236789,18 @@ async function handleCreateBooking(req, res) {
       }
       if (voucherUsageUpdate) {
         transaction.update(voucherUsageUpdate.ref, voucherUsageUpdate.data);
+      }
+      if (appliedPromotionSnapshot?.promotionId) {
+        const appliedPromoDoc = activeAutoPromos.find(
+          (p) => p.id === appliedPromotionSnapshot.promotionId
+        );
+        if (appliedPromoDoc) {
+          const nextUsageCount = Math.max(0, Math.floor(Number(appliedPromoDoc.usageCount || 0))) + 1;
+          transaction.update(
+            adminDb.collection("promotions").doc(appliedPromoDoc.id),
+            { usageCount: nextUsageCount, updatedAt: now }
+          );
+        }
       }
       if (counterDoc.exists) {
         transaction.update(counterRef, { count: sequence + assignedRooms.length - 1 });
@@ -238051,6 +238187,9 @@ async function handleCreateWalkin(req, res) {
         if (!parsedPromo.allowWalkIn) {
           throw new Error("Selected promotion is online-only and cannot be applied to walk-in bookings.");
         }
+        if (!isPromotionUsageAvailable(parsedPromo)) {
+          throw new Error("Selected promotion has reached its booking limit.");
+        }
         selectedWalkinPromo = parsedPromo;
       }
       const bookingSourcesArr = Array.isArray(hotelConfig.bookingSources) ? hotelConfig.bookingSources : [];
@@ -238885,6 +239024,13 @@ async function handleCreateWalkin(req, res) {
         transaction.set(counterRef, { count: walkinRoomCount });
       }
       if (voucherUsageUpdate) transaction.update(voucherUsageUpdate.ref, voucherUsageUpdate.data);
+      if (selectedWalkinPromo && walkinAnyPromoMatched && !walkinSeniorBeatPromo) {
+        const nextWalkinPromoUsage = Math.max(0, Math.floor(Number(selectedWalkinPromo.usageCount || 0))) + 1;
+        transaction.update(
+          adminDb.collection("promotions").doc(selectedWalkinPromo.id),
+          { usageCount: nextWalkinPromoUsage, updatedAt: Timestamp.now() }
+        );
+      }
       if (staffHoldRef) {
         transaction.update(staffHoldRef, {
           status: "consumed",
@@ -254714,7 +254860,7 @@ function buildPublicHotelConfig(source, options) {
     activePromotions: Array.isArray(options?.activePromotions) ? options.activePromotions : []
   };
 }
-async function loadPublicHotelConfig() {
+async function loadPublicHotelConfig(options) {
   const [hotelSnapshot, storeSnapshot, promotionsSnapshot] = await Promise.all([
     adminDb.collection("settings").doc("hotelConfig").get(),
     adminDb.collection("settings").doc("storeConfig").get(),
@@ -254724,12 +254870,15 @@ async function loadPublicHotelConfig() {
   const hotelRecord = asRecord3(hotelRaw);
   const timezone = asString(hotelRecord.timezone, "Asia/Manila") || "Asia/Manila";
   const todayIso = getDateKeyInTimezone(timezone);
+  const requestedPromoSlug = String(options?.promoSlug ?? "").trim().toLowerCase();
   const activePromotions = [];
   for (const docSnap of promotionsSnapshot.docs) {
     const promo = normalizePromotion(docSnap.id, docSnap.data());
     if (!promo) continue;
-    if (promo.applicationMode !== "auto") continue;
+    const allowedByMode = promo.applicationMode === "auto" || promo.applicationMode === "link_only" && requestedPromoSlug.length > 0 && promo.slug.toLowerCase() === requestedPromoSlug;
+    if (!allowedByMode) continue;
     if (!isPromotionActiveForBookingDate(promo, todayIso)) continue;
+    if (!isPromotionUsageAvailable(promo)) continue;
     activePromotions.push(toPublicPromotion(promo));
   }
   const storeConfig = storeSnapshot.exists ? asRecord3(storeSnapshot.data()) : {};
@@ -254779,10 +254928,15 @@ async function handleGetPublicHotelConfig(req, res) {
     return res.status(405).json({ success: false, error: "Method not allowed." });
   }
   try {
-    const config2 = await loadPublicHotelConfig();
+    const rawPromo = req.query?.promo;
+    const promoSlug = (Array.isArray(rawPromo) ? rawPromo[0] : rawPromo) || "";
+    const normalizedPromoSlug = String(promoSlug).trim();
+    const config2 = await loadPublicHotelConfig(
+      normalizedPromoSlug ? { promoSlug: normalizedPromoSlug } : void 0
+    );
     res.setHeader(
       "Cache-Control",
-      `public, max-age=${CACHE_TTL_SECONDS2}, s-maxage=${CACHE_TTL_SECONDS2}`
+      normalizedPromoSlug ? "no-store" : `public, max-age=${CACHE_TTL_SECONDS2}, s-maxage=${CACHE_TTL_SECONDS2}`
     );
     return res.status(200).json({ success: true, data: config2 });
   } catch (error) {

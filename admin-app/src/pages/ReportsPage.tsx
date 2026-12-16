@@ -20,6 +20,7 @@ import {
   // surfaces grew their own ad-hoc lookups and started printing raw
   // 28-character UIDs that tell a front-desk user nothing.
   buildStaffNameMap,
+  computePromotionRevenueAttribution,
   isUnpaidRefund,
   staffNameFor
 } from "@spark-inn/shared";
@@ -65,7 +66,7 @@ import { useToast } from "../components/Toast";
 import { LiabilityTab } from "../components/LiabilityTab";
 
 type ReportTab = "performance" | "sales" | "daily-close" | "liability";
-type SalesSubTab = "bookings" | "breakfast" | "addons" | "store" | "charges";
+type SalesSubTab = "bookings" | "breakfast" | "addons" | "store" | "charges" | "promotions";
 
 // The tab ids a `?tab=` deep link may name. Kept next to the
 // `ReportTab` union so the two can't drift apart.
@@ -4258,8 +4259,8 @@ function SalesTab(props: {
           />
         </div>
 
-        <div role="tablist" className="grid grid-cols-2 gap-1 rounded-lg bg-gray-100 p-1 sm:grid-cols-5 sm:max-w-3xl">
-          {(["bookings", "breakfast", "addons", "store", "charges"] as const).map(tab => (
+        <div role="tablist" className="grid grid-cols-2 gap-1 rounded-lg bg-gray-100 p-1 sm:grid-cols-6 sm:max-w-4xl">
+          {(["bookings", "breakfast", "addons", "store", "charges", "promotions"] as const).map(tab => (
             <button
               key={tab}
               type="button"
@@ -4271,10 +4272,88 @@ function SalesTab(props: {
                 salesSubTab === tab ? "bg-white text-primary shadow-sm" : "text-gray-500 hover:text-gray-800"
               }`}
             >
-              {tab === "bookings" ? "Bookings" : tab === "breakfast" ? "Breakfast" : tab === "addons" ? "Add-Ons" : tab === "store" ? "Store Orders" : "Incidentals"}
+              {tab === "bookings"
+                ? "Bookings"
+                : tab === "breakfast"
+                  ? "Breakfast"
+                  : tab === "addons"
+                    ? "Add-Ons"
+                    : tab === "store"
+                      ? "Store Orders"
+                      : tab === "charges"
+                        ? "Incidentals"
+                        : "Promotions"}
             </button>
           ))}
         </div>
+
+        {salesSubTab === "promotions" && (() => {
+          const promoAttr = computePromotionRevenueAttribution(filteredBookings);
+          return (
+            <div className="space-y-4" data-testid="sales-promotions-subtab">
+              <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                <div data-testid="promo-metric-bookings" className="rounded-card border border-gray-200 bg-white p-3 shadow-sm">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400">Promo Bookings</p>
+                  <p className="mt-1 text-2xl font-bold text-gray-900">{promoAttr.totalPromoBookings.toLocaleString()}</p>
+                  <p className="mt-0.5 text-[11px] text-gray-500">{promoAttr.totalRoomNights.toLocaleString()} room nights</p>
+                </div>
+                <div data-testid="promo-metric-revenue" className="rounded-card border border-gray-200 bg-white p-3 shadow-sm">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400">Promo Room Revenue</p>
+                  <p className="mt-1 text-2xl font-bold text-primary-dark">{formatPrice(promoAttr.totalPromoRoomRevenue)}</p>
+                  <p className="mt-0.5 text-[11px] text-gray-500">vs {formatPrice(promoAttr.totalRegularRoomSubtotal)} regular</p>
+                </div>
+                <div data-testid="promo-metric-savings" className="rounded-card border border-gray-200 bg-white p-3 shadow-sm">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400">Total Promo Savings</p>
+                  <p className="mt-1 text-2xl font-bold text-emerald-700">{formatPrice(promoAttr.totalPromoSavings)}</p>
+                  <p className="mt-0.5 text-[11px] text-gray-500">Discounted off standard rates</p>
+                </div>
+                <div data-testid="promo-metric-avg-savings" className="rounded-card border border-gray-200 bg-white p-3 shadow-sm">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400">Avg Savings / Booking</p>
+                  <p className="mt-1 text-2xl font-bold text-gray-900">{formatPrice(promoAttr.avgSavingsPerBooking)}</p>
+                  <p className="mt-0.5 text-[11px] text-gray-500">Across {promoAttr.rows.length} campaign{promoAttr.rows.length === 1 ? "" : "s"}</p>
+                </div>
+              </div>
+
+              {promoAttr.rows.length === 0 ? (
+                <div className="rounded-card border border-dashed border-gray-200 bg-gray-50 p-6 text-center text-xs text-gray-500">
+                  No bookings with an applied promotion in the selected date range.
+                </div>
+              ) : (
+                <div className="overflow-x-auto rounded-card border border-gray-200 bg-white shadow-sm">
+                  <table className="min-w-full divide-y divide-gray-100 text-left text-xs">
+                    <thead className="bg-gray-50 text-[10px] font-bold uppercase tracking-wider text-gray-500">
+                      <tr>
+                        <th className="px-4 py-3">Campaign</th>
+                        <th className="px-4 py-3 text-right">Bookings</th>
+                        <th className="px-4 py-3 text-right">Room Nights</th>
+                        <th className="px-4 py-3 text-right">Regular Subtotal</th>
+                        <th className="px-4 py-3 text-right">Promo Room Revenue</th>
+                        <th className="px-4 py-3 text-right">Total Savings</th>
+                        <th className="px-4 py-3 text-right">Total Booking Value</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-100">
+                      {promoAttr.rows.map((row) => (
+                        <tr key={row.promotionId} className="hover:bg-gray-50/60">
+                          <td className="px-4 py-3">
+                            <p className="font-semibold text-gray-900">{row.name}</p>
+                            {row.slug ? <p className="font-mono text-[10px] text-gray-400">/{row.slug}</p> : null}
+                          </td>
+                          <td className="px-4 py-3 text-right font-semibold text-gray-800">{row.bookingCount}</td>
+                          <td className="px-4 py-3 text-right text-gray-600">{row.roomNights}</td>
+                          <td className="px-4 py-3 text-right text-gray-600">{formatPrice(row.regularRoomSubtotal)}</td>
+                          <td className="px-4 py-3 text-right font-bold text-primary-dark">{formatPrice(row.promoRoomRevenue)}</td>
+                          <td className="px-4 py-3 text-right font-semibold text-emerald-700">{formatPrice(row.totalSavings)}</td>
+                          <td className="px-4 py-3 text-right font-semibold text-gray-900">{formatPrice(row.totalBookingRevenue)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          );
+        })()}
 
         {salesSubTab === "bookings" && (
           <SalesBookingsTable bookings={filteredBookings} toDate={toDate} isMobile={isMobile} />

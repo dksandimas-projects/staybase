@@ -49,6 +49,7 @@ import {
   evaluateSeniorVsPromoBestOfTwo,
   getDateKeyInTimezone,
   isPromotionActiveForBookingDate,
+  isPromotionUsageAvailable,
   normalizeDiscountScope,
   normalizePromotion,
   toPublicPromotion,
@@ -1681,6 +1682,9 @@ export const createBookingSchema = z.object({
   }),
   discountIdPhotoPath: z.string().trim().max(512).nullable().optional().default(null),
   voucherCode: z.string().trim().max(80).optional().default(""),
+  // Per PRM-10 (Promotions Phase 2): optional `?promo=<slug>` deep-link slug
+  // unlocking a matching `link_only` promotion.
+  promoSlug: z.string().trim().max(120).optional().default(""),
   paymentMethod: z.string().trim().min(1).max(80),
   paymentProofUrl: z.string().url().max(2048).nullable().optional().default(null).refine(storageUrlRefiner, {
     message: "payment proof URL must point to the project's Firebase Storage bucket"
@@ -2769,6 +2773,7 @@ export async function handleCreateBooking(req: any, res: any) {
       const typeCorporateRate = Number(typeEntry.corporateRate) || 0;
       const seasonalRateOverrides = normalizeSeasonalRateOverrides(hotelConfig.seasonalRateOverrides);
       const promoTodayIso = getDateKeyInTimezone(String(hotelConfig.timezone || "Asia/Manila"));
+      const requestedPromoSlug = String(parsedBody.data.promoSlug || "").trim().toLowerCase();
       const activeAutoPromos: Promotion[] = [];
       if (!isCorporateIntent) {
         const promoSnap = await transaction.get(
@@ -2776,9 +2781,16 @@ export async function handleCreateBooking(req: any, res: any) {
         );
         for (const docSnap of promoSnap.docs) {
           const p = normalizePromotion(docSnap.id, docSnap.data());
-          if (p && p.applicationMode === "auto" && isPromotionActiveForBookingDate(p, promoTodayIso)) {
-            activeAutoPromos.push(p);
-          }
+          if (!p) continue;
+          const allowedByMode =
+            p.applicationMode === "auto" ||
+            (p.applicationMode === "link_only" &&
+              requestedPromoSlug.length > 0 &&
+              p.slug.toLowerCase() === requestedPromoSlug);
+          if (!allowedByMode) continue;
+          if (!isPromotionActiveForBookingDate(p, promoTodayIso)) continue;
+          if (!isPromotionUsageAvailable(p)) continue;
+          activeAutoPromos.push(p);
         }
       }
 
@@ -2994,7 +3006,8 @@ export async function handleCreateBooking(req: any, res: any) {
               weekendRate: Number(matchedRt?.weekendRate) || 0,
               seasonalRateOverrides,
               promotions: activeAutoPromos,
-              todayIso: promoTodayIso
+              todayIso: promoTodayIso,
+              promoSlug: requestedPromoSlug || null
             }).winningPromotion
           : null;
         if (promoForQuota) {
@@ -3488,7 +3501,8 @@ export async function handleCreateBooking(req: any, res: any) {
               weekendRate: Number(stayType.weekendRate) || 0,
               seasonalRateOverrides,
               promotions: activeAutoPromos,
-              todayIso: promoTodayIso
+              todayIso: promoTodayIso,
+              promoSlug: requestedPromoSlug || null
             });
         const stayRegularRoomBreakdown = stayRoomBreakdown.winningPromotion
           ? calculateSeasonalAwareRoomBreakdown({
@@ -4094,6 +4108,21 @@ export async function handleCreateBooking(req: any, res: any) {
       }
       if (voucherUsageUpdate) {
         transaction.update(voucherUsageUpdate.ref, voucherUsageUpdate.data);
+      }
+      // Per PRM-11 (Promotions Phase 2): transactionally increment `usageCount`
+      // on the applied promotion (safe against concurrency because `promoSnap`
+      // was read inside this same transaction).
+      if (appliedPromotionSnapshot?.promotionId) {
+        const appliedPromoDoc = activeAutoPromos.find(
+          (p) => p.id === appliedPromotionSnapshot!.promotionId
+        );
+        if (appliedPromoDoc) {
+          const nextUsageCount = Math.max(0, Math.floor(Number(appliedPromoDoc.usageCount || 0))) + 1;
+          transaction.update(
+            adminDb.collection("promotions").doc(appliedPromoDoc.id),
+            { usageCount: nextUsageCount, updatedAt: now }
+          );
+        }
       }
       // Per MRB-06 Phase 2 follow-up (2026-08-02, per decision #159):
       // the counter advances past every sequence number this
@@ -5929,6 +5958,9 @@ export async function handleCreateWalkin(req: any, res: any) {
         if (!parsedPromo.allowWalkIn) {
           throw new Error("Selected promotion is online-only and cannot be applied to walk-in bookings.");
         }
+        if (!isPromotionUsageAvailable(parsedPromo)) {
+          throw new Error("Selected promotion has reached its booking limit.");
+        }
         selectedWalkinPromo = parsedPromo;
       }
 
@@ -7166,6 +7198,16 @@ export async function handleCreateWalkin(req: any, res: any) {
         transaction.set(counterRef, { count: walkinRoomCount });
       }
       if (voucherUsageUpdate) transaction.update(voucherUsageUpdate.ref, voucherUsageUpdate.data);
+      // Per PRM-11 (Promotions Phase 2): transactionally increment `usageCount`
+      // on the applied walk-in promotion.
+      if (selectedWalkinPromo && walkinAnyPromoMatched && !walkinSeniorBeatPromo) {
+        const nextWalkinPromoUsage =
+          Math.max(0, Math.floor(Number(selectedWalkinPromo.usageCount || 0))) + 1;
+        transaction.update(
+          adminDb.collection("promotions").doc(selectedWalkinPromo.id),
+          { usageCount: nextWalkinPromoUsage, updatedAt: Timestamp.now() }
+        );
+      }
       if (staffHoldRef) {
         transaction.update(staffHoldRef, {
           status: "consumed",

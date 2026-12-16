@@ -38,6 +38,19 @@ export const PromotionWriteSchema = z
     beatsSeasonalOverride: z.boolean().default(true),
     repriceOnRescheduleOutsideWindow: z.boolean().default(true),
     priority: z.coerce.number().int().min(-1000).max(1000).default(0),
+    // Phase 2 (PRM-09..11): eligibility constraints & booking cap
+    minNights: z.coerce.number().int().min(1).max(365).nullable().optional().default(null),
+    applicableDaysOfWeek: z
+      .array(z.coerce.number().int().min(0).max(6))
+      .max(7)
+      .optional()
+      .default([]),
+    blackoutDates: z
+      .array(z.string().regex(ISO_DATE_RE, "Invalid blackout date"))
+      .max(365)
+      .optional()
+      .default([]),
+    usageCap: z.coerce.number().int().min(1).max(1_000_000).nullable().optional().default(null),
   })
   .superRefine((data, ctx) => {
     if (data.bookingStartDate > data.bookingEndDate) {

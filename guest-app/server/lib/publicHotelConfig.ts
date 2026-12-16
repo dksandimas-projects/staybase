@@ -40,6 +40,7 @@ import {
   normalizeIntercomCallsEnabled,
   normalizeIntercomChatEnabled,
   normalizeMaxTotalGuests,
+  isPromotionUsageAvailable,
   normalizePromotion,
   normalizeRoomTypeIncludedBreakfastOverride,
   normalizeOnlineBookingDisabledMessage,
@@ -309,7 +310,9 @@ export function buildPublicHotelConfig(
  * now keep the raw documents away from unauthenticated clients, and
  * this server-side read is what serves the public slice of them.
  */
-export async function loadPublicHotelConfig(): Promise<PublicHotelConfigProjection> {
+export async function loadPublicHotelConfig(options?: {
+  promoSlug?: string | null;
+}): Promise<PublicHotelConfigProjection> {
   const [hotelSnapshot, storeSnapshot, promotionsSnapshot] = await Promise.all([
     adminDb.collection("settings").doc("hotelConfig").get(),
     adminDb.collection("settings").doc("storeConfig").get(),
@@ -319,12 +322,19 @@ export async function loadPublicHotelConfig(): Promise<PublicHotelConfigProjecti
   const hotelRecord = asRecord(hotelRaw);
   const timezone = asString(hotelRecord.timezone, "Asia/Manila") || "Asia/Manila";
   const todayIso = getDateKeyInTimezone(timezone);
+  const requestedPromoSlug = String(options?.promoSlug ?? "").trim().toLowerCase();
   const activePromotions: PublicPromotion[] = [];
   for (const docSnap of promotionsSnapshot.docs) {
     const promo = normalizePromotion(docSnap.id, docSnap.data());
     if (!promo) continue;
-    if (promo.applicationMode !== "auto") continue;
+    const allowedByMode =
+      promo.applicationMode === "auto" ||
+      (promo.applicationMode === "link_only" &&
+        requestedPromoSlug.length > 0 &&
+        promo.slug.toLowerCase() === requestedPromoSlug);
+    if (!allowedByMode) continue;
     if (!isPromotionActiveForBookingDate(promo, todayIso)) continue;
+    if (!isPromotionUsageAvailable(promo)) continue;
     activePromotions.push(toPublicPromotion(promo));
   }
   const storeConfig = storeSnapshot.exists ? asRecord(storeSnapshot.data()) : {};

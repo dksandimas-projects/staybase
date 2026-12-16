@@ -1289,6 +1289,7 @@ export function BookingPage() {
   // "room-breakfast") for the meal-picker gating; the
   // legacy `breakfastRate` constant is gone.
 
+  const promoSlug = (searchParams.get("promo") || "").trim();
   const activePromotions = useMemo(
     () => (Array.isArray((hotelConfig as any)?.activePromotions) ? ((hotelConfig as any).activePromotions as PublicPromotion[]) : []),
     [hotelConfig]
@@ -1303,7 +1304,7 @@ export function BookingPage() {
     for (const room of distributedRoomCart) {
       const type = roomTypes.find((entry) => entry.value === room.roomType);
       if (!type) continue;
-      const bd = calculateTypeRoomBreakdown(type, checkIn, checkOut, seasonalRateOverrides, activePromotions, bookingTodayIso);
+      const bd = calculateTypeRoomBreakdown(type, checkIn, checkOut, seasonalRateOverrides, activePromotions, bookingTodayIso, promoSlug);
       promoTotal += bd.roomSubtotal;
       regularTotal += bd.regularRoomSubtotal;
       if (!winningPromo && bd.winningPromotion) {
@@ -1311,7 +1312,7 @@ export function BookingPage() {
       }
     }
     return { promoTotal, regularTotal, winningPromo };
-  }, [distributedRoomCart, roomTypes, checkIn, checkOut, seasonalRateOverrides, activePromotions, bookingTodayIso]);
+  }, [distributedRoomCart, roomTypes, checkIn, checkOut, seasonalRateOverrides, activePromotions, bookingTodayIso, promoSlug]);
 
   const activeCartPromo = cartRoomPricing.winningPromo;
   const regularRoomTotal = cartRoomPricing.regularTotal;
@@ -1322,7 +1323,7 @@ export function BookingPage() {
   const promoExtraBedTotal = useMemo(() => distributedRoomCart.reduce((sum, room) => {
     const type = roomTypes.find((entry) => entry.value === room.roomType);
     const roomWinningPromo = type && activePromotions.length > 0
-      ? calculateTypeRoomBreakdown(type, checkIn, checkOut, seasonalRateOverrides, activePromotions, bookingTodayIso).winningPromotion
+      ? calculateTypeRoomBreakdown(type, checkIn, checkOut, seasonalRateOverrides, activePromotions, bookingTodayIso, promoSlug).winningPromotion
       : null;
     const rate =
       roomWinningPromo?.extraBedRateOverride !== undefined &&
@@ -1334,7 +1335,7 @@ export function BookingPage() {
       extraBedRate: rate,
       numNights: nights
     });
-  }, 0), [distributedRoomCart, roomTypes, activePromotions, checkIn, checkOut, seasonalRateOverrides, bookingTodayIso, nights]);
+  }, 0), [distributedRoomCart, roomTypes, activePromotions, checkIn, checkOut, seasonalRateOverrides, bookingTodayIso, promoSlug, nights]);
 
   const regularExtraBedTotal = useMemo(() => distributedRoomCart.reduce((sum, room) => {
     const type = roomTypes.find((entry) => entry.value === room.roomType);
@@ -1348,13 +1349,13 @@ export function BookingPage() {
   const promoIncludedBreakfastQuota = useMemo(() => distributedRoomCart.reduce((sum, room) => {
     const type = roomTypes.find((entry) => entry.value === room.roomType);
     if (type && activePromotions.length > 0) {
-      const bd = calculateTypeRoomBreakdown(type, checkIn, checkOut, seasonalRateOverrides, activePromotions, bookingTodayIso);
+      const bd = calculateTypeRoomBreakdown(type, checkIn, checkOut, seasonalRateOverrides, activePromotions, bookingTodayIso, promoSlug);
       if (bd.winningPromotion) {
         return sum + Math.max(0, Number(bd.winningPromotion.includedBreakfastGuestsPerRoom) || 0);
       }
     }
     return sum + resolveIncludedBreakfastQuota(type?.includedBreakfastGuestsPerRoom, hotelDefaultBreakfastQuota);
-  }, 0), [distributedRoomCart, roomTypes, activePromotions, checkIn, checkOut, seasonalRateOverrides, bookingTodayIso, hotelDefaultBreakfastQuota]);
+  }, 0), [distributedRoomCart, roomTypes, activePromotions, checkIn, checkOut, seasonalRateOverrides, bookingTodayIso, promoSlug, hotelDefaultBreakfastQuota]);
 
   const regularIncludedBreakfastQuota = useMemo(() => distributedRoomCart.reduce((sum, room) => {
     const type = roomTypes.find((entry) => entry.value === room.roomType);
@@ -1509,7 +1510,8 @@ export function BookingPage() {
         checkOut,
         seasonalRateOverrides,
         usePromoLines ? activePromotions : undefined,
-        usePromoLines ? bookingTodayIso : undefined
+        usePromoLines ? bookingTodayIso : undefined,
+        usePromoLines ? promoSlug : null
       ).roomLines.map((line) => ({
         ...line,
         label: distributedRoomCart.length > 1
@@ -1698,7 +1700,7 @@ export function BookingPage() {
         // method the admin hid from the corporate surface removed)
         // and the `seniorPwdOnlineEnabled` flag — but never a
         // `corporateRate`.
-        const hotelConfig = await fetchPublicHotelConfig();
+        const hotelConfig = await fetchPublicHotelConfig(promoSlug ? { promoSlug } : undefined);
         if (hotelConfig) {
           setHotelConfig(hotelConfig as unknown as Record<string, unknown>);
         }
@@ -1714,7 +1716,7 @@ export function BookingPage() {
     }
 
     fetchConfigs();
-  }, []);
+  }, [promoSlug]);
 
   // Per W4.7: fetch PII-stripped booked date ranges for the requested
   // window from the public availability endpoint. Firestore rules deny
@@ -2475,6 +2477,7 @@ export function BookingPage() {
           discountIdPhotoUrl: null,
           discountIdPhotoPath: discountIdUpload?.path ?? null,
           voucherCode: voucherApplied && !promoBlocksVoucher ? voucherCode : "",
+          ...(promoSlug ? { promoSlug } : {}),
           paymentMethod,
           paymentProofUrl: null,
           paymentProofPath: paymentProofUpload?.path ?? null,
@@ -5213,7 +5216,7 @@ const addOnsTotal = breakfastTotal + otherAddOnTotal;
                 // room rate only (the breakfast add-on is
                 // computed in Step 2 via the rich
                 // `breakfastSelections` shape).
-                const typeRoomBreakdown = calculateTypeRoomBreakdown(type, checkIn, checkOut, seasonalRateOverrides, activePromotions, bookingTodayIso);
+                const typeRoomBreakdown = calculateTypeRoomBreakdown(type, checkIn, checkOut, seasonalRateOverrides, activePromotions, bookingTodayIso, promoSlug);
                 const roomLines = typeRoomBreakdown.roomLines;
                 // Per WRV-01 (2026-08-01): the rate panel must show whenever
                 // any line is non-regular, not only when there is more than
@@ -6145,7 +6148,8 @@ function calculateTypeRoomBreakdown(
   checkOut: string,
   seasonalRateOverrides: ReturnType<typeof useRoomTypes>["seasonalRateOverrides"],
   promotions?: PublicPromotion[],
-  todayIso?: string
+  todayIso?: string,
+  promoSlug?: string | null
 ) {
   return calculateSeasonalAwareRoomBreakdown({
     checkIn: `${checkIn}T00:00:00Z`,
@@ -6155,7 +6159,8 @@ function calculateTypeRoomBreakdown(
     weekendRate: Number(type.weekendRate) || 0,
     seasonalRateOverrides,
     promotions,
-    todayIso
+    todayIso,
+    promoSlug: promoSlug || null
   });
 }
 

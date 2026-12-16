@@ -43,14 +43,23 @@ export type PublicHotelConfigWithBotProtection = PublicHotelConfig;
 let cachedPromise: Promise<PublicHotelConfigWithBotProtection | null> | null = null;
 
 /**
- * Fetch the public hotel configuration. The promise is module-scoped
- * so several components mounting in the same tick share ONE request.
+ * Fetch the public hotel configuration. The default (no-promo) promise is
+ * module-scoped so several components mounting in the same tick share ONE
+ * request. When `promoSlug` is supplied (PRM-10 `link_only` deep link), the
+ * request bypasses the shared cache so link-only promos never leak to other
+ * pages.
  */
-export function fetchPublicHotelConfig(): Promise<PublicHotelConfigWithBotProtection | null> {
-  if (cachedPromise) return cachedPromise;
-  cachedPromise = (async () => {
+export function fetchPublicHotelConfig(options?: {
+  promoSlug?: string | null;
+}): Promise<PublicHotelConfigWithBotProtection | null> {
+  const normalizedSlug = String(options?.promoSlug ?? "").trim();
+  if (!normalizedSlug && cachedPromise) return cachedPromise;
+  const url = normalizedSlug
+    ? `${ENDPOINT}?promo=${encodeURIComponent(normalizedSlug)}`
+    : ENDPOINT;
+  const promise = (async () => {
     try {
-      const response = await fetch(ENDPOINT, {
+      const response = await fetch(url, {
         method: "GET",
         headers: { Accept: "application/json" }
       });
@@ -62,7 +71,10 @@ export function fetchPublicHotelConfig(): Promise<PublicHotelConfigWithBotProtec
       return null;
     }
   })();
-  return cachedPromise;
+  if (!normalizedSlug) {
+    cachedPromise = promise;
+  }
+  return promise;
 }
 
 /** Drop the module-scoped cache so the next read hits the network. */
