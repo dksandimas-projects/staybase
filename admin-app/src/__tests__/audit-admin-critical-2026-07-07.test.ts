@@ -78,11 +78,14 @@ describe("Admin audit 2026-07-07 critical fixes", () => {
   });
 
   it("AA-03 renders real payment proof URLs and removes the fake store receipt panel", () => {
+    const storePageSrc = readFileSync(resolve(__dirname, "../../../admin-app/src/pages/StorePage.tsx"), "utf8");
     expect(bookingsPageSrc).toMatch(/selectedBooking\.paymentProofUrl/);
     expect(bookingsPageSrc).toMatch(/src=\{selectedBooking\.paymentProofUrl\}/);
-    expect(bookingsPageSrc).toMatch(/selectedOrder\.paymentProofUrl/);
-    expect(bookingsPageSrc).toMatch(/src=\{selectedOrder\.paymentProofUrl\}/);
+    expect(storePageSrc).toMatch(/selectedOrder\.paymentProofUrl/);
+    expect(storePageSrc).toMatch(/src=\{selectedOrder\.paymentProofUrl\}/);
     expect(bookingsPageSrc).not.toMatch(/Mock receipt confirmation verified/);
     expect(bookingsPageSrc).not.toMatch(/RECEIPT SCREENSHOT/);
+    expect(storePageSrc).not.toMatch(/Mock receipt confirmation verified/);
+    expect(storePageSrc).not.toMatch(/RECEIPT SCREENSHOT/);
   });
 });

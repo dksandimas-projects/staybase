@@ -28,6 +28,7 @@ const ADMIN_PATHS = [
   "/rates",
   "/reports",
   "/kitchen-list",
+  "/store",
   "/corporate",
   "/intercom",
   "/qr",
@@ -53,6 +54,7 @@ describe("QA-2026-10-23 §3.11 — the admin nav is role-filtered", () => {
       "/rooms",
       "/reports",
       "/kitchen-list",
+      "/store",
       "/corporate",
       "/intercom",
       "/qr"
@@ -65,7 +67,7 @@ describe("QA-2026-10-23 §3.11 — the admin nav is role-filtered", () => {
   });
 
   it("reads the staff role from the admin context", () => {
-    expect(sidebar).toMatch(/const\s*\{\s*intercoms,\s*currentUser\s*\}\s*=\s*useAdmin\(\)/);
+    expect(sidebar).toMatch(/const\s*\{\s*intercoms,\s*storeOrders,\s*currentUser\s*\}\s*=\s*useAdmin\(\)/);
     expect(sidebar).toMatch(/visibleNavItemsForRole\(currentUser\?\.role\)/);
     // The nav must render the filtered list, not the raw one.
     expect(sidebar).toMatch(/items=\{visibleNavItems\}/);

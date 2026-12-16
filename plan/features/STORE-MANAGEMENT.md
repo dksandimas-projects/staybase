@@ -6,7 +6,7 @@
 
 ## Overview
 
-The admin-side of the in-room store feature (named "Spark Essentials" for Spark Inn — display name is always `config.storeName`). Admins manage the product catalog from Settings, while front desk staff view and process orders, update order statuses, and handle store billing at checkout. Reports cover sales, revenue, and stock.
+The admin-side of the in-room store feature (named "Spark Essentials" for Spark Inn — display name is always `config.storeName`). Front Desk and Admin staff manage both store orders and the product inventory from the dedicated `/store` page (`Orders` and `Inventory` tabs), while Admins control global store configuration (enable/disable toggle, low-stock threshold, and payment methods) from Settings → In-Room Store. Reports cover sales, revenue, and stock.
 
 ---
 
@@ -22,9 +22,9 @@ The admin-side of the in-room store feature (named "Spark Essentials" for Spark 
 
 ---
 
-## Catalog Management (within Settings → Store tab)
+## Catalog Management (`/store?tab=inventory`)
 
-Settings is admin-only. Front Desk processes guest orders and billing from the operational inbox/booking surfaces, but does not manage catalog items, breakfast menu items, or store configuration.
+Accessible to both Front Desk and Admin staff from the `Store` sidebar destination (`/store`, `Inventory` tab). Global store configuration (enable/disable toggle, low-stock threshold, and payment method visibility) remains admin-only in `Settings → In-Room Store`, with cross-links between the two surfaces.
 
 ### UI Checklist
 - [x] Item list — name, category, price, stock (count or "Unlimited"), status badge (Active/Inactive), edit + delete buttons
@@ -45,7 +45,7 @@ Settings is admin-only. Front Desk processes guest orders and billing from the o
 
 ---
 
-## Order Management (new dashboard page or section within Bookings)
+## Order Management (`/store`, `Orders` tab + Booking Drawer folio card)
 
 ### UI Checklist
 - [x] Orders list — order ref, room number (or `WALK-IN` for counter orders), guest name (if booking found), items summary, total, payment method, status badge, timestamp (payment method and timestamp details are viewed in the detail drawer to keep the table columns clean), live pending count badge on the `Spark Essentials Orders` tab, quick-advance status button (`Confirm` → `Send Out` → `Mark Delivered`), Room-to-Booking jump action, pagination, and filtered CSV export (`bookingsExport.ts`)

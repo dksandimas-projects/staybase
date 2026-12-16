@@ -67,14 +67,16 @@ describe("Phase 11.7 — DataTable mobile card view (P0)", () => {
     });
   });
 
-  describe("BookingsPage passes renderMobileCard", () => {
+  describe("BookingsPage & StorePage pass renderMobileCard", () => {
+    const storeSrc = readFileSync(resolve(__dirname, "../pages/StorePage.tsx"), "utf8");
+
     it("defines renderBookingCard and renderOrderCard", () => {
       // Per MRB-07 (2026-08-02, per decision #159): the card renderer
       // takes a `BookingListRow`, which is a `Booking` plus the list's
       // row-kind discriminator, so it can also render the reservation
       // summary card for a multi-room group.
       expect(bookingsSrc).toMatch(/const renderBookingCard\s*=\s*\(row:\s*BookingListRow\)/);
-      expect(bookingsSrc).toMatch(/const renderOrderCard\s*=\s*\(row: any\)/);
+      expect(storeSrc).toMatch(/const renderOrderCard\s*=\s*\(row:\s*StoreOrder\)/);
     });
 
     it("passes renderMobileCard to the bookings DataTable", () => {
@@ -82,7 +84,7 @@ describe("Phase 11.7 — DataTable mobile card view (P0)", () => {
     });
 
     it("passes renderMobileCard to the orders DataTable", () => {
-      expect(bookingsSrc).toMatch(/renderMobileCard=\{renderOrderCard\}/);
+      expect(storeSrc).toMatch(/renderMobileCard=\{renderOrderCard\}/);
     });
 
     it("the booking card shows REF + status + name + dates + room + total", () => {

@@ -370,7 +370,7 @@ export function IntercomChatPanel({
                 Close
               </button>
               <Link
-                to={`/bookings?tab=store&orderRef=${encodeURIComponent(trackedOrderRef)}`}
+                to={`/store?orderRef=${encodeURIComponent(trackedOrderRef)}`}
                 className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-primary px-4 text-xs font-bold text-white hover:bg-primary-dark"
               >
                 Manage in Store

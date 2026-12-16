@@ -21,6 +21,7 @@ The internal front desk dashboard at `admin.sparkinnbohol.com`. Staff-only — n
 | `/rates` | `RatesPage.tsx` | Admin only | `plan/features/RATE-MANAGEMENT.md` |
 | `/reports` | `ReportsPage.tsx` | Front Desk+ | `plan/features/REPORTS.md` |
 | `/corporate` | `CorporateInquiriesPage.tsx` | Front Desk+ | `plan/features/CORPORATE-INQUIRIES.md` |
+| `/store` | `StorePage.tsx` | Front Desk+ | `plan/features/STORE-MANAGEMENT.md` |
 | `/intercom` | `IntercomInboxPage.tsx` | Front Desk+ | `plan/features/INTERCOM-INBOX.md` |
 | `/qr` | `QRManagementPage.tsx` | Front Desk+ | `plan/features/QR-MANAGEMENT.md` |
 | `/members` | `MembersPage.tsx` | Admin only | `plan/features/SPARK-REWARDS.md §Admin` |

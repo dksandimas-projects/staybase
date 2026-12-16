@@ -1519,7 +1519,7 @@ export function DashboardPage() {
               ? `${activeStoreOrdersRealCount} active order${activeStoreOrdersRealCount === 1 ? "" : "s"} · ${monthKey}`
               : `Delivered this month (${monthKey})`
           }
-          onClick={() => navigate("/bookings?tab=store")}
+          onClick={() => navigate("/store")}
           icon={<ShoppingBag size={16} />}
           tone={activeStoreOrdersRealCount > 0 ? "warning" : monthlyStoreRevenue > 0 ? "success" : "neutral"}
           data-testid="dashboard-store-sales-card"
@@ -1760,7 +1760,7 @@ export function DashboardPage() {
                   {activeStoreOrders.length > 3 && (
                     <button
                       type="button"
-                      onClick={() => navigate("/bookings?tab=store")}
+                      onClick={() => navigate("/store")}
                       className="text-[11px] font-bold text-amber-800 hover:underline"
                     >
                       View all ({activeStoreOrders.length})
@@ -1776,7 +1776,7 @@ export function DashboardPage() {
                   </span>
                   <button
                     type="button"
-                    onClick={() => navigate("/bookings?tab=store")}
+                    onClick={() => navigate("/store")}
                     className="inline-flex min-h-[28px] items-center gap-1 rounded-md border border-gray-200 bg-white px-2 text-[10px] font-bold text-gray-700 transition hover:bg-gray-50"
                   >
                     Manage
@@ -1802,7 +1802,7 @@ export function DashboardPage() {
                       >
                         <button
                           type="button"
-                          onClick={() => navigate(`/bookings?tab=store&orderId=${encodeURIComponent(order.id)}`)}
+                          onClick={() => navigate(`/store?orderId=${encodeURIComponent(order.id)}`)}
                           className="min-w-0 text-left focus:outline-none"
                         >
                           <div className="flex flex-wrap items-center gap-1.5">
@@ -1832,7 +1832,7 @@ export function DashboardPage() {
                         <div className="flex items-center justify-end gap-2">
                           <button
                             type="button"
-                            onClick={() => navigate(`/bookings?tab=store&orderId=${encodeURIComponent(order.id)}`)}
+                            onClick={() => navigate(`/store?orderId=${encodeURIComponent(order.id)}`)}
                             className="inline-flex min-h-[40px] items-center justify-center rounded-lg border border-gray-200 bg-white px-2.5 text-xs font-bold text-gray-700 transition hover:bg-gray-50"
                             title="View order details"
                           >
@@ -2564,16 +2564,14 @@ export function DashboardPage() {
                   );
                 })}
               </div>
-              {currentUser?.role === "admin" && (
-                <button
-                  type="button"
-                  onClick={() => navigate("/settings?tab=store")}
-                  className="mt-2.5 inline-flex items-center gap-1 text-[11px] font-bold text-amber-900 hover:underline"
-                >
-                  Restock in Store Settings
-                  <ArrowRight size={11} />
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => navigate("/store?tab=inventory")}
+                className="mt-2.5 inline-flex items-center gap-1 text-[11px] font-bold text-amber-900 hover:underline"
+              >
+                Manage Store Inventory
+                <ArrowRight size={11} />
+              </button>
             </section>
           )}
         </div>
@@ -2619,7 +2617,7 @@ export function DashboardPage() {
           </div>
           <button
             type="button"
-            onClick={() => navigate(recentActivityTab === "store" ? "/bookings?tab=store" : "/bookings")}
+            onClick={() => navigate(recentActivityTab === "store" ? "/store" : "/bookings")}
             className="min-h-[34px] rounded-lg border border-gray-250 px-3 text-[10px] font-bold text-gray-700 hover:bg-gray-50"
           >
             View All
@@ -2655,7 +2653,7 @@ export function DashboardPage() {
                 <button
                   key={order.id}
                   type="button"
-                  onClick={() => navigate(`/bookings?tab=store&orderId=${encodeURIComponent(order.id)}`)}
+                  onClick={() => navigate(`/store?orderId=${encodeURIComponent(order.id)}`)}
                   className="grid min-h-[54px] w-full gap-2 px-3 py-2 text-left hover:bg-gray-50 sm:grid-cols-[1fr_1fr_140px_120px] sm:items-center"
                 >
                   <span>

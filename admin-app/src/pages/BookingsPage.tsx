@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useRef, type ReactNode } from "react";
-import { useSearchParams } from "react-router-dom";
-import { useAdmin, Booking, OnsitePayment, IncidentalCharge, IncidentalChargeCategory, type StoreOrder } from "../context/AdminContext";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { useAdmin, Booking, OnsitePayment, IncidentalCharge, IncidentalChargeCategory } from "../context/AdminContext";
 // Per NBS-2026-08-08 (F1, booking-flow audit 2026-08-08): the New
 // Booking modal preallocates the `reservationId` so a
 // retry-after-uncertain-response inside the same modal
@@ -92,8 +92,6 @@ import { Modal } from "../components/Modal";
 import {
   BOOKING_ADVANCED_FILTER_PARAM_KEYS,
   BOOKING_FILTER_PARAM_KEYS,
-  STORE_ADVANCED_FILTER_PARAM_KEYS,
-  STORE_FILTER_PARAM_KEYS,
   clearFilterParams,
 } from "../utils/listFilterParams";
 // Per BR-09 (2026-10-14): the admin walk-in modal +
@@ -156,11 +154,6 @@ import { MrbReservationFolioBlock, type MrbReservationTab } from "../components/
 import { MrbFolioRoomBreakdown } from "../components/MrbFolioRoomBreakdown";
 import { MrbRoomsSection, type MrbRoomTab } from "../components/MrbRoomsSection";
 import { CreateStoreOrderModal } from "../components/CreateStoreOrderModal";
-import {
-  StoreOrderPaymentConfirmModal,
-  type StoreOrderPaymentConfirmationPayload,
-  type StoreOrderPaymentModalMode
-} from "../components/StoreOrderPaymentConfirmModal";
 // Per ATR-08 follow-up (2026-11-21): the booking drawer's HISTORY
 // tab — the per-booking timeline of who changed what, and when.
 import { BookingHistoryTab } from "../components/BookingHistoryTab";
@@ -181,8 +174,6 @@ import { renderQrPngDataUrl } from "../utils/renderQrPngDataUrl";
 import { getApiBaseUrl } from "../utils/apiBaseUrl";
 import {
   buildBookingsCsv,
-  buildStoreOrdersCsv,
-  getNextStoreOrderAction,
   triggerCsvDownload
 } from "../utils/bookingsExport";
 import {
@@ -813,17 +804,8 @@ const BOOKING_STATUS_FILTER_OPTIONS = BOOKING_STATUSES.map((status) => ({
   label: BOOKING_STATUS_FILTER_LABELS[status] || status,
 }));
 
-// The store-order lifecycle (per `AdminContext`'s store-order type):
-// placed → confirmed → out-for-delivery → delivered, plus cancelled.
-const STORE_ORDER_STATUS_FILTER_OPTIONS = [
-  { value: "placed", label: "Placed" },
-  { value: "confirmed", label: "Confirmed" },
-  { value: "out-for-delivery", label: "Out for delivery" },
-  { value: "delivered", label: "Delivered" },
-  { value: "cancelled", label: "Cancelled" },
-];
-
 export function BookingsPage() {
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { 
     bookings, 
@@ -849,7 +831,6 @@ export function BookingsPage() {
     storeOrders,
     storeItems,
     createStoreOrder,
-    updateStoreOrderStatus,
     billStoreOrder,
     roomTypes,
     seasonalRateOverrides,
@@ -988,7 +969,6 @@ export function BookingsPage() {
   const [cancelPreviewLoading, setCancelPreviewLoading] = useState(false);
   const [cancelPreviewError, setCancelPreviewError] = useState<string | null>(null);
   const cancelPreviewRequestIdRef = useRef(0);
-  const [showOrderCancelForm, setShowOrderCancelForm] = useState(false);
   const [chargeToVoid, setChargeToVoid] = useState<IncidentalCharge | null>(null);
 
   const [earlyCheckInAction, setEarlyCheckInAction] = useState<"grant" | "approve" | "decline" | null>(null);
@@ -1026,10 +1006,6 @@ export function BookingsPage() {
     setSearchParams(q ? `?${q}` : "", { replace: true });
   };
 
-  // Main navigation tab
-  const activeMainTab = (readParam("tab", "bookings") === "store" ? "store" : "bookings") as "bookings" | "store";
-  const setActiveMainTab = (tab: "bookings" | "store") => writeParams({ tab: tab === "store" ? "store" : null });
-
   // FSO-06: Booking quick views + filter state (synced to URL)
   type BookingQuickView = "all" | "needs-attention" | "pending-edits" | "arrivals-today" | "departures-today" | "in-house" | "upcoming" | "balance-due" | "cancelled";
   const bookingQuickView = readParam("bqv", "all") as BookingQuickView;
@@ -1043,16 +1019,6 @@ export function BookingsPage() {
   // drop the quick view the desk was actually working with.
   const setBookingStatusFilter = (v: string) =>
     writeParams(v === "all" ? { bs: null } : { bs: v, bqv: null });
-
-  // FSO-10: Store quick views + filter state (synced to URL)
-  type StoreQuickView = "all" | "needs-action" | "placed" | "preparing" | "out-for-delivery" | "delivered-today" | "add-to-bill" | "payment-pending" | "cancelled";
-  const storeQuickView = readParam("sqv", "all") as StoreQuickView;
-  const setStoreQuickView = (v: StoreQuickView) => writeParams({ sqv: v === "all" ? null : v, ss: null });
-  const storeSearch = readParam("sq", "");
-  const setStoreSearch = (v: string) => writeParams({ sq: v || null });
-  const storeStatusFilter = readParam("ss", "all");
-  const setStoreStatusFilter = (v: string) =>
-    writeParams(v === "all" ? { ss: null } : { ss: v, sqv: null });
 
   // FSO-08: Booking advanced filter state (synced to URL)
   const bDateBasis = readParam("bdb", "stay") as "stay" | "arrival" | "departure" | "created";
@@ -1077,117 +1043,24 @@ export function BookingsPage() {
   const setBDiscount = (v: string) => writeParams({ bd: v || null });
   const [showBookingFilters, setShowBookingFilters] = useState(false);
 
-  // FSO-12: Store advanced filter state (synced to URL)
-  const sDateFrom = readParam("sdf", "");
-  const setSDateFrom = (v: string) => writeParams({ sdf: v || null });
-  const sDateTo = readParam("sdt", "");
-  const setSDateTo = (v: string) => writeParams({ sdt: v || null });
-  const sRoom = readParam("sr", "");
-  const setSRoom = (v: string) => writeParams({ sr: v || null });
-  const sPaymentMethod = readParam("spm", "");
-  const setSPaymentMethod = (v: string) => writeParams({ spm: v || null });
-  const sBilling = readParam("sbl", "");
-  const setSBilling = (v: string) => writeParams({ sbl: v || null });
-  const sBilled = readParam("sbd", "");
-  const setSBilled = (v: string) => writeParams({ sbd: v || null });
-  const sPayProof = readParam("spp", "");
-  const setSPayProof = (v: string) => writeParams({ spp: v || null });
-  const [showStoreFilters, setShowStoreFilters] = useState(false);
   const [pageSize, setPageSize] = useState<number>(25);
   const [bookingPage, setBookingPage] = useState<number>(1);
-  const [storePage, setStorePage] = useState<number>(1);
-  const [quickAdvancingOrderId, setQuickAdvancingOrderId] = useState<string | null>(null);
   const [earlyCheckInToggle, setEarlyCheckInToggle] = useState<{ bookingId: string; open: boolean } | null>(null);
   const [discountToggle, setDiscountToggle] = useState<{ bookingId: string; open: boolean } | null>(null);
   const [showCreateStoreOrderModal, setShowCreateStoreOrderModal] = useState(false);
   const [createStoreOrderBooking, setCreateStoreOrderBooking] = useState<Booking | null>(null);
-  const [storePaymentModal, setStorePaymentModal] = useState<{
-    order: StoreOrder;
-    mode: StoreOrderPaymentModalMode;
-    targetStatus: "confirmed" | "delivered";
-  } | null>(null);
-  const [isConfirmingStorePayment, setIsConfirmingStorePayment] = useState(false);
 
-  const getStorePaymentLabel = (methodKey: string) => {
-    const matched = paymentMethods.find((entry) => entry.method.trim() === methodKey);
-    if (matched?.label) return matched.label;
-    if (methodKey === "add-to-bill") return "Room Bill";
-    if (methodKey === "cod") return "Cash on Delivery";
-    return methodKey;
-  };
-
-  const getStoreOrderRequiredModal = (
-    order: StoreOrder,
-    nextStatus: StoreOrder["status"]
-  ): { mode: StoreOrderPaymentModalMode; targetStatus: "confirmed" | "delivered" } | null => {
-    const total = Number(order.totalAmount || 0);
-    if (total <= 0) return null;
-
-    if (nextStatus === "delivered" && order.paymentMethod === "cod") {
-      return { mode: "cod-deliver", targetStatus: "delivered" };
-    }
-
-    if (
-      (nextStatus === "confirmed" || nextStatus === "delivered") &&
-      !order.paymentReferenceNumber &&
-      doesStorePaymentMethodRequireReference(order.paymentMethod, paymentMethods)
-    ) {
-      return { mode: "reference-confirm", targetStatus: nextStatus };
-    }
-
-    return null;
-  };
-
-  const handleConfirmStorePaymentModal = async (payload: StoreOrderPaymentConfirmationPayload) => {
-    if (!storePaymentModal) return;
-    const { order, mode, targetStatus } = storePaymentModal;
-    setIsConfirmingStorePayment(true);
-    try {
-      await updateStoreOrderStatus(order.id, targetStatus, "", payload);
-
-      const nowIso = new Date().toISOString();
-      const cashChange = mode === "cod-deliver" && typeof payload.amountReceived === "number"
-        ? Math.max(0, Math.round((payload.amountReceived - Number(order.totalAmount || 0)) * 100) / 100)
-        : null;
-
-      setSelectedOrder((prev: any) => {
-        if (!prev || prev.id !== order.id) return prev;
-        return {
-          ...prev,
-          status: targetStatus,
-          ...(targetStatus === "delivered" ? { deliveredAt: nowIso } : {}),
-          ...(mode === "cod-deliver"
-            ? {
-                cashAmountReceived: payload.amountReceived ?? null,
-                cashChangeAmount: cashChange,
-                paymentConfirmedAt: nowIso
-              }
-            : {}),
-          ...(payload.paymentReferenceNumber
-            ? {
-                paymentReferenceNumber: payload.paymentReferenceNumber,
-                paymentConfirmedAt: nowIso
-              }
-            : {})
-        };
-      });
-
-      if (mode === "cod-deliver") {
-        const changeNote = cashChange && cashChange > 0
-          ? ` Received ${formatPrice(payload.amountReceived || 0)} · Change: ${formatPrice(cashChange)}.`
-          : " Exact cash received.";
-        toast.success("Cash payment confirmed & delivered", `${order.orderRef} marked delivered.${changeNote}`);
-      } else if (targetStatus === "delivered") {
-        toast.success("Payment verified & delivered", `${order.orderRef} delivered with ref ${payload.paymentReferenceNumber}.`);
-      } else {
-        toast.success("Order confirmed", `${order.orderRef} confirmed with payment ref ${payload.paymentReferenceNumber}.`);
-      }
-
-      setStorePaymentModal(null);
-    } finally {
-      setIsConfirmingStorePayment(false);
-    }
-  };
+  // Redirect legacy `/bookings?tab=store...` (or `?orderId=` / `?orderRef=`) links to `/store`.
+  useEffect(() => {
+    const tab = searchParams.get("tab");
+    const orderId = searchParams.get("orderId");
+    const orderRef = searchParams.get("orderRef");
+    if (tab !== "store" && !orderId && !orderRef) return;
+    const next = new URLSearchParams(searchParams);
+    next.delete("tab");
+    const qs = next.toString();
+    navigate(qs ? `/store?${qs}` : "/store", { replace: true });
+  }, [searchParams, navigate]);
 
   // Per FSO-13 (2026-11-23): a filter RESET must go through ONE
   // `writeParams` call.
@@ -1211,12 +1084,6 @@ export function BookingsPage() {
   // reach it), without touching the quick view or the search box.
   const clearBookingAdvancedFilters = () =>
     writeParams(clearFilterParams(BOOKING_ADVANCED_FILTER_PARAM_KEYS));
-
-  const clearStoreFilters = () =>
-    writeParams(clearFilterParams(STORE_FILTER_PARAM_KEYS));
-
-  const clearStoreAdvancedFilters = () =>
-    writeParams(clearFilterParams(STORE_ADVANCED_FILTER_PARAM_KEYS));
 
   // Booking Drawer States
   const [selectedBooking, setSelectedBooking] = useState<Booking | null>(null);
@@ -1285,21 +1152,7 @@ export function BookingsPage() {
     if (filter && filterToQv[filter] && !searchParams.get("bqv")) {
       return void writeParams({ bqv: filterToQv[filter], filter: null });
     }
-    // Migrate legacy `orderRef` param to canonical `sq` param
-    const orderRef = searchParams.get("orderRef");
-    if (orderRef && !searchParams.get("sq")) {
-      return void writeParams({ sq: orderRef, orderRef: null });
-    }
-    // Open store order drawer from deep-link
-    const orderId = searchParams.get("orderId");
-    if (orderId) {
-      const match = storeOrders.find((order) => order.id === orderId);
-      if (match) {
-        setSelectedOrder(match);
-        setIsOrderDrawerOpen(true);
-      }
-    }
-  }, [searchParams, storeOrders]);
+  }, [searchParams]);
 
   const processedDeepLinkRef = useRef<string | null>(null);
   useEffect(() => {
@@ -1368,10 +1221,6 @@ export function BookingsPage() {
       setSelectedBooking(fresh);
     }
   }, [bookings, selectedBooking?.id]);
-
-  // Store Order Drawer States
-  const [selectedOrder, setSelectedOrder] = useState<any | null>(null);
-  const [isOrderDrawerOpen, setIsOrderDrawerOpen] = useState(false);
 
   // Payment Form States
   const [showRecordPaymentModal, setShowRecordPaymentModal] = useState(false);
@@ -2788,30 +2637,6 @@ export function BookingsPage() {
     }
   };
 
-  // FSO-10/11: Store quick-view predicates
-  const storeQuickViewPredicate = (order: any, qv: StoreQuickView): boolean => {
-    switch (qv) {
-      case "needs-action":
-        return order.status === "placed" || (order.paymentProofUrl && order.status === "payment-uploaded");
-      case "placed":
-        return order.status === "placed";
-      case "preparing":
-        return order.status === "confirmed";
-      case "out-for-delivery":
-        return order.status === "out-for-delivery";
-      case "delivered-today":
-        return order.status === "delivered" && (order.deliveredAt || "").startsWith(today);
-      case "add-to-bill":
-        return order.status === "delivered" && !order.billedToRoom;
-      case "payment-pending":
-        return order.paymentProofUrl && order.status === "payment-uploaded";
-      case "cancelled":
-        return order.status === "cancelled";
-      default:
-        return true;
-    }
-  };
-
   // FSO-05: Sort — actionable/attention first, then by nearest stay/order time
   const bookingSortScore = (booking: Booking): number => {
     if (bookingQuickViewPredicate(booking, "needs-attention")) return 0;
@@ -3175,143 +3000,6 @@ export function BookingsPage() {
     openBookingDrawer(row);
   };
 
-  // Store Columns
-  const storeColumns: Array<DataTableColumn<any>> = [
-    {
-      key: "orderRef",
-      header: "Order Ref",
-      render: (row) => (
-        <span className="inline-flex items-center gap-1.5">
-          {row.orderRef}
-          {row.isTestData && (
-            <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-amber-700">TEST</span>
-          )}
-        </span>
-      )
-    },
-    {
-      key: "roomNumber",
-      header: "Room",
-      render: (row) => {
-        if (row.roomNumber === "WALK-IN" || row.roomId === "walk-in") {
-          return (
-            <span className="inline-flex items-center rounded-full bg-gray-100 px-2 py-0.5 text-[10px] font-bold text-gray-700">
-              Walk-in
-            </span>
-          );
-        }
-        const linkedBooking = bookings.find(
-          (b) => (row.bookingId && b.id === row.bookingId)
-            || (b.roomNumber === row.roomNumber && ["checked-in", "confirmed", "payment-confirmed"].includes(b.status))
-        );
-        if (!linkedBooking) {
-          return <span>{row.roomNumber}</span>;
-        }
-        return (
-          <button
-            type="button"
-            data-testid={`store-jump-booking-${row.orderRef}`}
-            onClick={(e) => {
-              e.stopPropagation();
-              setActiveMainTab("bookings");
-              openBookingDrawer(linkedBooking);
-            }}
-            title={`Open booking ${linkedBooking.bookingRef}`}
-            className="inline-flex min-h-[36px] items-center gap-1 font-semibold text-primary hover:underline"
-          >
-            Room {row.roomNumber}
-          </button>
-        );
-      }
-    },
-    { key: "guestName", header: "Guest" },
-    {
-      key: "itemsSummary",
-      header: "Items Ordered",
-      render: (row) => (
-        <span className="text-xs text-gray-500">
-          {row.items.map((i: any) => `${i.name} x${i.quantity}`).join(", ")}
-        </span>
-      )
-    },
-    {
-      key: "totalAmount",
-      header: "Total",
-      align: "end",
-      render: (row) => <strong className="font-bold">{formatPrice(row.totalAmount)}</strong>
-    },
-    {
-      key: "status",
-      header: "Status",
-      render: (row) => (
-        <StatusBadge 
-          label={row.status.replace("-", " ")} 
-          status={row.status === "delivered" ? "confirmed" : row.status === "cancelled" ? "dirty" : "pending"} 
-        />
-      )
-    },
-    {
-      key: "action",
-      header: "Actions",
-      align: "end",
-      render: (row) => {
-        const nextAction = getNextStoreOrderAction(row.status);
-        const isAdvancing = quickAdvancingOrderId === row.id;
-        return (
-          <div className="inline-flex items-center gap-1.5">
-            {nextAction && (
-              <button
-                type="button"
-                data-testid={`store-quick-advance-${row.orderRef}`}
-                disabled={isAdvancing}
-                onClick={async (e) => {
-                  e.stopPropagation();
-                  const modalSpec = getStoreOrderRequiredModal(row, nextAction.nextStatus);
-                  if (modalSpec) {
-                    setStorePaymentModal({ order: row, ...modalSpec });
-                    return;
-                  }
-                  setQuickAdvancingOrderId(row.id);
-                  try {
-                    await updateStoreOrderStatus(row.id, nextAction.nextStatus);
-                    if (nextAction.nextStatus === "delivered" && row.paymentMethod === "add-to-bill" && row.bookingId) {
-                      toast.success(
-                        "Order delivered & billed to folio",
-                        `${row.orderRef} (${formatPrice(row.totalAmount)}) was automatically added to Room ${row.roomNumber}'s folio.`
-                      );
-                    } else {
-                      toast.success("Order updated", `${row.orderRef} marked ${nextAction.nextStatus.replace(/-/g, " ")}.`);
-                    }
-                  } catch (error) {
-                    toast.error("Could not update order", error instanceof Error ? error.message : String(error));
-                  } finally {
-                    setQuickAdvancingOrderId(null);
-                  }
-                }}
-                className="min-h-[36px] px-3 inline-flex items-center gap-1 rounded-lg bg-primary hover:bg-primary-dark text-xs font-semibold text-white transition disabled:opacity-50"
-              >
-                {isAdvancing ? <Loader2 size={12} className="animate-spin" /> : null}
-                {nextAction.label}
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                setSelectedOrder(row);
-                setIsOrderDrawerOpen(true);
-              }}
-              className="min-h-[36px] px-3.5 inline-flex items-center gap-1 rounded-lg bg-gray-100 hover:bg-gray-200 text-xs font-semibold text-gray-700 transition"
-            >
-              <Eye size={12} />
-              Details
-            </button>
-          </div>
-        );
-      }
-    }
-  ];
-
   const isBookingPaid = (row: Booking) => {
     const paid = (row.onsitePayments ?? []).reduce((sum, p) => sum + (p.amount || 0), 0);
     return paid >= row.totalPrice && row.totalPrice > 0;
@@ -3482,80 +3170,6 @@ export function BookingsPage() {
       </div>
     </div>
     );
-  };
-
-  const renderOrderCard = (row: any) => (
-    <div className="space-y-2">
-      <div className="flex items-center justify-between gap-2">
-        <span className="inline-flex items-center gap-1.5">
-          <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-gray-700">
-            REF: {row.orderRef}
-          </span>
-          {row.isTestData && (
-            <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-amber-700">TEST</span>
-          )}
-        </span>
-        <StatusBadge
-          label={row.status.replace("-", " ")}
-          status={row.status === "delivered" ? "confirmed" : row.status === "cancelled" ? "dirty" : "pending"}
-        />
-      </div>
-      <p className="text-base font-bold text-gray-900">{row.guestName}</p>
-      <p className="flex items-center gap-1 text-xs text-gray-600">
-        <BedDouble size={12} className="text-gray-400" aria-hidden="true" />
-        Room {row.roomNumber}
-      </p>
-      <p className="line-clamp-2 text-xs text-gray-500">
-        {row.items.map((i: any) => `${i.quantity}x ${i.name}`).join(", ")}
-      </p>
-      <p className="text-lg font-bold text-primary-dark">{formatPrice(row.totalAmount)}</p>
-    </div>
-  );
-
-  // FSO-12/13: Store advanced filter predicates
-  const matchesStoreAdvanced = (order: any): boolean => {
-    if (sRoom && order.roomNumber !== sRoom) return false;
-    if (sPaymentMethod && order.paymentMethod !== sPaymentMethod) return false;
-    if (sBilling === "direct" && order.paymentMethod === "add-to-bill") return false;
-    if (sBilling === "add-to-bill" && order.paymentMethod !== "add-to-bill") return false;
-    if (sBilled === "billed" && !order.isBilled) return false;
-    if (sBilled === "unbilled" && order.isBilled) return false;
-    if (sPayProof === "uploaded" && !order.paymentProofUrl) return false;
-    if (sPayProof === "verified" && order.status !== "payment-confirmed") return false;
-    if (sDateFrom && (order.createdAt || "") < sDateFrom) return false;
-    if (sDateTo && (order.createdAt || "") > sDateTo) return false;
-    return true;
-  };
-
-  // FSO-04/10: Combined filtered + sorted store orders
-  const filteredOrders = useMemo(() => {
-    let rows = storeOrders.filter((order) => {
-      const s = storeSearch.toLowerCase().trim();
-      const matchesSearch = !s || (
-        order.guestName?.toLowerCase().includes(s) ||
-        order.orderRef?.toLowerCase().includes(s) ||
-        order.roomNumber?.includes(s) ||
-        (order.bookingId || "").toLowerCase().includes(s) ||
-        (order.notes || "").toLowerCase().includes(s) ||
-        (order.items || []).some((i: any) => (i.name || "").toLowerCase().includes(s))
-      );
-      const matchesStatus = storeStatusFilter === "all" || order.status === storeStatusFilter;
-      const matchesQV = storeQuickView === "all" || storeQuickViewPredicate(order, storeQuickView);
-      const matchesAdvanced = matchesStoreAdvanced(order);
-      return matchesSearch && matchesStatus && matchesQV && matchesAdvanced;
-    });
-    rows.sort((a: any, b: any) => {
-      const aAction = storeQuickViewPredicate(a, "needs-action") ? 0 : 1;
-      const bAction = storeQuickViewPredicate(b, "needs-action") ? 0 : 1;
-      if (aAction !== bAction) return aAction - bAction;
-      return (b.createdAt || "").localeCompare(a.createdAt || "");
-    });
-    return rows;
-  }, [storeOrders, storeSearch, storeStatusFilter, storeQuickView, sRoom, sPaymentMethod, sBilling, sBilled, sPayProof, sDateFrom, sDateTo]);
-
-  const handleOrderRowClick = (row: any) => {
-    setSelectedOrder(row);
-    setIsOrderDrawerOpen(true);
   };
 
   const handleStatusTransition = (status: Booking["status"]) => {
@@ -3962,24 +3576,6 @@ export function BookingsPage() {
     });
     setVerifySuccessError(null);
     setVerifySuccess(null);
-  };
-
-  const handleCancelOrder = async (reason: string) => {
-    if (!selectedOrder) return;
-    // Per QA §3.7 (2026-10-26): the transition is a SERVER call now,
-    // so it can be REFUSED (a delivered order already holds its cash
-    // tender, and that is a refund, not a cancellation). The drawer
-    // only shows the cancelled state once the server has accepted it,
-    // and a refusal has to reach the desk as a message rather than an
-    // unhandled rejection.
-    try {
-      await updateStoreOrderStatus(selectedOrder.id, "cancelled", reason);
-      setSelectedOrder((prev: any) => prev ? { ...prev, status: "cancelled", cancellationReason: reason } : null);
-      toast.success("Order cancelled", reason ? `Reason: ${reason}` : `Order ${selectedOrder.orderRef} cancelled.`);
-      setShowOrderCancelForm(false);
-    } catch (error) {
-      toast.error("Could not cancel the order", error instanceof Error ? error.message : String(error));
-    }
   };
 
   const getStayDates = (booking: Booking) => {
@@ -6468,107 +6064,55 @@ export function BookingsPage() {
     );
   };
 
-  const activeQuickView = activeMainTab === "bookings" ? bookingQuickView : storeQuickView;
-  const totalCount = activeMainTab === "bookings" ? bookings.length : storeOrders.length;
-  const resultCount = activeMainTab === "bookings" ? filteredRows.length : filteredOrders.length;
+  const activeQuickView = bookingQuickView;
+  const totalCount = bookings.length;
+  const resultCount = filteredRows.length;
 
-  // Shared quick-view definitions for rendering chips
   const bookingQuickViews: { id: BookingQuickView; label: string; desc: string }[] = [
     { id: "all", label: "All bookings", desc: "All reservations" },
-    { id: "needs-attention", label: "Needs attention", desc: "Actionable records" },
-    { id: "pending-edits", label: "Pending edits", desc: "Awaiting admin approval" },
+    { id: "needs-attention", label: "Needs attention", desc: "Action required" },
+    { id: "pending-edits", label: "Pending edits", desc: "Awaiting staff review" },
     { id: "arrivals-today", label: "Arrivals today", desc: "Checking in today" },
     { id: "departures-today", label: "Departures today", desc: "Checking out today" },
-    { id: "in-house", label: "In house", desc: "Currently checked in" },
-    { id: "upcoming", label: "Upcoming", desc: "Future arrivals" },
-    { id: "balance-due", label: "Balance due", desc: "Outstanding folio" },
+    { id: "in-house", label: "In-house", desc: "Currently staying" },
+    { id: "upcoming", label: "Upcoming", desc: "Future confirmed stays" },
+    { id: "balance-due", label: "Balance due", desc: "Unpaid balance" },
     { id: "cancelled", label: "Cancelled", desc: "Cancelled reservations" }
   ];
 
-  const storeQuickViews: { id: StoreQuickView; label: string; desc: string }[] = [
-    { id: "all", label: "All orders", desc: "All store orders" },
-    { id: "needs-action", label: "Needs action", desc: "Requires attention" },
-    { id: "placed", label: "Placed", desc: "Awaiting confirmation" },
-    { id: "preparing", label: "Preparing", desc: "Confirmed, in progress" },
-    { id: "out-for-delivery", label: "Out for delivery", desc: "On the way" },
-    { id: "delivered-today", label: "Delivered today", desc: "Completed today" },
-    { id: "add-to-bill", label: "Add to room bill", desc: "Not yet billed" },
-    { id: "payment-pending", label: "Payment pending", desc: "Proof uploaded" },
-    { id: "cancelled", label: "Cancelled", desc: "Cancelled orders" }
-  ];
-
-  const quickViewCount = (qvId: string, tab: "bookings" | "store"): number => {
-    if (tab === "bookings") {
-      return qvId === "all" ? bookings.length : bookings.filter((b) => bookingQuickViewPredicate(b, qvId as BookingQuickView)).length;
-    }
-    return qvId === "all" ? storeOrders.length : storeOrders.filter((o) => storeQuickViewPredicate(o, qvId as StoreQuickView)).length;
-  };
+  const quickViewCount = (qvId: BookingQuickView): number =>
+    qvId === "all" ? bookings.length : bookings.filter((b) => bookingQuickViewPredicate(b, qvId)).length;
 
   // FSO-02: Build active chips from current filter state
   interface Chip { id: string; label: string; onRemove: () => void; }
   const activeChips: Chip[] = [];
-  if (activeMainTab === "bookings") {
-    if (bookingQuickView !== "all") {
-      const def = bookingQuickViews.find((q) => q.id === bookingQuickView);
-      activeChips.push({ id: `qv-${bookingQuickView}`, label: def?.label || bookingQuickView, onRemove: () => setBookingQuickView("all") });
-    }
-    if (bookingSearch) {
-      activeChips.push({ id: "search", label: `Search: "${bookingSearch}"`, onRemove: () => setBookingSearch("") });
-    }
-    if (bookingStatusFilter !== "all") {
-      // Per FSO-13 (2026-11-23): the chip reads the SAME label the
-      // dropdown shows ("Checked in"), not the raw URL value.
-      const statusLabel =
-        BOOKING_STATUS_FILTER_LABELS[bookingStatusFilter] || bookingStatusFilter;
-      activeChips.push({ id: "status", label: `Status: ${statusLabel}`, onRemove: () => setBookingStatusFilter("all") });
-    }
-    if (bPayState) activeChips.push({ id: "bPayState", label: `Payment: ${bPayState}`, onRemove: () => setBPayState("") });
-    if (bPaymentMethod) activeChips.push({ id: "bPaymentMethod", label: `Method: ${bPaymentMethod}`, onRemove: () => setBPaymentMethod("") });
-    if (bRoom) activeChips.push({ id: "bRoom", label: `Room: ${bRoom}`, onRemove: () => setBRoom("") });
-    if (bRoomType) activeChips.push({ id: "bRoomType", label: `Type: ${bRoomType}`, onRemove: () => setBRoomType("") });
-    if (bSource) {
-      // Render the configured label, not the raw key, per NBS-09.
-      const sourceLabel = (bookingSources || []).find((s) => s.source === bSource)?.label || bSource;
-      activeChips.push({ id: "bSource", label: `Source: ${sourceLabel}`, onRemove: () => setBSource("") });
-    }
-    if (bCorp) activeChips.push({ id: "bCorp", label: bCorp === "yes" ? "Corporate" : "Non-corporate", onRemove: () => setBCorp("") });
-    if (bDiscount) activeChips.push({ id: "bDiscount", label: bDiscount === "yes" ? "With discount" : "No discount", onRemove: () => setBDiscount("") });
-    if (bDateFrom || bDateTo) activeChips.push({ id: "bDate", label: `Dates: ${bDateFrom || "any"} – ${bDateTo || "any"}`, onRemove: () => writeParams({ bdf: null, bdt: null }) });
-  } else {
-    if (storeQuickView !== "all") {
-      const def = storeQuickViews.find((q) => q.id === storeQuickView);
-      activeChips.push({ id: `qv-${storeQuickView}`, label: def?.label || storeQuickView, onRemove: () => setStoreQuickView("all") });
-    }
-    if (storeSearch) {
-      activeChips.push({ id: "search", label: `Search: "${storeSearch}"`, onRemove: () => setStoreSearch("") });
-    }
-    if (storeStatusFilter !== "all") {
-      const storeStatusLabel =
-        STORE_ORDER_STATUS_FILTER_OPTIONS.find((o) => o.value === storeStatusFilter)?.label ||
-        storeStatusFilter;
-      activeChips.push({ id: "status", label: `Status: ${storeStatusLabel}`, onRemove: () => setStoreStatusFilter("all") });
-    }
-    if (sRoom) activeChips.push({ id: "sRoom", label: `Room: ${sRoom}`, onRemove: () => setSRoom("") });
-    if (sPaymentMethod) activeChips.push({ id: "sPaymentMethod", label: `Method: ${sPaymentMethod}`, onRemove: () => setSPaymentMethod("") });
-    if (sBilling) activeChips.push({ id: "sBilling", label: sBilling === "direct" ? "Direct pay" : "Add to bill", onRemove: () => setSBilling("") });
-    if (sBilled) activeChips.push({ id: "sBilled", label: sBilled === "billed" ? "Billed" : "Unbilled", onRemove: () => setSBilled("") });
-    if (sPayProof) activeChips.push({ id: "sPayProof", label: `Proof: ${sPayProof}`, onRemove: () => setSPayProof("") });
-    if (sDateFrom || sDateTo) activeChips.push({ id: "sDate", label: `Dates: ${sDateFrom || "any"} – ${sDateTo || "any"}`, onRemove: () => writeParams({ sdf: null, sdt: null }) });
+  if (bookingQuickView !== "all") {
+    const def = bookingQuickViews.find((q) => q.id === bookingQuickView);
+    activeChips.push({ id: `qv-${bookingQuickView}`, label: def?.label || bookingQuickView, onRemove: () => setBookingQuickView("all") });
   }
+  if (bookingSearch) {
+    activeChips.push({ id: "search", label: `Search: "${bookingSearch}"`, onRemove: () => setBookingSearch("") });
+  }
+  if (bookingStatusFilter !== "all") {
+    const statusLabel = BOOKING_STATUS_FILTER_LABELS[bookingStatusFilter] || bookingStatusFilter;
+    activeChips.push({ id: "status", label: `Status: ${statusLabel}`, onRemove: () => setBookingStatusFilter("all") });
+  }
+  if (bPayState) activeChips.push({ id: "bPayState", label: `Payment: ${bPayState}`, onRemove: () => setBPayState("") });
+  if (bPaymentMethod) activeChips.push({ id: "bPaymentMethod", label: `Method: ${bPaymentMethod}`, onRemove: () => setBPaymentMethod("") });
+  if (bRoom) activeChips.push({ id: "bRoom", label: `Room: ${bRoom}`, onRemove: () => setBRoom("") });
+  if (bRoomType) activeChips.push({ id: "bRoomType", label: `Type: ${bRoomType}`, onRemove: () => setBRoomType("") });
+  if (bSource) {
+    const sourceLabel = (bookingSources || []).find((s) => s.source === bSource)?.label || bSource;
+    activeChips.push({ id: "bSource", label: `Source: ${sourceLabel}`, onRemove: () => setBSource("") });
+  }
+  if (bCorp) activeChips.push({ id: "bCorp", label: bCorp === "yes" ? "Corporate" : "Non-corporate", onRemove: () => setBCorp("") });
+  if (bDiscount) activeChips.push({ id: "bDiscount", label: bDiscount === "yes" ? "With discount" : "No discount", onRemove: () => setBDiscount("") });
+  if (bDateFrom || bDateTo) activeChips.push({ id: "bDate", label: `Dates: ${bDateFrom || "any"} – ${bDateTo || "any"}`, onRemove: () => writeParams({ bdf: null, bdt: null }) });
 
-  const advancedCount = activeMainTab === "bookings"
-    ? [bookingStatusFilter !== "all" ? bookingStatusFilter : "", bPayState, bPaymentMethod, bRoom, bRoomType, bSource, bCorp, bDiscount, bDateFrom || bDateTo ? "dates" : ""].filter(Boolean).length
-    : [storeStatusFilter !== "all" ? storeStatusFilter : "", sRoom, sPaymentMethod, sBilling, sBilled, sPayProof, sDateFrom || sDateTo ? "dates" : ""].filter(Boolean).length;
+  const advancedCount = [bookingStatusFilter !== "all" ? bookingStatusFilter : "", bPayState, bPaymentMethod, bRoom, bRoomType, bSource, bCorp, bDiscount, bDateFrom || bDateTo ? "dates" : ""].filter(Boolean).length;
 
-  const currentQVs = activeMainTab === "bookings" ? bookingQuickViews : storeQuickViews;
-  const setQV = activeMainTab === "bookings" ? setBookingQuickView : setStoreQuickView;
-
-  const activeStoreOrderCount = useMemo(
-    () => storeOrders.filter((o) => (
-      o.status === "placed" || o.status === "confirmed" || o.status === "out-for-delivery"
-    )).length,
-    [storeOrders]
-  );
+  const currentQVs = bookingQuickViews;
+  const setQV = setBookingQuickView;
 
   // Keep MRB parent + expanded child rows atomic across pagination boundaries
   // so expanding a reservation never splits its rooms across two pages or
@@ -6596,25 +6140,12 @@ export function BookingsPage() {
     [bookingPaginationGroups, safeBookingPage, pageSize]
   );
 
-  const storeTotalPages = Math.max(1, Math.ceil(filteredOrders.length / pageSize));
-  const safeStorePage = Math.min(storePage, storeTotalPages);
-  const paginatedStoreOrders = useMemo(
-    () => filteredOrders.slice((safeStorePage - 1) * pageSize, safeStorePage * pageSize),
-    [filteredOrders, safeStorePage, pageSize]
-  );
-
   const handleExportFilteredCsv = () => {
     const stamp = new Date().toISOString().slice(0, 10);
-    if (activeMainTab === "bookings") {
-      const flatBookings = groupedRows.filter((r) => r.listRowKind !== "reservation");
-      const csv = buildBookingsCsv(flatBookings);
-      triggerCsvDownload(csv, `bookings-${stamp}.csv`);
-      toast.success("CSV exported", `Downloaded ${flatBookings.length} booking${flatBookings.length === 1 ? "" : "s"}.`);
-    } else {
-      const csv = buildStoreOrdersCsv(filteredOrders);
-      triggerCsvDownload(csv, `store-orders-${stamp}.csv`);
-      toast.success("CSV exported", `Downloaded ${filteredOrders.length} store order${filteredOrders.length === 1 ? "" : "s"}.`);
-    }
+    const flatBookings = groupedRows.filter((r) => r.listRowKind !== "reservation");
+    const csv = buildBookingsCsv(flatBookings);
+    triggerCsvDownload(csv, `bookings-${stamp}.csv`);
+    toast.success("CSV exported", `Downloaded ${flatBookings.length} booking${flatBookings.length === 1 ? "" : "s"}.`);
   };
 
   return (
@@ -6622,8 +6153,8 @@ export function BookingsPage() {
       <div className="space-y-8 font-body">
         <header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="font-heading text-3xl text-gray-950 lowercase font-medium">bookings & store orders</h1>
-          <p className="text-xs text-gray-500 mt-1">Review active room check-ins, record onsite charges, and process walk-ins and minibar deliveries.</p>
+          <h1 className="font-heading text-3xl text-gray-950 lowercase font-medium">bookings</h1>
+          <p className="text-xs text-gray-500 mt-1">Review active room check-ins, record onsite charges, and manage walk-in and online reservations.</p>
         </div>
         {testRuns.filter(r => r.status === "active").length > 0 && (
           <div className="col-span-full rounded-lg bg-amber-50 border border-amber-300 px-4 py-3 text-xs text-amber-900 flex items-center gap-2.5">
@@ -6645,7 +6176,6 @@ export function BookingsPage() {
             </span>
           </div>
         )}
-        {activeMainTab === "bookings" && (
           <button
             onClick={() => {
               setPriceOverride("");
@@ -6667,70 +6197,14 @@ export function BookingsPage() {
             <Plus size={16} />
             New Booking
           </button>
-        )}
-        {activeMainTab === "store" && (
-          <button
-            type="button"
-            data-testid="new-store-order-btn"
-            onClick={() => {
-              setCreateStoreOrderBooking(null);
-              setShowCreateStoreOrderModal(true);
-            }}
-            className="min-h-[44px] px-5 inline-flex items-center justify-center gap-1.5 rounded-lg bg-primary hover:bg-primary-dark active:scale-[0.98] text-sm font-semibold text-white shadow-sm transition"
-          >
-            <Plus size={16} />
-            New Store Order
-          </button>
-        )}
       </header>
-
-      {/* FSO-01: Main navigation tabs */}
-      <div className="flex gap-2 border-b border-gray-200 pb-3">
-        <button
-          type="button"
-          data-testid="tab-room-reservations"
-          onClick={() => setActiveMainTab("bookings")}
-          className={`min-h-[44px] px-4 py-1.5 rounded-lg text-xs font-bold transition ${
-            activeMainTab === "bookings"
-              ? "bg-primary text-white shadow-sm"
-              : "text-gray-650 hover:bg-gray-150 hover:text-gray-900"
-          }`}
-        >
-          Room Reservations
-        </button>
-        <button
-          type="button"
-          data-testid="tab-store-orders"
-          onClick={() => setActiveMainTab("store")}
-          className={`min-h-[44px] px-4 py-1.5 rounded-lg text-xs font-bold transition inline-flex items-center gap-1.5 ${
-            activeMainTab === "store"
-              ? "bg-primary text-white shadow-sm"
-              : "text-gray-650 hover:bg-gray-150 hover:text-gray-900"
-          }`}
-        >
-          <ShoppingBag size={14} />
-          Spark Essentials Orders
-          {activeStoreOrderCount > 0 && (
-            <span
-              data-testid="store-orders-tab-badge"
-              className={`ml-0.5 inline-flex min-w-[20px] items-center justify-center rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none ${
-                activeMainTab === "store"
-                  ? "bg-white/25 text-white"
-                  : "bg-amber-100 text-amber-800"
-              }`}
-            >
-              {activeStoreOrderCount}
-            </span>
-          )}
-        </button>
-      </div>
 
       {/* FSO-01/06/10: Quick-view chips (horizontally scrollable on mobile, compact on desktop) */}
       <div className="overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0">
         <div className="flex items-center gap-1.5 pb-1 sm:flex-wrap sm:pb-0" role="tablist" aria-label="Quick views">
           {currentQVs.map((qv) => {
             const active = activeQuickView === qv.id;
-            const count = quickViewCount(qv.id, activeMainTab);
+            const count = quickViewCount(qv.id);
             return (
               <button
                 key={qv.id}
@@ -6759,9 +6233,9 @@ export function BookingsPage() {
         <div className="relative flex-1">
           <input
             type="text"
-            placeholder={activeMainTab === "bookings" ? "Search by guest, ref, room, email, payment ref..." : "Search by guest, ref, room, item, booking ref..."}
-            value={activeMainTab === "bookings" ? bookingSearch : storeSearch}
-            onChange={(e) => { const v = e.target.value; if (activeMainTab === "bookings") setBookingSearch(v); else setStoreSearch(v); }}
+            placeholder="Search by guest, ref, room, email, payment ref..."
+            value={bookingSearch}
+            onChange={(e) => setBookingSearch(e.target.value)}
             className="min-h-[44px] w-full rounded-lg border border-gray-250 bg-gray-50/50 py-2 pl-9 pr-3 text-sm outline-none transition focus:border-primary focus:bg-white"
           />
           <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
@@ -6786,24 +6260,15 @@ export function BookingsPage() {
               parameter, so they can never disagree. */}
           <label className="hidden sm:block">
             <span className="sr-only">
-              {activeMainTab === "bookings" ? "Booking status" : "Order status"}
+              Booking status
             </span>
             <select
-              value={activeMainTab === "bookings" ? bookingStatusFilter : storeStatusFilter}
-              onChange={(e) => {
-                const v = e.target.value;
-                if (activeMainTab === "bookings") setBookingStatusFilter(v);
-                else setStoreStatusFilter(v);
-              }}
+              value={bookingStatusFilter}
+              onChange={(e) => setBookingStatusFilter(e.target.value)}
               className="min-h-[44px] rounded-lg border border-gray-250 bg-white px-2 text-xs font-semibold text-gray-700 outline-none transition hover:bg-gray-50 focus:border-primary"
             >
-              <option value="all">
-                {activeMainTab === "bookings" ? "All statuses" : "All statuses"}
-              </option>
-              {(activeMainTab === "bookings"
-                ? BOOKING_STATUS_FILTER_OPTIONS
-                : STORE_ORDER_STATUS_FILTER_OPTIONS
-              ).map((opt) => (
+              <option value="all">All statuses</option>
+              {BOOKING_STATUS_FILTER_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
                   {opt.label}
                 </option>
@@ -6812,10 +6277,10 @@ export function BookingsPage() {
           </label>
           <button
             type="button"
-            onClick={() => { if (activeMainTab === "bookings") setShowBookingFilters(true); else setShowStoreFilters(true); }}
+            onClick={() => setShowBookingFilters(true)}
             className="min-h-[44px] rounded-lg border border-gray-250 bg-white px-3 text-xs font-semibold text-gray-700 hover:bg-gray-50"
           >
-            {activeMainTab === "bookings" ? "Filters" : "Filters"}
+            Filters
             {advancedCount > 0 && ` (${advancedCount})`}
           </button>
           <button
@@ -6842,10 +6307,7 @@ export function BookingsPage() {
             // N calls inside one handler each rebuilt the query string
             // from the SAME stale snapshot, so the last one won and
             // every other filter stayed exactly where it was.
-            onClick={() => {
-              if (activeMainTab === "bookings") clearBookingFilters();
-              else clearStoreFilters();
-            }}
+            onClick={clearBookingFilters}
             disabled={activeChips.length === 0}
             className="min-h-[44px] rounded-lg border border-gray-250 bg-white px-3 text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-40"
           >
@@ -6974,83 +6436,6 @@ export function BookingsPage() {
         </div>
       )}
 
-      {/* FSO-12/15: Store advanced filters panel */}
-      {showStoreFilters && (
-        <div className="relative">
-          <div className="absolute left-0 right-0 z-20 rounded-xl border border-gray-200 bg-white p-5 shadow-lg">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500">Advanced filters — store orders</h3>
-              <button type="button" onClick={() => setShowStoreFilters(false)} className="min-h-[36px] rounded-lg border border-gray-250 px-3 text-xs font-semibold text-gray-600 hover:bg-gray-50">Close</button>
-            </div>
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {/* Per FSO-13 (2026-11-23): the order-status filter, same
-                  `ss` parameter as the toolbar dropdown. */}
-              <label className="flex flex-col gap-1 text-[10px] font-semibold text-gray-600">
-                Order status
-                <select value={storeStatusFilter} onChange={(e) => setStoreStatusFilter(e.target.value)} className="min-h-[36px] rounded-lg border border-gray-200 px-2 text-xs">
-                  <option value="all">All statuses</option>
-                  {STORE_ORDER_STATUS_FILTER_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>{opt.label}</option>
-                  ))}
-                </select>
-              </label>
-              <label className="flex flex-col gap-1 text-[10px] font-semibold text-gray-600">
-                From
-                <input type="date" value={sDateFrom} onChange={(e) => setSDateFrom(e.target.value)} className="min-h-[36px] rounded-lg border border-gray-200 px-2 text-xs" />
-              </label>
-              <label className="flex flex-col gap-1 text-[10px] font-semibold text-gray-600">
-                To
-                <input type="date" value={sDateTo} onChange={(e) => setSDateTo(e.target.value)} className="min-h-[36px] rounded-lg border border-gray-200 px-2 text-xs" />
-              </label>
-              <label className="flex flex-col gap-1 text-[10px] font-semibold text-gray-600">
-                Room
-                <select value={sRoom} onChange={(e) => setSRoom(e.target.value)} className="min-h-[36px] rounded-lg border border-gray-200 px-2 text-xs">
-                  <option value="">Any</option>
-                  {rooms.map((r: any) => <option key={r.id} value={r.roomNumber}>{r.roomNumber}</option>)}
-                </select>
-              </label>
-              <label className="flex flex-col gap-1 text-[10px] font-semibold text-gray-600">
-                Payment method
-                <select value={sPaymentMethod} onChange={(e) => setSPaymentMethod(e.target.value)} className="min-h-[36px] rounded-lg border border-gray-200 px-2 text-xs">
-                  <option value="">Any</option>
-                  {onsitePaymentMethodOptions.map((m: any) => <option key={m.method} value={m.method}>{m.label || m.method}</option>)}
-                </select>
-              </label>
-              <label className="flex flex-col gap-1 text-[10px] font-semibold text-gray-600">
-                Billing type
-                <select value={sBilling} onChange={(e) => setSBilling(e.target.value)} className="min-h-[36px] rounded-lg border border-gray-200 px-2 text-xs">
-                  <option value="">Any</option>
-                  <option value="direct">Direct pay</option>
-                  <option value="add-to-bill">Add to room bill</option>
-                </select>
-              </label>
-              <label className="flex flex-col gap-1 text-[10px] font-semibold text-gray-600">
-                Billed state
-                <select value={sBilled} onChange={(e) => setSBilled(e.target.value)} className="min-h-[36px] rounded-lg border border-gray-200 px-2 text-xs">
-                  <option value="">Any</option>
-                  <option value="billed">Billed to room</option>
-                  <option value="unbilled">Not yet billed</option>
-                </select>
-              </label>
-              <label className="flex flex-col gap-1 text-[10px] font-semibold text-gray-600">
-                Payment proof
-                <select value={sPayProof} onChange={(e) => setSPayProof(e.target.value)} className="min-h-[36px] rounded-lg border border-gray-200 px-2 text-xs">
-                  <option value="">Any</option>
-                  <option value="uploaded">Uploaded</option>
-                  <option value="verified">Verified</option>
-                </select>
-              </label>
-            </div>
-            <div className="mt-4 flex items-center justify-end gap-2 border-t border-gray-100 pt-3">
-              <button type="button" onClick={clearStoreAdvancedFilters} className="min-h-[36px] rounded-lg border border-gray-250 bg-white px-3 text-xs font-semibold text-gray-600 hover:bg-gray-50">Clear all</button>
-              <button type="button" onClick={() => setShowStoreFilters(false)} className="min-h-[36px] rounded-lg bg-primary px-4 text-xs font-bold text-white hover:bg-primary-dark">Apply filters</button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {activeMainTab === "bookings" ? (
-        <>
           <DataTable
             columns={columns}
             rows={paginatedBookingRows}
@@ -7084,7 +6469,6 @@ export function BookingsPage() {
                     onChange={(e) => {
                       setPageSize(Number(e.target.value));
                       setBookingPage(1);
-                      setStorePage(1);
                     }}
                     className="min-h-[36px] rounded border border-gray-250 bg-white px-2 text-xs font-semibold text-gray-700"
                   >
@@ -7119,71 +6503,6 @@ export function BookingsPage() {
               </div>
             </div>
           )}
-        </>
-      ) : (
-        <>
-          <DataTable
-            columns={storeColumns}
-            rows={paginatedStoreOrders}
-            onRowClick={handleOrderRowClick}
-            renderMobileCard={renderOrderCard}
-            emptyMessage="No orders match the current filters."
-          />
-          {filteredOrders.length > 0 && (
-            <div
-              data-testid="table-pagination"
-              className="flex flex-col gap-3 rounded-card border border-gray-200 bg-white px-4 py-3 text-xs text-gray-600 sm:flex-row sm:items-center sm:justify-between"
-            >
-              <div className="flex items-center gap-3">
-                <span>
-                  Showing {(safeStorePage - 1) * pageSize + 1}–{Math.min(safeStorePage * pageSize, filteredOrders.length)} of {filteredOrders.length}
-                </span>
-                <label className="inline-flex items-center gap-1.5">
-                  <span className="text-gray-400">Per page</span>
-                  <select
-                    aria-label="Rows per page"
-                    value={pageSize}
-                    onChange={(e) => {
-                      setPageSize(Number(e.target.value));
-                      setBookingPage(1);
-                      setStorePage(1);
-                    }}
-                    className="min-h-[36px] rounded border border-gray-250 bg-white px-2 text-xs font-semibold text-gray-700"
-                  >
-                    <option value={25}>25</option>
-                    <option value={50}>50</option>
-                    <option value={100}>100</option>
-                  </select>
-                </label>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  disabled={safeStorePage <= 1}
-                  onClick={() => setStorePage((p) => Math.max(1, p - 1))}
-                  className="min-h-[44px] inline-flex items-center gap-1 rounded-lg border border-gray-250 bg-white px-3 text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-40"
-                >
-                  <ChevronLeft size={14} aria-hidden="true" />
-                  Prev
-                </button>
-                <span className="font-semibold text-gray-700">
-                  Page {safeStorePage} of {storeTotalPages}
-                </span>
-                <button
-                  type="button"
-                  disabled={safeStorePage >= storeTotalPages}
-                  onClick={() => setStorePage((p) => Math.min(storeTotalPages, p + 1))}
-                  className="min-h-[44px] inline-flex items-center gap-1 rounded-lg border border-gray-250 bg-white px-3 text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-40"
-                >
-                  Next
-                  <ChevronRight size={14} aria-hidden="true" />
-                </button>
-              </div>
-            </div>
-          )}
-        </>
-      )}
-
       </div>
 
       {/* Booking Detail Drawer (D-01) */}
@@ -7848,8 +7167,7 @@ export function BookingsPage() {
                             orders={mrbReservationStoreOrders}
                             roomNumberByBookingId={mrbRoomNumberByBookingId}
                             onOpenOrder={(order) => {
-                              setSelectedOrder(order);
-                              setIsOrderDrawerOpen(true);
+                              navigate(`/store?orderId=${encodeURIComponent(order.id)}`);
                             }}
                             onBillOrder={async (orderId) => {
                               await billStoreOrder(orderId);
@@ -9703,8 +9021,7 @@ export function BookingsPage() {
               booking={selectedBooking}
               orders={storeOrders.filter((o) => o.bookingId === selectedBooking.id)}
               onOpenOrder={(order) => {
-                setSelectedOrder(order);
-                setIsOrderDrawerOpen(true);
+                navigate(`/store?orderId=${encodeURIComponent(order.id)}`);
               }}
               onBillOrder={async (orderId) => {
                 await billStoreOrder(orderId);
@@ -10217,339 +9534,6 @@ export function BookingsPage() {
           return result;
         }}
       />
-
-      <StoreOrderPaymentConfirmModal
-        open={Boolean(storePaymentModal)}
-        order={storePaymentModal?.order ?? null}
-        mode={storePaymentModal?.mode ?? "cod-deliver"}
-        targetStatus={storePaymentModal?.targetStatus ?? "delivered"}
-        paymentMethodLabel={storePaymentModal ? getStorePaymentLabel(storePaymentModal.order.paymentMethod) : ""}
-        isSubmitting={isConfirmingStorePayment}
-        onConfirm={handleConfirmStorePaymentModal}
-        onClose={() => setStorePaymentModal(null)}
-      />
-
-      {/* Store Order Detail Drawer (D-05) */}
-      <Drawer
-        title={selectedOrder ? `Order Reference: ${selectedOrder.orderRef}` : ""}
-        open={isOrderDrawerOpen}
-        onClose={() => setIsOrderDrawerOpen(false)}
-        className="max-w-[760px]"
-      >
-        {selectedOrder && (
-          <div className="space-y-8 text-sm">
-            {/* Status & Payment Info */}
-            <div className="rounded-xl border border-gray-200 bg-gray-50 p-4 flex justify-between items-center">
-              <div>
-                <span className="text-[10px] uppercase font-bold text-gray-400">Order Status</span>
-                <div className="mt-1">
-                  <StatusBadge 
-                    label={selectedOrder.status.replace("-", " ")} 
-                    status={selectedOrder.status === "delivered" ? "confirmed" : selectedOrder.status === "cancelled" ? "dirty" : "pending"} 
-                  />
-                </div>
-              </div>
-              <div>
-                <p className="text-[10px] uppercase font-bold text-gray-400 text-right">Settlement Method</p>
-                <p className="text-xs font-bold text-gray-900 mt-1 uppercase text-right">
-                  {selectedOrder.paymentMethod === "add-to-bill" ? "Room Bill" : selectedOrder.paymentMethod}
-                </p>
-              </div>
-            </div>
-
-            {/* Room stay details */}
-            <div className="space-y-3">
-              <h3 className="text-xs font-bold text-gray-400 uppercase tracking-wider">Delivery Destination</h3>
-              <div className="rounded-lg border border-gray-200 bg-white p-4 space-y-2 text-xs">
-                <div className="flex justify-between items-center">
-                  <span className="font-bold text-gray-900">
-                    {selectedOrder.roomNumber === "WALK-IN" || selectedOrder.roomId === "walk-in"
-                      ? "Walk-in / Counter"
-                      : `Room ${selectedOrder.roomNumber}`}
-                  </span>
-                  <span className="inline-flex items-center gap-1.5 text-gray-655">
-                    {selectedOrder.guestName}
-                    {selectedOrder.isTestData && (
-                      <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-amber-700">TEST</span>
-                    )}
-                  </span>
-                </div>
-                {selectedOrder.notes && (
-                  <div className="border-t border-gray-100 pt-2 mt-2">
-                    <span className="font-bold text-gray-700">Delivery Instructions:</span>
-                    <p className="text-gray-500 italic mt-0.5">{selectedOrder.notes}</p>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Items Ordered List */}
-            <div className="space-y-3">
-              <h3 className="text-xs font-bold text-gray-400 uppercase tracking-wider">Ordered Items</h3>
-              <div className="divide-y divide-gray-150 border border-gray-200 rounded-lg p-3 bg-white space-y-2">
-                {selectedOrder.items.map((item: any, idx: number) => (
-                  <div key={idx} className="pt-2 first:pt-0 flex justify-between items-center text-xs">
-                    <div>
-                      <p className="font-semibold text-gray-800">{item.name}</p>
-                      <p className="text-[9px] text-gray-400">{formatPrice(item.price)} each • Quantity: {item.quantity}</p>
-                    </div>
-                    <span className="font-bold text-gray-900">{formatPrice(item.price * item.quantity)}</span>
-                  </div>
-                ))}
-                <div className="flex justify-between border-t border-gray-200 pt-2.5 text-sm font-bold text-gray-955 font-heading">
-                  <span>Grand Total:</span>
-                  <span className="text-primary-dark">{formatPrice(selectedOrder.totalAmount)}</span>
-                </div>
-              </div>
-            </div>
-
-            {/* Billing status information if room billing is active */}
-            {selectedOrder.paymentMethod === "add-to-bill" && (
-              <div className="rounded-lg border border-gray-150 p-4 space-y-2 bg-gray-50/50">
-                <span className="text-[10px] text-gray-400 font-bold uppercase tracking-wider flex items-center gap-1.5">
-                  <CreditCard size={12} className="text-primary" />
-                  Room Charge Processing
-                </span>
-                {selectedOrder.isBilled ? (
-                  <p className="text-xs text-green-700 font-bold">
-                    ✓ Billed to Room {selectedOrder.roomNumber} guest folio at {new Date(selectedOrder.billedAt || "").toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                  </p>
-                ) : (
-                  <p className="text-xs text-gray-500 leading-relaxed font-semibold">
-                    This order will be automatically added to the guest&apos;s room folio when marked delivered.
-                  </p>
-                )}
-              </div>
-            )}
-
-            {/* Recorded COD cash confirmation summary */}
-            {selectedOrder.paymentMethod === "cod" && typeof selectedOrder.cashAmountReceived === "number" && (
-              <div className="rounded-lg border border-emerald-200 bg-emerald-50/60 p-4 space-y-1.5">
-                <span className="text-[10px] text-emerald-700 font-bold uppercase tracking-wider">
-                  Cash Payment Confirmed
-                </span>
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-950">
-                  <span>
-                    Received: <strong>{formatPrice(selectedOrder.cashAmountReceived)}</strong>
-                  </span>
-                  <span>
-                    Change:{" "}
-                    <strong>
-                      {formatPrice(selectedOrder.cashChangeAmount || 0)}
-                    </strong>
-                  </span>
-                </div>
-              </div>
-            )}
-
-            {/* Recorded online payment reference number */}
-            {selectedOrder.paymentReferenceNumber && (
-              <div className="rounded-lg border border-emerald-200 bg-emerald-50/60 p-4 space-y-1">
-                <span className="text-[10px] text-emerald-700 font-bold uppercase tracking-wider">
-                  Verified Payment Reference
-                </span>
-                <p className="font-mono text-xs font-bold text-emerald-950">
-                  {selectedOrder.paymentReferenceNumber}
-                </p>
-              </div>
-            )}
-
-            {selectedOrder.paymentMethod !== "cod" && selectedOrder.paymentMethod !== "add-to-bill" && selectedOrder.paymentProofUrl && (
-              <div className="space-y-3">
-                <h3 className="text-xs font-bold text-gray-400 uppercase tracking-wider">
-                  {getStorePaymentLabel(selectedOrder.paymentMethod)} Proof of Remittance
-                </h3>
-                <div className="rounded-lg border border-gray-200 bg-white p-4">
-                  <div className="grid gap-4 sm:grid-cols-[160px_1fr]">
-                    <button
-                      type="button"
-                      onClick={() => setImagePreview({ title: `GCash proof for ${selectedOrder.orderRef}`, url: selectedOrder.paymentProofUrl })}
-                      className="block overflow-hidden rounded-lg border border-gray-200 bg-gray-50"
-                    >
-                      <img
-                        src={selectedOrder.paymentProofUrl}
-                        alt={`GCash proof for ${selectedOrder.orderRef}`}
-                        className="h-44 w-full object-cover"
-                      />
-                    </button>
-                    <div className="flex flex-col justify-center gap-2 text-xs text-gray-600">
-                      <p>Review the uploaded store payment screenshot before confirming this order.</p>
-                      <a
-                        href={selectedOrder.paymentProofUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex min-h-[36px] w-fit items-center justify-center gap-1.5 rounded-lg border border-gray-250 px-3 text-[10px] font-bold text-gray-700 transition hover:bg-gray-50"
-                      >
-                        <Eye size={13} />
-                        Open Full Size
-                      </a>
-                      <button
-                        type="button"
-                        onClick={() => setImagePreview({ title: `GCash proof for ${selectedOrder.orderRef}`, url: selectedOrder.paymentProofUrl })}
-                        className="inline-flex min-h-[36px] w-fit items-center justify-center gap-1.5 rounded-lg bg-primary px-3 text-[10px] font-bold text-white transition hover:bg-primary-dark"
-                      >
-                        <Eye size={13} />
-                        Preview
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Order status actions */}
-            <div className="pt-4 border-t border-gray-150 flex flex-col gap-2">
-              {selectedOrder.status === "placed" && (
-                showOrderCancelForm ? (
-                  <ConfirmForm
-                    title="Cancel this order?"
-                    message={`Order ${selectedOrder.orderRef} will be marked as cancelled. The guest will be notified by email.`}
-                    // Per BK-05 / decision #221 (2026-08-19): store-order
-                    // cancellations require a reason too. The same
-                    // `ConfirmForm` default `reasonRequired = false`
-                    // was the leak path — UCO/CLS-01 didn't cover the
-                    // store surface. Mirror the booking-cancel fix:
-                    // explicit `reasonRequired={true}` + label flip.
-                    reasonRequired={true}
-                    reasonLabel="Cancellation reason (required)"
-                    reasonPlaceholder="e.g. out of stock, guest requested, wrong address"
-                    confirmLabel="Cancel order"
-                    cancelLabel="Back"
-                    variant="danger"
-                    onConfirm={(reason) => void handleCancelOrder(reason)}
-                    onCancel={() => setShowOrderCancelForm(false)}
-                  />
-                ) : (
-                  <>
-                    <button
-                      onClick={async () => {
-                        const modalSpec = getStoreOrderRequiredModal(selectedOrder, "confirmed");
-                        if (modalSpec) {
-                          setStorePaymentModal({ order: selectedOrder, ...modalSpec });
-                          return;
-                        }
-                        try {
-                          await updateStoreOrderStatus(selectedOrder.id, "confirmed");
-                          setSelectedOrder((prev: any) => prev ? { ...prev, status: "confirmed" } : null);
-                          toast.success("Order confirmed", "The guest was notified and the stock was reserved.");
-                        } catch (error) {
-                          toast.error("Could not confirm the order", error instanceof Error ? error.message : String(error));
-                        }
-                      }}
-                      className="min-h-[44px] w-full inline-flex items-center justify-center rounded-lg bg-green-600 hover:bg-green-700 text-xs font-bold text-white shadow-sm transition active:scale-95"
-                    >
-                      Confirm & Prepare Order
-                    </button>
-
-                    <button
-                      onClick={() => setShowOrderCancelForm(true)}
-                      className="min-h-[44px] w-full inline-flex items-center justify-center rounded-lg bg-red-50 hover:bg-red-100 text-xs font-bold text-red-600 transition"
-                    >
-                      Cancel Order
-                    </button>
-                  </>
-                )
-              )}
-
-              {selectedOrder.status === "confirmed" && (
-                showOrderCancelForm ? (
-                  <ConfirmForm
-                    title="Cancel this order?"
-                    message={`Order ${selectedOrder.orderRef} will be marked as cancelled. The guest will be notified by email.`}
-                    // Per BK-05 / decision #221 (2026-08-19): store-order
-                    // cancellations require a reason too. The same
-                    // `ConfirmForm` default `reasonRequired = false`
-                    // was the leak path — UCO/CLS-01 didn't cover the
-                    // store surface. Mirror the booking-cancel fix:
-                    // explicit `reasonRequired={true}` + label flip.
-                    reasonRequired={true}
-                    reasonLabel="Cancellation reason (required)"
-                    reasonPlaceholder="e.g. out of stock, guest requested, wrong address"
-                    confirmLabel="Cancel order"
-                    cancelLabel="Back"
-                    variant="danger"
-                    onConfirm={(reason) => void handleCancelOrder(reason)}
-                    onCancel={() => setShowOrderCancelForm(false)}
-                  />
-                ) : (
-                  <>
-                    <button
-                      onClick={async () => {
-                        try {
-                          await updateStoreOrderStatus(selectedOrder.id, "out-for-delivery");
-                          setSelectedOrder((prev: any) => prev ? { ...prev, status: "out-for-delivery" } : null);
-                          toast.success("Out for delivery", "The guest was notified.");
-                        } catch (error) {
-                          toast.error("Could not dispatch the order", error instanceof Error ? error.message : String(error));
-                        }
-                      }}
-                      className="min-h-[44px] w-full inline-flex items-center justify-center rounded-lg bg-primary hover:bg-primary-dark text-xs font-bold text-white shadow-sm transition active:scale-95"
-                    >
-                      Dispatch Out for Delivery
-                    </button>
-
-                    <button
-                      onClick={() => setShowOrderCancelForm(true)}
-                      className="min-h-[44px] w-full inline-flex items-center justify-center rounded-lg bg-red-50 hover:bg-red-100 text-xs font-bold text-red-650 transition"
-                    >
-                      Cancel Order
-                    </button>
-                  </>
-                )
-              )}
-
-              {selectedOrder.status === "out-for-delivery" && (
-                <button
-                  onClick={async () => {
-                    const modalSpec = getStoreOrderRequiredModal(selectedOrder, "delivered");
-                    if (modalSpec) {
-                      setStorePaymentModal({ order: selectedOrder, ...modalSpec });
-                      return;
-                    }
-                    try {
-                      await updateStoreOrderStatus(selectedOrder.id, "delivered");
-                      const nowIso = new Date().toISOString();
-                      const autoBilled = selectedOrder.paymentMethod === "add-to-bill" && Boolean(selectedOrder.bookingId);
-                      setSelectedOrder((prev: any) => prev ? {
-                        ...prev,
-                        status: "delivered",
-                        deliveredAt: nowIso,
-                        ...(autoBilled ? { isBilled: true, billedAt: nowIso } : {})
-                      } : null);
-                      if (autoBilled) {
-                        toast.success(
-                          "Order delivered & billed to folio",
-                          `${formatPrice(selectedOrder.totalAmount)} was automatically added to Room ${selectedOrder.roomNumber}'s folio.`
-                        );
-                      } else {
-                        toast.success("Order delivered", "The delivery and direct-payment tender were recorded together.");
-                      }
-                    } catch (error) {
-                      toast.error("Could not complete delivery", error instanceof Error ? error.message : String(error));
-                    }
-                  }}
-                  className="min-h-[44px] w-full inline-flex items-center justify-center rounded-lg bg-gray-900 hover:bg-black text-xs font-bold text-white shadow-sm transition active:scale-95"
-                >
-                  Confirm Room Delivered
-                </button>
-              )}
-
-              {selectedOrder.status === "delivered" && selectedOrder.paymentMethod === "add-to-bill" && !selectedOrder.isBilled && (
-                <button
-                  onClick={() => {
-                    void billStoreOrder(selectedOrder.id);
-                    setSelectedOrder((prev: any) => prev ? { ...prev, isBilled: true, billedAt: new Date().toISOString() } : null);
-                    toast.success("Order charged to folio", `${formatPrice(selectedOrder.totalAmount)} added to Room ${selectedOrder.roomNumber}`);
-                  }}
-                  className="min-h-[44px] w-full inline-flex items-center justify-center rounded-lg bg-primary hover:bg-primary-dark text-xs font-bold text-white shadow-sm transition active:scale-95"
-                >
-                  Charge to Guest Folio
-                </button>
-              )}
-            </div>
-          </div>
-        )}
-      </Drawer>
 
       {/* Walk-in Booking Modal (M-05) */}
       <Modal

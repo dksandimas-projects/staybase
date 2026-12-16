@@ -41,34 +41,19 @@ describe("BK-05 — Booking cancellation requires a reason (decision #221)", () 
     });
 
     it("passes reasonRequired={true} on BOTH store-order cancel ConfirmForms", () => {
-      // Two `ConfirmForm` call sites for store orders:
-      //   - `selectedOrder.status === "placed"`
-      //   - `selectedOrder.status === "confirmed"`
-      // Both must require a reason (store cancellations are
-      // audit-trail events too — same reasoning as BK-05 booking
-      // cancel). Anchored on the "Cancel this order?" title since
-      // it's unique to the store-order flow.
-      const orderMatches = bookingsPage.match(
-        /title=["']Cancel this order\?["'][\s\S]*?onCancel=\{\(\)\s*=>\s*setShowOrderCancelForm\(false\)\s*\}\s*\/\s*>/
-      );
-      // There are two call sites — repeat the search by stepping
-      // through the file.
-      const allTitles = bookingsPage.match(
+      const storePage = readFileSync(resolve(__dirname, "../pages/StorePage.tsx"), "utf8");
+      const allTitles = storePage.match(
         /title=["']Cancel this order\?["']/g
       );
       expect(allTitles).not.toBeNull();
       expect(allTitles!.length).toBe(2);
 
-      // Walk through the file to find each block and verify.
       let cursor = 0;
       let foundOrderForms = 0;
       while (true) {
-        const idx = bookingsPage.indexOf('title="Cancel this order?"', cursor);
+        const idx = storePage.indexOf('title="Cancel this order?"', cursor);
         if (idx === -1) break;
-        // Capture 2000 chars after the title and look for the
-        // reasonRequired within it. (The two call sites differ only
-        // in their surrounding `selectedOrder.status === "..."` guard.
-        const slice = bookingsPage.substring(idx, idx + 2000);
+        const slice = storePage.substring(idx, idx + 2000);
         if (
           /reasonRequired=\{true\}/.test(slice) &&
           /Cancellation\s+reason\s+\(required\)/.test(slice)

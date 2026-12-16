@@ -180,16 +180,16 @@ describe("storeCatalogView — admin store catalog search, filters, and sorting"
     expect(hasActiveAdminStoreFilters({ search: "", category: "all", status: "all", stock: "low-stock" })).toBe(true);
   });
 
-  it("wires search, status/stock filters, sort, and clear-filters into SettingsPage", () => {
-    const settingsSrc = fs.readFileSync(
-      path.resolve(__dirname, "../pages/SettingsPage.tsx"),
+  it("wires search, status/stock filters, sort, and clear-filters into StorePage", () => {
+    const storeSrc = fs.readFileSync(
+      path.resolve(__dirname, "../pages/StorePage.tsx"),
       "utf8"
     );
-    expect(settingsSrc).toContain('aria-label="Search store catalog"');
-    expect(settingsSrc).toContain('aria-label="Filter catalog by status"');
-    expect(settingsSrc).toContain('aria-label="Filter catalog by stock"');
-    expect(settingsSrc).toContain('aria-label="Sort store catalog"');
-    expect(settingsSrc).toContain("No items match your filters");
+    expect(storeSrc).toContain('aria-label="Search store catalog"');
+    expect(storeSrc).toContain('aria-label="Filter catalog by status"');
+    expect(storeSrc).toContain('aria-label="Filter catalog by stock"');
+    expect(storeSrc).toContain('aria-label="Sort store catalog"');
+    expect(storeSrc).toContain("No items match your filters");
   });
 
   it("wires in-stock filter and sort selector into guest IntercomPage", () => {
