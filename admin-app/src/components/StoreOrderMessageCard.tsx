@@ -23,7 +23,7 @@ export function StoreOrderMessageCard({ message, order, onTrackOrder }: StoreOrd
   const paymentLabel = order
     ? (paymentLabels[order.paymentMethod as StorePaymentMethod] || order.paymentMethod)
     : "See order";
-  const bookingPath = `/bookings?tab=store${orderRef ? `&orderRef=${encodeURIComponent(orderRef)}` : ""}`;
+  const bookingPath = `/store${orderRef ? `?orderRef=${encodeURIComponent(orderRef)}` : ""}`;
 
   return (
     <div className="w-full max-w-md rounded-xl border border-primary/20 bg-primary-light/30 p-3 text-xs text-gray-800 shadow-sm">

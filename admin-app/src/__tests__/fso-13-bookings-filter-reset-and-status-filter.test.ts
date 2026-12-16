@@ -47,6 +47,10 @@ const bookingsPageSrc = readFileSync(
   resolve(__dirname, "../pages/BookingsPage.tsx"),
   "utf8"
 );
+const storePageSrc = readFileSync(
+  resolve(__dirname, "../pages/StorePage.tsx"),
+  "utf8"
+);
 
 const sharedConstantsSrc = readFileSync(
   resolve(__dirname, "../../../shared/constants/index.ts"),
@@ -73,6 +77,7 @@ describe("FSO-13 — the filter key lists cover every filter the page reads", ()
 
   const readParams = [
     ...bookingsPageSrc.matchAll(/readParam\("([a-zA-Z]+)"/g),
+    ...storePageSrc.matchAll(/readParam\("([a-zA-Z]+)"/g),
   ].map((m) => m[1]);
 
   it("the page reads at least the known filter parameters", () => {
@@ -164,26 +169,25 @@ describe("FSO-13 — clearFilterParams clears EVERY key in ONE payload", () => {
 
 describe("FSO-13 — the page resets its filters with ONE writeParams call", () => {
   it("the toolbar's \"Clear all\" calls the tab helper (no chained setters)", () => {
-    expect(bookingsPageSrc).toMatch(
-      /onClick=\{\(\) => \{\s*if \(activeMainTab === "bookings"\) clearBookingFilters\(\);\s*else clearStoreFilters\(\);/
-    );
+    expect(bookingsPageSrc).toMatch(/onClick=\{clearBookingFilters\}/);
+    expect(storePageSrc).toMatch(/onClick=\{clearStoreOrderFilters\}/);
     // The old chained shape is gone.
     expect(bookingsPageSrc).not.toMatch(
       /setBookingQuickView\("all"\); setBookingSearch\(""\)/
     );
-    expect(bookingsPageSrc).not.toMatch(
+    expect(storePageSrc).not.toMatch(
       /setStoreQuickView\("all"\); setStoreSearch\(""\)/
     );
   });
 
   it("each clear helper issues exactly ONE writeParams call", () => {
-    for (const helper of [
-      "clearBookingFilters",
-      "clearBookingAdvancedFilters",
-      "clearStoreFilters",
-      "clearStoreAdvancedFilters",
-    ]) {
-      const body = bookingsPageSrc.match(
+    for (const [src, helper] of [
+      [bookingsPageSrc, "clearBookingFilters"],
+      [bookingsPageSrc, "clearBookingAdvancedFilters"],
+      [storePageSrc, "clearStoreOrderFilters"],
+      [storePageSrc, "clearStoreAdvancedFilters"],
+    ] as const) {
+      const body = src.match(
         new RegExp(`const ${helper} = \\(\\)[\\s\\S]*?;`)
       );
       expect(body, `${helper} must exist`).toBeTruthy();
@@ -195,27 +199,25 @@ describe("FSO-13 — the page resets its filters with ONE writeParams call", () 
     expect(bookingsPageSrc).toMatch(
       /onClick=\{clearBookingAdvancedFilters\}/
     );
-    expect(bookingsPageSrc).toMatch(/onClick=\{clearStoreAdvancedFilters\}/);
+    expect(storePageSrc).toMatch(/onClick=\{clearStoreAdvancedFilters\}/);
   });
 
   it("the date chips remove BOTH dates in one write", () => {
     expect(bookingsPageSrc).toMatch(
       /onRemove: \(\) => writeParams\(\{ bdf: null, bdt: null \}\)/
     );
-    expect(bookingsPageSrc).toMatch(
+    expect(storePageSrc).toMatch(
       /onRemove: \(\) => writeParams\(\{ sdf: null, sdt: null \}\)/
     );
   });
 });
 
 describe("FSO-13 — the lifecycle status filter has a control", () => {
-  it("the desktop toolbar renders a status dropdown for both tabs", () => {
-    expect(bookingsPageSrc).toMatch(
-      /value=\{activeMainTab === "bookings" \? bookingStatusFilter : storeStatusFilter\}/
-    );
-    expect(bookingsPageSrc).toMatch(
-      /BOOKING_STATUS_FILTER_OPTIONS[\s\S]*?STORE_ORDER_STATUS_FILTER_OPTIONS/
-    );
+  it("the desktop toolbar renders a status dropdown for both pages", () => {
+    expect(bookingsPageSrc).toMatch(/value=\{bookingStatusFilter\}/);
+    expect(bookingsPageSrc).toMatch(/BOOKING_STATUS_FILTER_OPTIONS/);
+    expect(storePageSrc).toMatch(/value=\{storeStatusFilter\}/);
+    expect(storePageSrc).toMatch(/STORE_ORDER_STATUS_FILTER_OPTIONS/);
   });
 
   it("the toolbar dropdown is hidden on mobile (the panel carries it there)", () => {
@@ -226,7 +228,8 @@ describe("FSO-13 — the lifecycle status filter has a control", () => {
     expect(bookingsPageSrc).toMatch(
       /Booking status[\s\S]*?value=\{bookingStatusFilter\}/
     );
-    expect(bookingsPageSrc).toMatch(
+    expect(storePageSrc).toMatch(/<label className="hidden sm:block">/);
+    expect(storePageSrc).toMatch(
       /Order status[\s\S]*?value=\{storeStatusFilter\}/
     );
   });
@@ -262,7 +265,7 @@ describe("FSO-13 — the lifecycle status filter has a control", () => {
   });
 
   it("the store options cover the order lifecycle", () => {
-    const options = bookingsPageSrc.match(
+    const options = storePageSrc.match(
       /const STORE_ORDER_STATUS_FILTER_OPTIONS = \[([\s\S]*?)\];/
     );
     expect(options, "the store option list must exist").toBeTruthy();
@@ -287,14 +290,17 @@ describe("FSO-13 — the lifecycle status filter has a control", () => {
     expect(bookingsPageSrc).toMatch(
       /writeParams\(v === "all" \? \{ bs: null \} : \{ bs: v, bqv: null \}\)/
     );
-    expect(bookingsPageSrc).toMatch(
+    expect(storePageSrc).toMatch(
       /writeParams\(v === "all" \? \{ ss: null \} : \{ ss: v, sqv: null \}\)/
     );
   });
 
   it("the status filter counts toward the active-filter badge", () => {
     expect(bookingsPageSrc).toMatch(
-      /advancedCount = activeMainTab === "bookings"\s*\n\s*\? \[bookingStatusFilter !== "all" \? bookingStatusFilter : ""/
+      /advancedCount = \[bookingStatusFilter !== "all" \? bookingStatusFilter : ""/
+    );
+    expect(storePageSrc).toMatch(
+      /advancedCount = \[\s*storeStatusFilter !== "all" \? storeStatusFilter : ""/
     );
   });
 });

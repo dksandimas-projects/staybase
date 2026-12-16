@@ -11,6 +11,7 @@ import {
   MessageSquare,
   QrCode,
   Settings,
+  ShoppingBag,
   Tag,
   Users,
   X
@@ -36,6 +37,7 @@ const navItems = [
   { label: "Rates", to: "/rates", icon: Tag },
   { label: "Reports", to: "/reports", icon: BarChart3 },
   { label: "Kitchen List", to: "/kitchen-list", icon: ChefHat },
+  { label: "Store", to: "/store", icon: ShoppingBag },
   { label: "Corporate", to: "/corporate", icon: Users },
   { label: "Intercom", to: "/intercom", icon: MessageSquare },
   { label: "QR", to: "/qr", icon: QrCode },
@@ -70,13 +72,14 @@ interface SidebarProps {
 
 interface NavContentProps {
   unreadIntercomCount: number;
+  activeStoreOrderCount: number;
   onClose?: () => void;
   showCloseButton: boolean;
   compact: boolean;
   items: NavItem[];
 }
 
-function NavContent({ unreadIntercomCount, onClose, showCloseButton, compact, items }: NavContentProps) {
+function NavContent({ unreadIntercomCount, activeStoreOrderCount, onClose, showCloseButton, compact, items }: NavContentProps) {
   return (
     <>
       <div className={cn("flex items-center", compact ? "justify-center" : "justify-start")}>
@@ -123,6 +126,17 @@ function NavContent({ unreadIntercomCount, onClose, showCloseButton, compact, it
               {compact && item.to === "/intercom" && unreadIntercomCount > 0 && (
                 <span className="absolute right-1.5 top-1.5 inline-flex h-2 w-2 rounded-full bg-primary ring-2 ring-sidebar" />
               )}
+              {!compact && item.to === "/store" && activeStoreOrderCount > 0 && (
+                <span
+                  data-testid="sidebar-store-orders-badge"
+                  className="inline-flex min-w-5 items-center justify-center rounded-full bg-primary px-1.5 py-0.5 text-[10px] font-bold leading-none text-white ring-1 ring-white/20"
+                >
+                  {activeStoreOrderCount > 99 ? "99+" : activeStoreOrderCount}
+                </span>
+              )}
+              {compact && item.to === "/store" && activeStoreOrderCount > 0 && (
+                <span className="absolute right-1.5 top-1.5 inline-flex h-2 w-2 rounded-full bg-primary ring-2 ring-sidebar" />
+              )}
             </NavLink>
           );
         })}
@@ -136,7 +150,7 @@ function NavContent({ unreadIntercomCount, onClose, showCloseButton, compact, it
 }
 
 export function Sidebar({ isOpen = false, onClose }: SidebarProps = {}) {
-  const { intercoms, currentUser } = useAdmin();
+  const { intercoms, storeOrders, currentUser } = useAdmin();
   const { isMobile, isTablet } = useBreakpoint();
   const location = useLocation();
   const prefersReducedMotion = !!useReducedMotion();
@@ -157,6 +171,13 @@ export function Sidebar({ isOpen = false, onClose }: SidebarProps = {}) {
       .filter((message) => message.sender === "guest" && !message.isRead)
       .length,
     [intercoms]
+  );
+
+  const activeStoreOrderCount = useMemo(
+    () => (storeOrders || []).filter(
+      (order) => order.status === "placed" || order.status === "confirmed" || order.status === "out-for-delivery"
+    ).length,
+    [storeOrders]
   );
 
   useEffect(() => {
@@ -211,6 +232,7 @@ export function Sidebar({ isOpen = false, onClose }: SidebarProps = {}) {
             >
               <NavContent
                 unreadIntercomCount={unreadIntercomCount}
+                activeStoreOrderCount={activeStoreOrderCount}
                 onClose={onClose}
                 showCloseButton
                 compact={false}
@@ -232,6 +254,7 @@ export function Sidebar({ isOpen = false, onClose }: SidebarProps = {}) {
       >
         <NavContent
           unreadIntercomCount={unreadIntercomCount}
+          activeStoreOrderCount={activeStoreOrderCount}
           onClose={onClose}
           showCloseButton={false}
           compact
@@ -249,6 +272,7 @@ export function Sidebar({ isOpen = false, onClose }: SidebarProps = {}) {
     >
       <NavContent
         unreadIntercomCount={unreadIntercomCount}
+        activeStoreOrderCount={activeStoreOrderCount}
         onClose={onClose}
         showCloseButton={false}
         compact={false}

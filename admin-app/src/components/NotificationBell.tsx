@@ -83,12 +83,9 @@ function resolveDeepLink(n: Notification): { path: string; open: "drawer" | "tab
       }
       return { path: `/bookings?bookingId=${encodeURIComponent(n.entityId)}`, open: "drawer" };
     case "storeOrder":
-      // The store-order list + drawer live inside the
-      // Bookings page's "store" tab (see
-      // `BookingsPage.tsx` `activeMainTab`). Deep-link to
-      // `?tab=store&orderId=...` so the page opens the
-      // matching order drawer.
-      return { path: `/bookings?tab=store&orderId=${encodeURIComponent(n.entityId)}`, open: "tab" };
+      // Deep-link to the dedicated Store page (`/store`) so it opens
+      // the matching order detail drawer.
+      return { path: `/store?orderId=${encodeURIComponent(n.entityId)}`, open: "tab" };
     case "intercom":
       return { path: `/intercom?room=${encodeURIComponent(n.entityId)}`, open: "tab" };
     default:

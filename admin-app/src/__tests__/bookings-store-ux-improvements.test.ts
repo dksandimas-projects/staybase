@@ -67,28 +67,30 @@ describe("Bookings & Store Orders UX Improvements", () => {
     });
   });
 
-  describe("BookingsPage UX wiring", () => {
+  describe("BookingsPage & StorePage UX wiring", () => {
     const src = readFileSync(resolve(__dirname, "../pages/BookingsPage.tsx"), "utf8");
+    const storeSrc = readFileSync(resolve(__dirname, "../pages/StorePage.tsx"), "utf8");
 
-    it("uses 44px main tabs with a live pending count badge on Spark Essentials Orders", () => {
-      expect(src).toMatch(/data-testid="tab-room-reservations"/);
-      expect(src).toMatch(/data-testid="tab-store-orders"/);
-      expect(src).toMatch(/data-testid="store-orders-tab-badge"/);
+    it("uses 44px main tabs with a live pending count badge on StorePage", () => {
+      expect(storeSrc).toMatch(/data-testid="tab-store-orders"/);
+      expect(storeSrc).toMatch(/data-testid="tab-store-inventory"/);
+      expect(storeSrc).toMatch(/data-testid="store-orders-tab-badge"/);
     });
 
     it("renders Export CSV, Print, Pagination, Store Order quick-advance, Room-to-Booking jump, collapsible early check-in banner, and shared Spark Essentials order entry points", () => {
       expect(src).toMatch(/data-testid="export-filtered-csv-btn"/);
       expect(src).toMatch(/data-testid="print-list-btn"/);
       expect(src).toMatch(/data-testid="table-pagination"/);
-      expect(src).toMatch(/data-testid=\{`store-quick-advance-\$\{row\.orderRef\}`\}/);
-      expect(src).toMatch(/data-testid=\{`store-jump-booking-\$\{row\.orderRef\}`\}/);
+      expect(storeSrc).toMatch(/data-testid=\{`store-quick-advance-\$\{row\.orderRef\}`\}/);
+      expect(storeSrc).toMatch(/data-testid=\{`store-jump-booking-\$\{row\.orderRef\}`\}/);
       expect(src).toMatch(/data-testid="early-checkin-resolved-banner"/);
       expect(src).toMatch(/data-testid="expand-early-checkin-btn"/);
       expect(src).toMatch(/aria-expanded=\{isExpanded\}/);
       expect(src).toMatch(/handleToggleEarlyCheckIn/);
-      expect(src).toMatch(/data-testid="new-store-order-btn"/);
+      expect(storeSrc).toMatch(/data-testid="new-store-order-btn"/);
       expect(src).toMatch(/<BookingStoreOrdersCard/);
       expect(src).toMatch(/<CreateStoreOrderModal/);
+      expect(storeSrc).toMatch(/<CreateStoreOrderModal/);
     });
   });
 

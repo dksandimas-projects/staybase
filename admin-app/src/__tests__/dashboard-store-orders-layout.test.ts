@@ -33,6 +33,6 @@ describe("Dashboard homepage redesign & Store Orders integration", () => {
   it("provides a tabbed Recent Activity section for Bookings and Store Orders", () => {
     expect(dashboardSrc).toContain('data-testid="dashboard-recent-store-tab"');
     expect(dashboardSrc).toContain('data-testid="dashboard-recent-store-list"');
-    expect(dashboardSrc).toMatch(/\/bookings\?tab=store&orderId=/);
+    expect(dashboardSrc).toMatch(/\/store\?orderId=/);
   });
 });

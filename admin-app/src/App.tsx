@@ -13,6 +13,7 @@ import { IntercomInboxPage } from "./pages/IntercomInboxPage";
 import { QRManagementPage } from "./pages/QRManagementPage";
 import { MembersPage } from "./pages/MembersPage";
 import { SettingsPage } from "./pages/SettingsPage";
+import { StorePage } from "./pages/StorePage";
 import { AudioSettingsPage } from "./pages/AudioSettingsPage";
 import KitchenListPage, { KitchenListPrintPage } from "./pages/KitchenListPage";
 
@@ -37,6 +38,7 @@ export function App() {
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="/audio" element={<AudioSettingsPage />} />
           <Route path="/kitchen-list" element={<KitchenListPage />} />
+          <Route path="/store" element={<StorePage />} />
         </Route>
 
         {/* Print-friendly kitchen list view (no admin chrome). */}

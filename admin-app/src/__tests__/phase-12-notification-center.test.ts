@@ -541,10 +541,10 @@ describe("Phase 12 — Notification Center (decision #120)", () => {
       expect(fn![0]).toMatch(/\/bookings\?bookingId=/);
     });
 
-    it("store-order deep link routes to /bookings?tab=store&orderId= (Store tab is inside Bookings)", () => {
+    it("store-order deep link routes to /store?orderId=", () => {
       const fn = bellSrc.match(/function resolveDeepLink[\s\S]*?^\}/m);
       expect(fn![0]).toMatch(/case\s*["']storeOrder["']/);
-      expect(fn![0]).toMatch(/\/bookings\?tab=store&orderId=/);
+      expect(fn![0]).toMatch(/\/store\?orderId=/);
     });
 
     it("intercom deep link routes to /intercom?room=", () => {
@@ -553,13 +553,10 @@ describe("Phase 12 — Notification Center (decision #120)", () => {
       expect(fn![0]).toMatch(/\/intercom\?room=/);
     });
 
-    it("BookingsPage reads ?orderId= and opens the matching order drawer", () => {
-      // The new useEffect that handles ?orderId= should:
-      //  - switch to the store tab
-      //  - find the matching order by id
-      //  - open the order drawer
-      expect(bookingsPageSrc).toMatch(/searchParams\.get\(["']orderId["']\)/);
-      expect(bookingsPageSrc).toMatch(/storeOrders\.find\(\(order\) => order\.id === orderId\)/);
+    it("StorePage reads ?orderId= and opens the matching order drawer", () => {
+      const storePageSrc = readFileSync(resolve(__dirname, "../pages/StorePage.tsx"), "utf8");
+      expect(storePageSrc).toMatch(/searchParams\.get\(["']orderId["']\)/);
+      expect(storePageSrc).toMatch(/storeOrders\.find\(\(order\) => order\.id === orderId\)/);
     });
 
     // Per audit NOTIF-01 (2026-08-18): the notifications

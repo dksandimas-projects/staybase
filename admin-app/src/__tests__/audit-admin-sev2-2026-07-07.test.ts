@@ -19,10 +19,11 @@ describe("Admin audit 2026-07-07 SEV-2 fixes", () => {
   });
 
   it("AA-05 uploads store item photos to Storage and migrates existing data URLs", () => {
+    const storeSrc = readFileSync(resolve(__dirname, "../../../admin-app/src/pages/StorePage.tsx"), "utf8");
     expect(contextSrc).toMatch(/store-items\/\$\{itemId\}\/\$\{Date\.now\(\)\}-\$\{safeName\}/);
     expect(contextSrc).toMatch(/uploadBytes\(fileRef,\s*file\)/);
     expect(contextSrc).toMatch(/item\.imageUrl\.startsWith\(["']data:image\//);
-    expect(settingsSrc).toMatch(/imageFile:\s*storeItemPhotoFile/);
+    expect(storeSrc).toMatch(/imageFile:\s*storeItemPhotoFile/);
   });
 
   it("AA-06 keeps rates and breakfast form buffers synced until dirty", () => {

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
-import { useAdmin, type StoreItem, type StaffMember } from "../context/AdminContext";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { useAdmin, type StaffMember } from "../context/AdminContext";
 import type { TestRun } from "@spark-inn/shared";
 import {
   compressImageFile,
@@ -180,16 +180,6 @@ import { useBreakpoint } from "../utils/useBreakpoint";
 import { getApiBaseUrl, isStagingAdminEnvironment } from "../utils/apiBaseUrl";
 import { ListEditor, type ListEditorItem } from "../components/ListEditor";
 import { TypePicker } from "../components/TypePicker";
-import {
-  ADMIN_STORE_SORT_OPTIONS,
-  ADMIN_STORE_STATUS_OPTIONS,
-  ADMIN_STORE_STOCK_OPTIONS,
-  filterAndSortAdminStoreItems,
-  hasActiveAdminStoreFilters,
-  type AdminStoreSortOption,
-  type AdminStoreStatusFilter,
-  type AdminStoreStockFilter
-} from "../utils/storeCatalogView";
 
 type TabId = "hotel" | "payment" | "sources" | "roomtypes" | "preferences" | "branding" | "website" | "seo" | "rewards" | "breakfast" | "addons" | "store" | "email" | "intercom" | "legal" | "staff" | "environment" | "discounts" | "holds" | "cancellation";
 type SettingsSaveKey = "hotel" | "branding" | "website" | "seo" | "rewards" | "breakfast" | "store" | "intercom" | "legal" | "discounts" | "holds" | "vat" | "cancellation";
@@ -294,16 +284,6 @@ function paymentMethodIcon(method: string) {
       return CreditCard;
   }
 }
-type StoreCategory = StoreItem["category"];
-
-const storeCategories: { value: StoreCategory; label: string }[] = [
-  { value: "drinks", label: "Drinks" },
-  { value: "snacks", label: "Snacks" },
-  { value: "toiletries", label: "Toiletries" },
-  { value: "rentals", label: "Rentals" },
-  { value: "other", label: "Other" }
-];
-
 function SaveActionButton({
   label,
   status,
@@ -2305,9 +2285,6 @@ export function SettingsPage() {
     resetBrandingAsset,
     storeItems,
     rooms,
-    addStoreItem,
-    updateStoreItem,
-    deleteStoreItem,
     currentUser,
     staff,
     createStaff,
@@ -3336,8 +3313,6 @@ export function SettingsPage() {
   // 5. Store Config states
   const [storeEnabled, setStoreEnabled] = useState(storeConfig.isEnabled);
   const [lowStockThreshold, setLowStockThreshold] = useState(String(storeConfig.lowStockThreshold));
-  const [editingStoreItemId, setEditingStoreItemId] = useState<string | null>(null);
-  const [pendingDeleteStoreItemId, setPendingDeleteStoreItemId] = useState<string | null>(null);
   // Per RTS-05 (2026-08-01): the room-type delete now uses a proper
   // Modal + ConfirmForm (matching the RoomsPage delete flow) instead
   // of a 3-second auto-disarm "Click to confirm" button — the old
@@ -3414,11 +3389,6 @@ export function SettingsPage() {
   // shape migration. New meal adds now open an inline edit row
   // (see `handleAddBreakfastMeal` below).
 
-  useEffect(() => {
-    if (!pendingDeleteStoreItemId) return;
-    const timer = setTimeout(() => setPendingDeleteStoreItemId(null), 3000);
-    return () => clearTimeout(timer);
-  }, [pendingDeleteStoreItemId]);
   // Per RTS-05 (2026-08-01): no more 3-second auto-disarm timer on the
   // room-type delete — the confirm now lives in a Modal + ConfirmForm
   // (matching the RoomsPage delete flow). The Modal's `onClose` cancels
@@ -3442,15 +3412,6 @@ export function SettingsPage() {
     const fresh = roomTypes.find((t) => t.value === photoTarget.value);
     if (fresh && fresh !== photoTarget) setPhotoTarget(fresh);
   }, [roomTypes, photoTarget]);
-  const [isStoreItemModalOpen, setIsStoreItemModalOpen] = useState(false);
-  const [storeSearch, setStoreSearch] = useState("");
-  const [storeCategoryFilter, setStoreCategoryFilter] = useState<StoreCategory | "all">("all");
-  const [storeStatusFilter, setStoreStatusFilter] = useState<AdminStoreStatusFilter>("all");
-  const [storeStockFilter, setStoreStockFilter] = useState<AdminStoreStockFilter>("all");
-  const [storeSort, setStoreSort] = useState<AdminStoreSortOption>("name-asc");
-  const [storeItemPhotoDataUrl, setStoreItemPhotoDataUrl] = useState("");
-  const [storeItemPhotoFile, setStoreItemPhotoFile] = useState<File | null>(null);
-  const [storeItemPhotoStatus, setStoreItemPhotoStatus] = useState("");
 
   // 6. Intercom Config states
   const [intercomQuickRequests, setIntercomQuickRequests] = useState<string[]>(
@@ -5434,31 +5395,7 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
     });
   };
 
-  const editingStoreItem = storeItems.find(item => item.id === editingStoreItemId) ?? null;
-  const filteredStoreItems = useMemo(
-    () =>
-      filterAndSortAdminStoreItems(storeItems, {
-        search: storeSearch,
-        category: storeCategoryFilter,
-        status: storeStatusFilter,
-        stock: storeStockFilter,
-        sort: storeSort,
-        lowStockThreshold: Number(lowStockThreshold || 0)
-      }),
-    [storeItems, storeSearch, storeCategoryFilter, storeStatusFilter, storeStockFilter, storeSort, lowStockThreshold]
-  );
-  const hasActiveStoreFilters = hasActiveAdminStoreFilters({
-    search: storeSearch,
-    category: storeCategoryFilter,
-    status: storeStatusFilter,
-    stock: storeStockFilter
-  });
-  const clearStoreFilters = () => {
-    setStoreSearch("");
-    setStoreCategoryFilter("all");
-    setStoreStatusFilter("all");
-    setStoreStockFilter("all");
-  };
+  const navigate = useNavigate();
 
   const countRoomsUsingType = (typeValue: string) => rooms.filter((room) => room.type === typeValue).length;
 
@@ -5482,111 +5419,6 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
       setIsDeletingRoomType(false);
     }
   };
-  const selectedStoreCategoryLabel = storeCategoryFilter === "all"
-    ? "All items"
-    : storeCategories.find(category => category.value === storeCategoryFilter)?.label ?? "All items";
-
-  const openStoreItemModal = (itemId: string | null = null) => {
-    const item = storeItems.find(storeItem => storeItem.id === itemId);
-    setEditingStoreItemId(itemId);
-    setStoreItemPhotoDataUrl(item?.imageUrl ?? "");
-    setStoreItemPhotoFile(null);
-    setStoreItemPhotoStatus("");
-    setIsStoreItemModalOpen(true);
-  };
-
-  const closeStoreItemModal = () => {
-    setIsStoreItemModalOpen(false);
-    setEditingStoreItemId(null);
-    setStoreItemPhotoDataUrl("");
-    setStoreItemPhotoFile(null);
-    setStoreItemPhotoStatus("");
-  };
-
-  const getStoreStockLabel = (item: StoreItem) => {
-    if (item.stock === null) return "Unlimited";
-    if (item.stock === 0) return "Out of stock";
-    if (item.stock <= Number(lowStockThreshold || 0)) return `Low stock: ${item.stock}`;
-    return `${item.stock} in stock`;
-  };
-
-  const getStoreStockClass = (item: StoreItem) => {
-    if (item.stock === null) return "bg-blue-50 text-blue-700 border-blue-100";
-    if (item.stock === 0) return "bg-red-50 text-red-700 border-red-100";
-    if (item.stock <= Number(lowStockThreshold || 0)) return "bg-orange-50 text-orange-700 border-orange-100";
-    return "bg-emerald-50 text-emerald-700 border-emerald-100";
-  };
-
-  const handleStorePhotoUpload = async (file: File | undefined) => {
-    if (!file) return;
-
-    try {
-      setStoreItemPhotoStatus("Compressing image...");
-      const image = await compressImageFile(file, { maxWidth: 1200, maxHeight: 1200, quality: 0.84 });
-      setStoreItemPhotoDataUrl(image.dataUrl);
-      setStoreItemPhotoFile(image.file);
-      setStoreItemPhotoStatus(
-        `Compressed to ${Math.max(1, Math.round(image.compressedSize / 1024))} KB at ${image.width}x${image.height}. It will upload to Storage on save.`
-      );
-    } catch (error) {
-      setStoreItemPhotoStatus(error instanceof Error ? error.message : "Unable to process image.");
-    }
-  };
-
-  const handleStoreItemSubmit = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const form = e.currentTarget;
-    const formData = new FormData(form);
-    const hasUnlimitedStock = formData.get("stockMode") === "unlimited";
-    const stockValue = Number(formData.get("stock") || 0);
-    const itemData = {
-      name: String(formData.get("name") || "").trim(),
-      category: String(formData.get("category") || "other") as StoreCategory,
-      description: String(formData.get("description") || "").trim(),
-      price: Number(formData.get("price") || 0),
-      stock: hasUnlimitedStock ? null : Math.max(0, stockValue),
-      imageUrl: storeItemPhotoDataUrl,
-      imageFile: storeItemPhotoFile,
-      isActive: formData.get("isActive") === "on"
-    };
-
-    // Per RPT-18 (2026-10-27): a ₱0 price is a legitimate
-    // COMPLIMENTARY item — the hotel's live catalogue already has one
-    // ("Luggage Storage", price 0, active). The form refused to save
-    // it, so the operator could not edit that item without first
-    // inventing a price for it.
-    //
-    // The breakfast catalogue already sets the convention this
-    // follows: a zero-price item is a deliberate "complimentary"
-    // promotion, and the UI makes the consequence EXPLICIT with a
-    // warning rather than silently refusing it (see the breakfast
-    // "priced at ₱0" warning below).
-    //
-    // What is still refused is a CORRUPT price: not a number, or
-    // negative.
-    if (!itemData.name) return;
-    if (!Number.isFinite(itemData.price) || itemData.price < 0) {
-      toast.error("Invalid price", "The price must be zero or a positive number.");
-      return;
-    }
-    if (itemData.price === 0) {
-      toast.warning(
-        "Store item priced at ₱0",
-        `\"${itemData.name}\" is complimentary — guests will not be charged for it.`
-      );
-    }
-
-    if (editingStoreItem) {
-      updateStoreItem(editingStoreItem.id, itemData);
-      closeStoreItemModal();
-    } else {
-      addStoreItem(itemData);
-      closeStoreItemModal();
-    }
-
-    form.reset();
-  };
-
   // Nav item tabs helper
   const tabs = [
     { id: "hotel" as const, label: "Hotel Settings", icon: Landmark },
@@ -8388,245 +8220,31 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
               </div>
 
               <div className="space-y-3 border-t border-gray-150 pt-5">
-                <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-                  <div>
-                    <h4 className="text-[10px] text-gray-400 font-bold uppercase tracking-wider">
-                      Spark Essentials Catalog
-                    </h4>
-                    <p className="mt-1 text-[10px] leading-relaxed text-gray-500">
-                      Manage item names, photos, descriptions, pricing, and stock counts shown in the guest store.
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="inline-flex w-fit items-center gap-1.5 rounded-full border border-gray-200 bg-gray-50 px-3 py-1 text-[10px] font-bold text-gray-600">
-                      <Package size={12} />
-                      {filteredStoreItems.length} of {storeItems.length} items
-                    </span>
+                <h4 className="text-[10px] text-gray-400 font-bold uppercase tracking-wider">
+                  Store Inventory
+                </h4>
+                <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                      <p className="text-xs font-bold text-gray-900">Managed on the Store page</p>
+                      <p className="mt-1 max-w-2xl text-[10px] leading-relaxed text-gray-500">
+                        Catalog items, pricing, photos, and stock counts now live in the dedicated Store workspace so both Front Desk and Admin staff can manage inventory.
+                      </p>
+                      <p className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-gray-200 bg-gray-50 px-2.5 py-0.5 text-[10px] font-bold text-gray-600">
+                        <Package size={12} aria-hidden="true" />
+                        {storeItems.length} item{storeItems.length === 1 ? "" : "s"} in catalog
+                      </p>
+                    </div>
                     <button
                       type="button"
-                      className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-primary px-3 text-[10px] font-bold text-white shadow-sm transition hover:bg-primary-dark"
-                      onClick={() => openStoreItemModal()}
+                      data-testid="settings-manage-store-inventory-link"
+                      onClick={() => navigate("/store?tab=inventory")}
+                      className="inline-flex min-h-[44px] w-fit shrink-0 items-center gap-1.5 rounded-lg bg-primary px-4 text-xs font-bold text-white shadow-sm transition hover:bg-primary-dark"
                     >
-                      <Plus size={13} />
-                      Add Item
+                      Manage Store Inventory
+                      <ChevronRight size={14} aria-hidden="true" />
                     </button>
                   </div>
-                </div>
-
-                <div className="space-y-3">
-                  <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_auto_auto_auto]">
-                    <div className="relative sm:col-span-2 lg:col-span-1">
-                      <Search
-                        size={14}
-                        aria-hidden="true"
-                        className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
-                      />
-                      <input
-                        type="search"
-                        inputMode="search"
-                        value={storeSearch}
-                        onChange={(e) => setStoreSearch(e.target.value)}
-                        placeholder="Search catalog by name or description"
-                        aria-label="Search store catalog"
-                        className="min-h-[44px] w-full rounded-lg border border-gray-250 bg-white pl-9 pr-9 text-xs text-gray-900 placeholder:text-gray-400 outline-none transition focus:border-primary focus:ring-2 focus:ring-primary-light"
-                      />
-                      {storeSearch.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => setStoreSearch("")}
-                          aria-label="Clear catalog search"
-                          className="absolute right-2 top-1/2 -translate-y-1/2 inline-flex h-7 w-7 items-center justify-center rounded-full text-gray-400 transition hover:bg-gray-100 hover:text-gray-700"
-                        >
-                          <X size={14} aria-hidden="true" />
-                        </button>
-                      )}
-                    </div>
-
-                    <select
-                      value={storeStatusFilter}
-                      onChange={(e) => setStoreStatusFilter(e.target.value as AdminStoreStatusFilter)}
-                      aria-label="Filter catalog by status"
-                      className="min-h-[44px] rounded-lg border border-gray-250 bg-white px-3 text-xs font-semibold text-gray-700 outline-none transition focus:border-primary focus:ring-2 focus:ring-primary-light"
-                    >
-                      {ADMIN_STORE_STATUS_OPTIONS.map((option) => (
-                        <option key={option.value} value={option.value}>
-                          {option.label}
-                        </option>
-                      ))}
-                    </select>
-
-                    <select
-                      value={storeStockFilter}
-                      onChange={(e) => setStoreStockFilter(e.target.value as AdminStoreStockFilter)}
-                      aria-label="Filter catalog by stock"
-                      className="min-h-[44px] rounded-lg border border-gray-250 bg-white px-3 text-xs font-semibold text-gray-700 outline-none transition focus:border-primary focus:ring-2 focus:ring-primary-light"
-                    >
-                      {ADMIN_STORE_STOCK_OPTIONS.map((option) => (
-                        <option key={option.value} value={option.value}>
-                          {option.label}
-                        </option>
-                      ))}
-                    </select>
-
-                    <div className="relative flex items-center">
-                      <ArrowUpDown
-                        size={13}
-                        aria-hidden="true"
-                        className="pointer-events-none absolute left-3 text-gray-400"
-                      />
-                      <select
-                        value={storeSort}
-                        onChange={(e) => setStoreSort(e.target.value as AdminStoreSortOption)}
-                        aria-label="Sort store catalog"
-                        className="min-h-[44px] w-full rounded-lg border border-gray-250 bg-white pl-8 pr-3 text-xs font-semibold text-gray-700 outline-none transition focus:border-primary focus:ring-2 focus:ring-primary-light"
-                      >
-                        {ADMIN_STORE_SORT_OPTIONS.map((option) => (
-                          <option key={option.value} value={option.value}>
-                            {option.label}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        aria-pressed={storeCategoryFilter === "all"}
-                        className={`min-h-[36px] rounded-full border px-3 text-[10px] font-bold transition ${
-                          storeCategoryFilter === "all"
-                            ? "border-primary bg-primary-light text-primary"
-                            : "border-gray-200 bg-white text-gray-600 hover:border-primary"
-                        }`}
-                        onClick={() => setStoreCategoryFilter("all")}
-                      >
-                        All Items
-                      </button>
-                      {storeCategories.map((category) => (
-                        <button
-                          key={category.value}
-                          type="button"
-                          aria-pressed={storeCategoryFilter === category.value}
-                          className={`min-h-[36px] rounded-full border px-3 text-[10px] font-bold transition ${
-                            storeCategoryFilter === category.value
-                              ? "border-primary bg-primary-light text-primary"
-                              : "border-gray-200 bg-white text-gray-600 hover:border-primary"
-                          }`}
-                          onClick={() => setStoreCategoryFilter(category.value)}
-                        >
-                          {category.label}
-                        </button>
-                      ))}
-                    </div>
-
-                    {hasActiveStoreFilters && (
-                      <button
-                        type="button"
-                        onClick={clearStoreFilters}
-                        className="inline-flex min-h-[36px] items-center gap-1 rounded-lg px-2.5 text-[10px] font-bold text-primary transition hover:bg-primary-light/50"
-                      >
-                        <X size={12} aria-hidden="true" />
-                        Clear filters
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                <div className="grid gap-3 lg:grid-cols-2">
-                  {filteredStoreItems.map((item) => (
-                    <div key={item.id} className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
-                      <div className="flex gap-3">
-                        <div className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-gray-100">
-                          {item.imageUrl ? (
-                            <img src={item.imageUrl} alt={item.name} className="h-full w-full object-cover" />
-                          ) : (
-                            <ImageIcon size={22} className="text-gray-400" />
-                          )}
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-start justify-between gap-3">
-                            <div className="min-w-0">
-                              <h5 className="truncate text-sm font-bold text-gray-950">{item.name}</h5>
-                              <span className="mt-1 inline-flex rounded-full bg-gray-100 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide text-gray-500">
-                                {storeCategories.find(category => category.value === item.category)?.label ?? "Other"}
-                              </span>
-                              <p className="mt-1 line-clamp-2 text-[10px] leading-relaxed text-gray-500">{item.description}</p>
-                            </div>
-                            <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide ${
-                              item.isActive ? "border-emerald-100 bg-emerald-50 text-emerald-700" : "border-gray-200 bg-gray-100 text-gray-500"
-                            }`}>
-                              {item.isActive ? "Active" : "Inactive"}
-                            </span>
-                          </div>
-                          <div className="mt-3 flex flex-wrap items-center gap-2">
-                            <span className="text-sm font-bold text-gray-950">{formatPrice(item.price)}</span>
-                            <span className={`rounded-full border px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide ${getStoreStockClass(item)}`}>
-                              {getStoreStockLabel(item)}
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-                      <div className="mt-4 flex justify-end gap-2 border-t border-gray-100 pt-3">
-                        <button
-                          type="button"
-                          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-gray-250 px-3 text-[10px] font-bold text-gray-700 transition hover:bg-gray-50"
-                          onClick={() => openStoreItemModal(item.id)}
-                        >
-                          <Pencil size={13} />
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border px-3 text-[10px] font-bold transition ${
-                            pendingDeleteStoreItemId === item.id
-                              ? "border-red-300 bg-red-600 text-white"
-                              : "border-red-100 text-red-650 hover:bg-red-50"
-                          }`}
-                          onClick={() => {
-                            if (pendingDeleteStoreItemId === item.id) {
-                              deleteStoreItem(item.id);
-                              if (editingStoreItemId === item.id) setEditingStoreItemId(null);
-                              setPendingDeleteStoreItemId(null);
-                            } else {
-                              setPendingDeleteStoreItemId(item.id);
-                            }
-                          }}
-                        >
-                          <Trash2 size={13} />
-                          {pendingDeleteStoreItemId === item.id ? "Click to confirm" : "Delete"}
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                  {filteredStoreItems.length === 0 ? (
-                    <div className="rounded-xl border border-dashed border-gray-250 bg-gray-50 p-8 text-center lg:col-span-2">
-                      {storeItems.length > 0 && hasActiveStoreFilters ? (
-                        <>
-                          <Search size={24} className="mx-auto text-gray-400" aria-hidden="true" />
-                          <h5 className="mt-3 text-sm font-bold text-gray-900">No items match your filters</h5>
-                          <p className="mx-auto mt-1 max-w-md text-[10px] leading-relaxed text-gray-500">
-                            Try a different search term or reset your active category, status, and stock filters.
-                          </p>
-                          <button
-                            type="button"
-                            onClick={clearStoreFilters}
-                            className="mt-4 inline-flex min-h-[44px] items-center justify-center rounded-lg bg-primary px-4 text-xs font-bold text-white shadow-sm transition hover:bg-primary-dark"
-                          >
-                            Clear filters
-                          </button>
-                        </>
-                      ) : (
-                        <>
-                          <Package size={24} className="mx-auto text-gray-400" />
-                          <h5 className="mt-3 text-sm font-bold text-gray-900">No {selectedStoreCategoryLabel.toLowerCase()} yet</h5>
-                          <p className="mx-auto mt-1 max-w-md text-[10px] leading-relaxed text-gray-500">
-                            Add an item in this category or switch back to all items to view the full catalog.
-                          </p>
-                        </>
-                      )}
-                    </div>
-                  ) : null}
                 </div>
               </div>
 
@@ -8637,169 +8255,6 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
               />
             </div>
           )}
-
-          <Modal
-            title={editingStoreItem ? "Edit Store Item" : "Add Store Item"}
-            open={isStoreItemModalOpen}
-            onClose={closeStoreItemModal}
-          >
-            <form onSubmit={handleStoreItemSubmit} className="space-y-4 text-xs">
-              <p className="text-[10px] leading-relaxed text-gray-500">
-                Uploads are compressed in-browser before previewing. Later, the compressed file will be sent to Firebase Storage.
-              </p>
-
-              <div className="grid gap-4 sm:grid-cols-2">
-                <label className="flex flex-col gap-2 text-xs font-semibold text-gray-700">
-                  Item Name
-                  <input
-                    key={`modal-name-${editingStoreItem?.id ?? "new"}`}
-                    name="name"
-                    type="text"
-                    required
-                    defaultValue={editingStoreItem?.name ?? ""}
-                    placeholder="Bohol Peanut Kisses"
-                    className="min-h-[44px] w-full rounded border border-gray-250 bg-white px-3 text-sm font-medium focus:bg-white"
-                  />
-                </label>
-
-                <label className="flex flex-col gap-2 text-xs font-semibold text-gray-700">
-                  Category
-                  <select
-                    key={`modal-category-${editingStoreItem?.id ?? "new"}`}
-                    name="category"
-                    defaultValue={editingStoreItem?.category ?? (storeCategoryFilter === "all" ? "snacks" : storeCategoryFilter)}
-                    className="min-h-[44px] w-full rounded border border-gray-250 bg-white px-3 text-sm font-medium focus:bg-white"
-                  >
-                    {storeCategories.map((category) => (
-                      <option key={category.value} value={category.value}>
-                        {category.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-
-              <div className="grid gap-4 sm:grid-cols-2">
-                <label className="flex flex-col gap-2 text-xs font-semibold text-gray-700">
-                  Price
-                  <input
-                    key={`modal-price-${editingStoreItem?.id ?? "new"}`}
-                    name="price"
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    required
-                    defaultValue={editingStoreItem?.price ?? ""}
-                    placeholder="80"
-                    className="min-h-[44px] w-full rounded border border-gray-250 bg-white px-3 text-sm font-medium focus:bg-white"
-                  />
-                  {/* Per RPT-18 (2026-10-27): ₱0 is allowed — a
-                      complimentary item (the hotel's live catalogue
-                      has one: "Luggage Storage"). The save handler
-                      warns explicitly rather than refusing. */}
-                  <span className="text-[10px] font-normal text-gray-500">
-                    Use 0 for a complimentary item (no charge to the guest).
-                  </span>
-                </label>
-
-                <label className="flex flex-col gap-2 text-xs font-semibold text-gray-700">
-                  Stock Quantity
-                  <input
-                    key={`modal-stock-${editingStoreItem?.id ?? "new"}`}
-                    name="stock"
-                    type="number"
-                    min="0"
-                    defaultValue={editingStoreItem?.stock ?? 0}
-                    className="min-h-[44px] w-full rounded border border-gray-250 bg-white px-3 text-sm font-medium focus:bg-white"
-                  />
-                </label>
-              </div>
-
-              <label className="flex flex-col gap-2 text-xs font-semibold text-gray-700">
-                Description
-                <textarea
-                  key={`modal-description-${editingStoreItem?.id ?? "new"}`}
-                  name="description"
-                  rows={3}
-                  defaultValue={editingStoreItem?.description ?? ""}
-                  placeholder="Short guest-facing description."
-                  className="w-full rounded border border-gray-250 bg-white p-3 text-sm font-medium focus:bg-white"
-                />
-              </label>
-
-              <div className="grid gap-4 sm:grid-cols-[120px_1fr]">
-                <div className="flex h-28 w-full items-center justify-center overflow-hidden rounded-lg border border-gray-200 bg-gray-100">
-                  {storeItemPhotoDataUrl ? (
-                    <img src={storeItemPhotoDataUrl} alt="Store item preview" className="h-full w-full object-cover" />
-                  ) : (
-                    <ImageIcon size={24} className="text-gray-400" />
-                  )}
-                </div>
-                <label className="flex min-h-28 cursor-pointer flex-col items-center justify-center rounded-lg border border-dashed border-gray-250 bg-white px-4 py-5 text-center transition hover:border-primary hover:bg-primary-light/30">
-                  <ImageIcon size={20} className="text-primary" />
-                  <span className="mt-2 text-xs font-bold text-gray-800">Upload item photo</span>
-                  <span className="mt-1 text-[10px] leading-relaxed text-gray-500">
-                    JPG, PNG, or WebP. Compressed automatically for efficient storage.
-                  </span>
-                  <input
-                    key={`modal-image-${editingStoreItem?.id ?? "new"}`}
-                    type="file"
-                    accept="image/*"
-                    className="sr-only"
-                    onChange={(event) => {
-                      void handleStorePhotoUpload(event.currentTarget.files?.[0]);
-                      event.currentTarget.value = "";
-                    }}
-                  />
-                </label>
-              </div>
-              {storeItemPhotoStatus ? (
-                <p className="rounded-lg bg-gray-50 px-3 py-2 text-[10px] font-semibold text-gray-600">{storeItemPhotoStatus}</p>
-              ) : null}
-
-              <div className="grid gap-3 sm:grid-cols-2">
-                <label className="flex min-h-[44px] items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 text-xs font-bold text-gray-700">
-                  <input
-                    key={`modal-stock-mode-${editingStoreItem?.id ?? "new"}`}
-                    name="stockMode"
-                    type="checkbox"
-                    value="unlimited"
-                    defaultChecked={editingStoreItem?.stock === null}
-                    className="h-4 w-4 accent-primary"
-                  />
-                  Unlimited stock
-                </label>
-
-                <label className="flex min-h-[44px] items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 text-xs font-bold text-gray-700">
-                  <input
-                    key={`modal-active-${editingStoreItem?.id ?? "new"}`}
-                    name="isActive"
-                    type="checkbox"
-                    defaultChecked={editingStoreItem?.isActive ?? true}
-                    className="h-4 w-4 accent-primary"
-                  />
-                  Active in guest store
-                </label>
-              </div>
-
-              <div className="flex flex-col gap-2 border-t border-gray-150 pt-4 sm:flex-row sm:justify-end">
-                <button
-                  type="button"
-                  className="min-h-[40px] rounded-lg border border-gray-250 px-5 text-xs font-semibold text-gray-700 transition hover:bg-gray-50"
-                  onClick={closeStoreItemModal}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg bg-primary px-5 text-xs font-semibold text-white shadow-sm transition hover:bg-primary-dark active:scale-95"
-                >
-                  <Save size={14} />
-                  {editingStoreItem ? "Update Item" : "Add Item"}
-                </button>
-              </div>
-            </form>
-          </Modal>
 
           {/* TAB 1.5: ROOM TYPES CONFIG */}
           {activeTab === "roomtypes" && (

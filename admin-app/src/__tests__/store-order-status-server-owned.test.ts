@@ -19,7 +19,7 @@ import { describe, expect, it } from "vitest";
 
 const root = resolve(__dirname, "../../..");
 const context = readFileSync(resolve(root, "admin-app/src/context/AdminContext.tsx"), "utf8");
-const bookings = readFileSync(resolve(root, "admin-app/src/pages/BookingsPage.tsx"), "utf8");
+const storePage = readFileSync(resolve(root, "admin-app/src/pages/StorePage.tsx"), "utf8");
 const router = readFileSync(resolve(root, "guest-app/server/apiRouter.ts"), "utf8");
 const storeHandler = readFileSync(resolve(root, "guest-app/server/handlers/store.ts"), "utf8");
 
@@ -64,12 +64,12 @@ describe("QA §3.7 — the store order state machine is server-owned", () => {
   it("gives the desk a refusal instead of a silent failure", () => {
     // The old client-side path failed as an unhandled promise
     // rejection, and the drawer showed the order as cancelled anyway.
-    expect(bookings).toMatch(/await updateStoreOrderStatus\(selectedOrder\.id, "cancelled"/);
-    expect(bookings).toMatch(/toast\.error\("Could not cancel the order"/);
-    expect(bookings).toMatch(/await updateStoreOrderStatus\(selectedOrder\.id, "confirmed"\)/);
-    expect(bookings).toMatch(/toast\.error\("Could not confirm the order"/);
-    expect(bookings).toMatch(/await updateStoreOrderStatus\(selectedOrder\.id, "out-for-delivery"\)/);
-    expect(bookings).toMatch(/toast\.error\("Could not dispatch the order"/);
+    expect(storePage).toMatch(/await updateStoreOrderStatus\(selectedOrder\.id, "cancelled"/);
+    expect(storePage).toMatch(/toast\.error\("Could not cancel the order"/);
+    expect(storePage).toMatch(/await updateStoreOrderStatus\(selectedOrder\.id, "confirmed"\)/);
+    expect(storePage).toMatch(/toast\.error\("Could not confirm the order"/);
+    expect(storePage).toMatch(/await updateStoreOrderStatus\(selectedOrder\.id, "out-for-delivery"\)/);
+    expect(storePage).toMatch(/toast\.error\("Could not dispatch the order"/);
   });
 
   it("tells the guest when the desk cancels their order", () => {
