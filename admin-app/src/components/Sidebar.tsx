@@ -5,6 +5,7 @@ import {
   Award,
   BarChart3,
   BedDouble,
+  CalendarCheck,
   CalendarDays,
   ChefHat,
   Home,
@@ -24,28 +25,60 @@ import { cn } from "../utils/cn";
 import { useBreakpoint } from "../utils/useBreakpoint";
 import { useFocusTrap } from "../utils/useFocusTrap";
 
-// Top-level navigation. Per-staff audio routing moved to a
-// sub-flow off /intercom (the page that owns the audible
-// behaviour audio controls) — see the Intercom inbox header's
-// "Audio settings" link for the entry point. The /audio route
-// is still reachable for direct-bookmark navigation.
-const navItems = [
-  { label: "Dashboard", to: "/", icon: Home },
-  { label: "Bookings", to: "/bookings", icon: CalendarDays },
-  { label: "Calendar", to: "/calendar", icon: CalendarDays },
-  { label: "Rooms", to: "/rooms", icon: BedDouble },
-  { label: "Rates", to: "/rates", icon: Tag },
-  { label: "Reports", to: "/reports", icon: BarChart3 },
-  { label: "Kitchen List", to: "/kitchen-list", icon: ChefHat },
-  { label: "Store", to: "/store", icon: ShoppingBag },
-  { label: "Corporate", to: "/corporate", icon: Users },
-  { label: "Intercom", to: "/intercom", icon: MessageSquare },
-  { label: "QR", to: "/qr", icon: QrCode },
-  { label: "Members", to: "/members", icon: Award },
-  { label: "Settings", to: "/settings", icon: Settings }
+// Top-level navigation grouped by daily frequency & role.
+// Per-staff audio routing moved to a sub-flow off /intercom
+// (the page that owns the audible behaviour audio controls) —
+// see the Intercom inbox header's "Audio settings" link for
+// the entry point. The /audio route is still reachable for
+// direct-bookmark navigation.
+const navSections = [
+  {
+    id: "operations" as const,
+    label: "Operations",
+    items: [
+      { label: "Dashboard", to: "/", icon: Home },
+      { label: "Bookings", to: "/bookings", icon: CalendarCheck },
+      { label: "Calendar", to: "/calendar", icon: CalendarDays },
+      { label: "Intercom", to: "/intercom", icon: MessageSquare },
+      { label: "Store", to: "/store", icon: ShoppingBag },
+      { label: "Kitchen List", to: "/kitchen-list", icon: ChefHat }
+    ]
+  },
+  {
+    id: "property" as const,
+    label: "Property",
+    items: [
+      { label: "Rooms", to: "/rooms", icon: BedDouble },
+      { label: "Rates", to: "/rates", icon: Tag },
+      { label: "Room QRs", to: "/qr", icon: QrCode }
+    ]
+  },
+  {
+    id: "business" as const,
+    label: "Business",
+    items: [
+      { label: "Corporate", to: "/corporate", icon: Users },
+      { label: "Members", to: "/members", icon: Award },
+      { label: "Reports", to: "/reports", icon: BarChart3 }
+    ]
+  },
+  {
+    id: "admin" as const,
+    label: undefined as string | undefined,
+    items: [
+      { label: "Settings", to: "/settings", icon: Settings }
+    ]
+  }
 ];
 
+const navItems = navSections.flatMap((section) => section.items);
+
 type NavItem = (typeof navItems)[number];
+export type NavSection = {
+  id: (typeof navSections)[number]["id"];
+  label?: string;
+  items: NavItem[];
+};
 
 // Admin-only destinations. These mirror the route guard in
 // `AdminLayout.tsx` (`restrictedPaths`): a front-desk account gets
@@ -56,13 +89,27 @@ const ADMIN_ONLY_NAV_PATHS = ["/rates", "/members", "/settings"];
 
 /**
  * QA-2026-10-23 §3.11 — the nav destinations a staff role may
- * actually use. Admin keeps the full list (unchanged); front-desk
- * staff lose the admin-only destinations their route guard
- * refuses anyway.
+ * actually use. Admin keeps the full list; front-desk staff lose
+ * the admin-only destinations their route guard refuses anyway.
  */
 export function visibleNavItemsForRole(role: string | null | undefined): NavItem[] {
   if (role === "admin") return navItems;
   return navItems.filter((item) => !ADMIN_ONLY_NAV_PATHS.includes(item.to));
+}
+
+/**
+ * Grouped nav sections filtered by role. Empty sections (e.g. the
+ * admin-only pinned Settings section for front-desk staff) are omitted
+ * so no orphan divider or header renders.
+ */
+export function visibleNavSectionsForRole(role: string | null | undefined): NavSection[] {
+  const allowed = new Set(visibleNavItemsForRole(role).map((item) => item.to));
+  return navSections
+    .map((section) => ({
+      ...section,
+      items: section.items.filter((item) => allowed.has(item.to))
+    }))
+    .filter((section) => section.items.length > 0);
 }
 
 interface SidebarProps {
@@ -76,13 +123,61 @@ interface NavContentProps {
   onClose?: () => void;
   showCloseButton: boolean;
   compact: boolean;
-  items: NavItem[];
+  sections: NavSection[];
 }
 
-function NavContent({ unreadIntercomCount, activeStoreOrderCount, onClose, showCloseButton, compact, items }: NavContentProps) {
+function renderNavLink(
+  item: NavItem,
+  compact: boolean,
+  unreadIntercomCount: number,
+  activeStoreOrderCount: number
+) {
+  const Icon = item.icon;
+  return (
+    <NavLink
+      key={item.to}
+      to={item.to}
+      title={compact ? item.label : undefined}
+      className={({ isActive }) =>
+        cn(
+          "flex min-h-11 items-center rounded-lg text-sm font-medium transition",
+          compact ? "relative justify-center px-2" : "gap-3 px-3",
+          isActive ? "bg-primary text-white" : "text-gray-300 hover:bg-white/10 hover:text-white"
+        )
+      }
+    >
+      <Icon size={18} aria-hidden="true" />
+      {!compact && <span className="flex-1">{item.label}</span>}
+      {!compact && item.to === "/intercom" && unreadIntercomCount > 0 && (
+        <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-primary px-1.5 py-0.5 text-[10px] font-bold leading-none text-white ring-1 ring-white/20">
+          {unreadIntercomCount > 99 ? "99+" : unreadIntercomCount}
+        </span>
+      )}
+      {compact && item.to === "/intercom" && unreadIntercomCount > 0 && (
+        <span className="absolute right-1.5 top-1.5 inline-flex h-2 w-2 rounded-full bg-primary ring-2 ring-sidebar" />
+      )}
+      {!compact && item.to === "/store" && activeStoreOrderCount > 0 && (
+        <span
+          data-testid="sidebar-store-orders-badge"
+          className="inline-flex min-w-5 items-center justify-center rounded-full bg-primary px-1.5 py-0.5 text-[10px] font-bold leading-none text-white ring-1 ring-white/20"
+        >
+          {activeStoreOrderCount > 99 ? "99+" : activeStoreOrderCount}
+        </span>
+      )}
+      {compact && item.to === "/store" && activeStoreOrderCount > 0 && (
+        <span className="absolute right-1.5 top-1.5 inline-flex h-2 w-2 rounded-full bg-primary ring-2 ring-sidebar" />
+      )}
+    </NavLink>
+  );
+}
+
+function NavContent({ unreadIntercomCount, activeStoreOrderCount, onClose, showCloseButton, compact, sections }: NavContentProps) {
+  const mainSections = sections.filter((section) => section.id !== "admin");
+  const pinnedSection = sections.find((section) => section.id === "admin");
+
   return (
     <>
-      <div className={cn("flex items-center", compact ? "justify-center" : "justify-start")}>
+      <div className={cn("flex shrink-0 items-center", compact ? "justify-center" : "justify-start")}>
         <img
           src={brandAsset(compact ? config.logos.icon : config.logos.white)}
           alt={config.brandName}
@@ -100,50 +195,43 @@ function NavContent({ unreadIntercomCount, activeStoreOrderCount, onClose, showC
         )}
       </div>
 
-      <nav className={cn("mt-8 grid gap-1", compact && "mt-6")}>
-        {items.map((item) => {
-          const Icon = item.icon;
-          return (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              title={compact ? item.label : undefined}
-              className={({ isActive }) =>
-                cn(
-                  "flex min-h-11 items-center rounded-lg text-sm font-medium transition",
-                  compact ? "relative justify-center px-2" : "gap-3 px-3",
-                  isActive ? "bg-primary text-white" : "text-gray-300 hover:bg-white/10 hover:text-white"
-                )
-              }
-            >
-              <Icon size={18} aria-hidden="true" />
-              {!compact && <span className="flex-1">{item.label}</span>}
-              {!compact && item.to === "/intercom" && unreadIntercomCount > 0 && (
-                <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-primary px-1.5 py-0.5 text-[10px] font-bold leading-none text-white ring-1 ring-white/20">
-                  {unreadIntercomCount > 99 ? "99+" : unreadIntercomCount}
-                </span>
+      <nav className={cn("mt-6 flex min-h-0 flex-1 flex-col", compact && "mt-5")}>
+        <div className={cn("min-h-0 flex-1 overflow-y-auto", compact ? "space-y-3" : "space-y-5 pr-0.5")}>
+          {mainSections.map((section, index) => (
+            <div key={section.id} data-nav-section={section.id}>
+              {!compact && section.label && (
+                <p className="mb-1.5 px-3 text-[11px] font-semibold uppercase tracking-wider text-gray-500">
+                  {section.label}
+                </p>
               )}
-              {compact && item.to === "/intercom" && unreadIntercomCount > 0 && (
-                <span className="absolute right-1.5 top-1.5 inline-flex h-2 w-2 rounded-full bg-primary ring-2 ring-sidebar" />
+              {compact && index > 0 && (
+                <div className="mx-2 mb-3 border-t border-white/10" aria-hidden="true" />
               )}
-              {!compact && item.to === "/store" && activeStoreOrderCount > 0 && (
-                <span
-                  data-testid="sidebar-store-orders-badge"
-                  className="inline-flex min-w-5 items-center justify-center rounded-full bg-primary px-1.5 py-0.5 text-[10px] font-bold leading-none text-white ring-1 ring-white/20"
-                >
-                  {activeStoreOrderCount > 99 ? "99+" : activeStoreOrderCount}
-                </span>
+              <div className="grid gap-1">
+                {section.items.map((item) =>
+                  renderNavLink(item, compact, unreadIntercomCount, activeStoreOrderCount)
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {pinnedSection && (
+          <div
+            data-nav-section={pinnedSection.id}
+            className={cn("mt-4 shrink-0 border-t border-white/10 pt-3", compact && "mt-3 pt-3")}
+          >
+            <div className="grid gap-1">
+              {pinnedSection.items.map((item) =>
+                renderNavLink(item, compact, unreadIntercomCount, activeStoreOrderCount)
               )}
-              {compact && item.to === "/store" && activeStoreOrderCount > 0 && (
-                <span className="absolute right-1.5 top-1.5 inline-flex h-2 w-2 rounded-full bg-primary ring-2 ring-sidebar" />
-              )}
-            </NavLink>
-          );
-        })}
+            </div>
+          </div>
+        )}
       </nav>
 
       {!compact && (
-        <p className="mt-auto px-3 text-xs text-gray-400">{config.brandName} v{VERSION}</p>
+        <p className="mt-4 shrink-0 px-3 text-xs text-gray-400">{config.brandName} v{VERSION}</p>
       )}
     </>
   );
@@ -160,8 +248,8 @@ export function Sidebar({ isOpen = false, onClose }: SidebarProps = {}) {
   // QA-2026-10-23 §3.11: front-desk staff must not be shown the
   // admin-only destinations — every one of them answers "ACCESS
   // DENIED" for that role.
-  const visibleNavItems = useMemo(
-    () => visibleNavItemsForRole(currentUser?.role),
+  const visibleNavSections = useMemo(
+    () => visibleNavSectionsForRole(currentUser?.role),
     [currentUser?.role]
   );
 
@@ -236,7 +324,7 @@ export function Sidebar({ isOpen = false, onClose }: SidebarProps = {}) {
                 onClose={onClose}
                 showCloseButton
                 compact={false}
-                items={visibleNavItems}
+                sections={visibleNavSections}
               />
             </motion.aside>
           </>
@@ -249,7 +337,7 @@ export function Sidebar({ isOpen = false, onClose }: SidebarProps = {}) {
     return (
       <aside
         id="admin-sidebar"
-        className="flex min-h-screen w-16 shrink-0 flex-col bg-sidebar px-2 py-5 text-white"
+        className="sticky top-0 flex h-screen w-16 shrink-0 flex-col bg-sidebar px-2 py-5 text-white"
         aria-label="Main navigation"
       >
         <NavContent
@@ -258,7 +346,7 @@ export function Sidebar({ isOpen = false, onClose }: SidebarProps = {}) {
           onClose={onClose}
           showCloseButton={false}
           compact
-          items={visibleNavItems}
+          sections={visibleNavSections}
         />
       </aside>
     );
@@ -267,7 +355,7 @@ export function Sidebar({ isOpen = false, onClose }: SidebarProps = {}) {
   return (
     <aside
       id="admin-sidebar"
-      className="flex min-h-screen w-60 shrink-0 flex-col bg-sidebar px-4 py-5 text-white"
+      className="sticky top-0 flex h-screen w-60 shrink-0 flex-col bg-sidebar px-4 py-5 text-white"
       aria-label="Main navigation"
     >
       <NavContent
@@ -276,7 +364,7 @@ export function Sidebar({ isOpen = false, onClose }: SidebarProps = {}) {
         onClose={onClose}
         showCloseButton={false}
         compact={false}
-        items={visibleNavItems}
+        sections={visibleNavSections}
       />
     </aside>
   );

@@ -12,7 +12,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { visibleNavItemsForRole } from "../components/Sidebar";
+import { visibleNavItemsForRole, visibleNavSectionsForRole } from "../components/Sidebar";
 
 const sidebar = readFileSync(resolve(__dirname, "../components/Sidebar.tsx"), "utf8");
 const layout = readFileSync(resolve(__dirname, "../components/AdminLayout.tsx"), "utf8");
@@ -24,15 +24,15 @@ const ADMIN_PATHS = [
   "/",
   "/bookings",
   "/calendar",
+  "/intercom",
+  "/store",
+  "/kitchen-list",
   "/rooms",
   "/rates",
-  "/reports",
-  "/kitchen-list",
-  "/store",
-  "/corporate",
-  "/intercom",
   "/qr",
+  "/corporate",
   "/members",
+  "/reports",
   "/settings"
 ];
 
@@ -51,14 +51,33 @@ describe("QA-2026-10-23 §3.11 — the admin nav is role-filtered", () => {
       "/",
       "/bookings",
       "/calendar",
-      "/rooms",
-      "/reports",
-      "/kitchen-list",
-      "/store",
-      "/corporate",
       "/intercom",
-      "/qr"
+      "/store",
+      "/kitchen-list",
+      "/rooms",
+      "/qr",
+      "/corporate",
+      "/reports"
     ]);
+  });
+
+  it("groups navigation into balanced sections and omits empty admin-only sections for front-desk", () => {
+    const adminSections = visibleNavSectionsForRole("admin");
+    expect(adminSections.map((s) => s.id)).toEqual(["operations", "property", "business", "admin"]);
+    expect(adminSections.map((s) => s.items.length)).toEqual([6, 3, 3, 1]);
+
+    const frontDeskSections = visibleNavSectionsForRole("front-desk");
+    expect(frontDeskSections.map((s) => s.id)).toEqual(["operations", "property", "business"]);
+    expect(frontDeskSections.map((s) => s.items.length)).toEqual([6, 2, 2]);
+  });
+
+  it("uses distinct icons for Bookings and Calendar", () => {
+    const adminItems = visibleNavItemsForRole("admin");
+    const bookings = adminItems.find((item) => item.to === "/bookings");
+    const calendar = adminItems.find((item) => item.to === "/calendar");
+    expect(bookings?.icon).toBeDefined();
+    expect(calendar?.icon).toBeDefined();
+    expect(bookings?.icon).not.toBe(calendar?.icon);
   });
 
   it("treats a signed-out / unknown role as the least-privileged nav", () => {
@@ -68,10 +87,10 @@ describe("QA-2026-10-23 §3.11 — the admin nav is role-filtered", () => {
 
   it("reads the staff role from the admin context", () => {
     expect(sidebar).toMatch(/const\s*\{\s*intercoms,\s*storeOrders,\s*currentUser\s*\}\s*=\s*useAdmin\(\)/);
-    expect(sidebar).toMatch(/visibleNavItemsForRole\(currentUser\?\.role\)/);
-    // The nav must render the filtered list, not the raw one.
-    expect(sidebar).toMatch(/items=\{visibleNavItems\}/);
-    expect(sidebar).toMatch(/\{items\.map\(\(item\)/);
+    expect(sidebar).toMatch(/visibleNavSectionsForRole\(currentUser\?\.role\)/);
+    // The nav must render the filtered sections, not the raw list.
+    expect(sidebar).toMatch(/sections=\{visibleNavSections\}/);
+    expect(sidebar).toMatch(/\{mainSections\.map\(\(section/);
   });
 
   it("filters exactly the destinations the route guard refuses", () => {
