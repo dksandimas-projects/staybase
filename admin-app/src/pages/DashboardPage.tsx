@@ -1096,6 +1096,13 @@ export function DashboardPage() {
             </div>
           ))}
         </div>
+        <div className="grid gap-4 lg:grid-cols-3">
+          {Array.from({ length: 3 }).map((_, index) => (
+            <div key={index} className="h-20 rounded-card bg-white p-4 shadow-sm ring-1 ring-gray-200">
+              <div className="h-full animate-pulse rounded bg-gray-100" />
+            </div>
+          ))}
+        </div>
         <div className="grid gap-4 xl:grid-cols-[1.25fr_0.75fr]">
           <div className="h-44 rounded-card bg-white p-4 shadow-sm ring-1 ring-gray-200">
             <div className="h-full animate-pulse rounded bg-gray-100" />
@@ -1105,13 +1112,6 @@ export function DashboardPage() {
               <div key={index} className="h-12 animate-pulse rounded-lg bg-gray-100" />
             ))}
           </div>
-        </div>
-        <div className="grid gap-4 lg:grid-cols-3">
-          {Array.from({ length: 3 }).map((_, index) => (
-            <div key={index} className="h-20 rounded-card bg-white p-4 shadow-sm ring-1 ring-gray-200">
-              <div className="h-full animate-pulse rounded bg-gray-100" />
-            </div>
-          ))}
         </div>
       </div>
     );
@@ -1526,8 +1526,170 @@ export function DashboardPage() {
         />
       </div>
 
-      {/* Band 2: Needs Action Now — 2-column stacked Action Hub */}
+      {/* Operational workflow bands: Today's Shift Ops (Band 2) + Needs Action Now (Band 3) */}
       <div className="space-y-4">
+        {/* Band 2: Today's Shift Ops (Arrivals, Departures, Breakfast Prep) */}
+        <section className="grid gap-4 lg:grid-cols-3" data-testid="dashboard-daily-ops-band">
+          <div className={`rounded-card shadow-sm ring-1 ${
+            todaysArrivals.length > 0 ? "bg-white p-4 ring-gray-200" : "bg-gray-50 px-4 py-3 ring-gray-200"
+          }`}>
+            <div className={`flex items-center justify-between gap-2 ${todaysArrivals.length > 0 ? "mb-2.5" : "mb-1"}`}>
+              <h2 className="flex items-center gap-2 text-base font-heading text-gray-950 lowercase tracking-tight">
+                <LogIn size={18} className="text-primary" />
+                today's arrivals
+              </h2>
+              <span className="text-xs font-bold text-gray-400">{todaysArrivals.length}</span>
+            </div>
+            <div className="space-y-2">
+              {todaysArrivals.length > 0 ? todaysArrivals.map((booking) => {
+                // Per feat/early-checkin-arrivals-badge (2026-08-21):
+                // the approved-early-check-in badge for today's
+                // arrivals. Gated on `earlyCheckIn.status === "approved"`
+                // so declined / pending requests don't surface
+                // here (the pending widget at the top of the
+                // dashboard handles decision-making; declined
+                // requests live in the drawer's audit trail).
+                // The badge text follows the existing
+                // `confirmedTime || requestedTime` precedence
+                // already used in the guest email helper +
+                // StaysPage + RewardsPage — when staff override
+                // the guest's requested time, the badge
+                // reflects the staff override (what the front
+                // desk committed to).
+                const earlyCheckIn = booking.earlyCheckIn;
+                const earlyCheckInTime = earlyCheckIn?.confirmedTime || earlyCheckIn?.requestedTime;
+                const hasApprovedEarlyCheckIn = earlyCheckIn?.status === "approved" && Boolean(earlyCheckInTime);
+                return (
+                <button
+                  key={booking.id}
+                  type="button"
+                  onClick={() => openBooking(booking.id)}
+                  className="flex min-h-[44px] w-full items-center justify-between gap-3 rounded-lg border border-gray-200 bg-white px-3 text-left hover:bg-gray-50"
+                >
+                  <span className="min-w-0">
+                    <span className="block truncate text-xs font-bold text-gray-900">{booking.guestName}</span>
+                    <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] font-semibold text-gray-500">
+                      <span>Room {booking.roomNumber || "TBD"} · {booking.bookingRef}</span>
+                      {hasApprovedEarlyCheckIn && (
+                        <span
+                          data-testid="early-checkin-arrival-badge"
+                          title={`Early check-in approved for ${earlyCheckInTime}`}
+                          className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700 ring-1 ring-inset ring-emerald-200"
+                        >
+                          <Check size={10} aria-hidden="true" />
+                          early {earlyCheckInTime}
+                        </span>
+                      )}
+                    </span>
+                  </span>
+                  <ArrowRight size={14} className="shrink-0 text-gray-400" />
+                </button>
+                );
+              }) : (
+                <p className="text-xs font-semibold text-gray-500">None scheduled today.</p>
+              )}
+            </div>
+          </div>
+
+          <div className={`rounded-card shadow-sm ring-1 ${
+            todaysDepartures.length > 0 ? "bg-white p-4 ring-gray-200" : "bg-gray-50 px-4 py-3 ring-gray-200"
+          }`}>
+            <div className={`flex items-center justify-between gap-2 ${todaysDepartures.length > 0 ? "mb-2.5" : "mb-1"}`}>
+              <h2 className="flex items-center gap-2 text-base font-heading text-gray-950 lowercase tracking-tight">
+                <LogOut size={18} className="text-primary" />
+                today's departures
+              </h2>
+              <span className="text-xs font-bold text-gray-400">{todaysDepartures.length}</span>
+            </div>
+            <div className="space-y-2">
+              {todaysDepartures.length > 0 ? todaysDepartures.map((booking) => (
+                <button
+                  key={booking.id}
+                  type="button"
+                  onClick={() => openBooking(booking.id)}
+                  className="flex min-h-[44px] w-full items-center justify-between gap-3 rounded-lg border border-gray-200 bg-white px-3 text-left hover:bg-gray-50"
+                >
+                  <span className="min-w-0">
+                    <span className="block truncate text-xs font-bold text-gray-900">{booking.guestName}</span>
+                    <span className="block text-[10px] font-semibold text-gray-500">Room {booking.roomNumber || "TBD"} · {booking.bookingRef}</span>
+                  </span>
+                  <ArrowRight size={14} className="shrink-0 text-gray-400" />
+                </button>
+              )) : (
+                <p className="text-xs font-semibold text-gray-500">None scheduled today.</p>
+              )}
+            </div>
+          </div>
+
+          <div className={`rounded-card shadow-sm ring-1 ${
+            todaysBreakfastItems.length > 0 ? "bg-white p-4 ring-gray-200" : "bg-gray-50 px-4 py-3 ring-gray-200"
+          }`}>
+            <div className={`flex flex-wrap items-center justify-between gap-2 ${todaysBreakfastItems.length > 0 ? "mb-2.5" : "mb-1"}`}>
+              <h2 className="flex items-center gap-2 text-base font-heading text-gray-950 lowercase tracking-tight">
+                <Utensils size={16} className="text-primary" />
+                today's breakfast prep
+              </h2>
+              {todaysBreakfastItems.length > 0 ? (
+                <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider ${
+                  unservedBreakfastCount > 0
+                    ? "bg-amber-100 text-amber-800"
+                    : "bg-green-105 text-green-700"
+                }`}>
+                  {unservedBreakfastCount > 0 ? `${unservedBreakfastCount} remaining` : "all served"}
+                </span>
+              ) : (
+                <span className="text-xs font-bold text-gray-400">0</span>
+              )}
+            </div>
+
+            <div className="space-y-2">
+              {todaysBreakfastItems.length > 0 ? (
+                todaysBreakfastItems.map((item) => (
+                  <div
+                    key={`${item.bookingId}-${item.key}`}
+                    className="grid gap-3 rounded-lg border border-gray-200 bg-gray-50 p-3 sm:grid-cols-[1fr_auto] sm:items-center"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                        <span className="font-bold text-gray-900">Room {item.roomNumber}</span>
+                        <span className="truncate text-xs text-gray-600">· {item.guestName}</span>
+                      </div>
+                      <p className="mt-1 truncate text-xs font-semibold text-primary-dark">
+                        Order: {item.selection}
+                      </p>
+                      <p className="text-[10px] font-semibold text-gray-400">
+                        Guest {item.guestIndex} · {item.bookingRef}
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => toggleBreakfastServed(item.bookingId, item.key, item.served)}
+                      className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg px-4 text-xs font-bold shadow-sm transition active:scale-95 ${
+                        item.served
+                          ? "border border-green-200 bg-green-50 text-green-700 hover:bg-green-100"
+                          : "bg-primary text-white hover:bg-primary-dark"
+                      }`}
+                    >
+                      {item.served ? (
+                        <>
+                          <Check size={12} />
+                          Served
+                        </>
+                      ) : (
+                        "Mark Served"
+                      )}
+                    </button>
+                  </div>
+                ))
+              ) : (
+                <p className="text-xs font-semibold text-gray-500">No breakfast orders today.</p>
+              )}
+            </div>
+          </div>
+        </section>
+
+        {/* Band 3: Needs Action Now — 2-column stacked Action Hub */}
         <section className="grid gap-4 items-start xl:grid-cols-[minmax(0,1.25fr)_minmax(320px,0.75fr)]">
           {/* Left Stack: Primary High-Frequency Queues */}
           <div className="space-y-4 min-w-0">
@@ -2146,167 +2308,6 @@ export function DashboardPage() {
                   </div>
                 </section>
               )}
-          </div>
-        </section>
-
-        {/* Band 3: Today's Shift Ops (Arrivals, Departures, Breakfast Prep) */}
-        <section className="grid gap-4 lg:grid-cols-3" data-testid="dashboard-daily-ops-band">
-          <div className={`rounded-card shadow-sm ring-1 ${
-            todaysArrivals.length > 0 ? "bg-white p-4 ring-gray-200" : "bg-gray-50 px-4 py-3 ring-gray-200"
-          }`}>
-            <div className={`flex items-center justify-between gap-2 ${todaysArrivals.length > 0 ? "mb-2.5" : "mb-1"}`}>
-              <h2 className="flex items-center gap-2 text-base font-heading text-gray-950 lowercase tracking-tight">
-                <LogIn size={18} className="text-primary" />
-                today's arrivals
-              </h2>
-              <span className="text-xs font-bold text-gray-400">{todaysArrivals.length}</span>
-            </div>
-            <div className="space-y-2">
-              {todaysArrivals.length > 0 ? todaysArrivals.map((booking) => {
-                // Per feat/early-checkin-arrivals-badge (2026-08-21):
-                // the approved-early-check-in badge for today's
-                // arrivals. Gated on `earlyCheckIn.status === "approved"`
-                // so declined / pending requests don't surface
-                // here (the pending widget at the top of the
-                // dashboard handles decision-making; declined
-                // requests live in the drawer's audit trail).
-                // The badge text follows the existing
-                // `confirmedTime || requestedTime` precedence
-                // already used in the guest email helper +
-                // StaysPage + RewardsPage — when staff override
-                // the guest's requested time, the badge
-                // reflects the staff override (what the front
-                // desk committed to).
-                const earlyCheckIn = booking.earlyCheckIn;
-                const earlyCheckInTime = earlyCheckIn?.confirmedTime || earlyCheckIn?.requestedTime;
-                const hasApprovedEarlyCheckIn = earlyCheckIn?.status === "approved" && Boolean(earlyCheckInTime);
-                return (
-                <button
-                  key={booking.id}
-                  type="button"
-                  onClick={() => openBooking(booking.id)}
-                  className="flex min-h-[44px] w-full items-center justify-between gap-3 rounded-lg border border-gray-200 bg-white px-3 text-left hover:bg-gray-50"
-                >
-                  <span className="min-w-0">
-                    <span className="block truncate text-xs font-bold text-gray-900">{booking.guestName}</span>
-                    <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] font-semibold text-gray-500">
-                      <span>Room {booking.roomNumber || "TBD"} · {booking.bookingRef}</span>
-                      {hasApprovedEarlyCheckIn && (
-                        <span
-                          data-testid="early-checkin-arrival-badge"
-                          title={`Early check-in approved for ${earlyCheckInTime}`}
-                          className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700 ring-1 ring-inset ring-emerald-200"
-                        >
-                          <Check size={10} aria-hidden="true" />
-                          early {earlyCheckInTime}
-                        </span>
-                      )}
-                    </span>
-                  </span>
-                  <ArrowRight size={14} className="shrink-0 text-gray-400" />
-                </button>
-                );
-              }) : (
-                <p className="text-xs font-semibold text-gray-500">None scheduled today.</p>
-              )}
-            </div>
-          </div>
-
-          <div className={`rounded-card shadow-sm ring-1 ${
-            todaysDepartures.length > 0 ? "bg-white p-4 ring-gray-200" : "bg-gray-50 px-4 py-3 ring-gray-200"
-          }`}>
-            <div className={`flex items-center justify-between gap-2 ${todaysDepartures.length > 0 ? "mb-2.5" : "mb-1"}`}>
-              <h2 className="flex items-center gap-2 text-base font-heading text-gray-950 lowercase tracking-tight">
-                <LogOut size={18} className="text-primary" />
-                today's departures
-              </h2>
-              <span className="text-xs font-bold text-gray-400">{todaysDepartures.length}</span>
-            </div>
-            <div className="space-y-2">
-              {todaysDepartures.length > 0 ? todaysDepartures.map((booking) => (
-                <button
-                  key={booking.id}
-                  type="button"
-                  onClick={() => openBooking(booking.id)}
-                  className="flex min-h-[44px] w-full items-center justify-between gap-3 rounded-lg border border-gray-200 bg-white px-3 text-left hover:bg-gray-50"
-                >
-                  <span className="min-w-0">
-                    <span className="block truncate text-xs font-bold text-gray-900">{booking.guestName}</span>
-                    <span className="block text-[10px] font-semibold text-gray-500">Room {booking.roomNumber || "TBD"} · {booking.bookingRef}</span>
-                  </span>
-                  <ArrowRight size={14} className="shrink-0 text-gray-400" />
-                </button>
-              )) : (
-                <p className="text-xs font-semibold text-gray-500">None scheduled today.</p>
-              )}
-            </div>
-          </div>
-
-          <div className={`rounded-card shadow-sm ring-1 ${
-            todaysBreakfastItems.length > 0 ? "bg-white p-4 ring-gray-200" : "bg-gray-50 px-4 py-3 ring-gray-200"
-          }`}>
-            <div className={`flex flex-wrap items-center justify-between gap-2 ${todaysBreakfastItems.length > 0 ? "mb-2.5" : "mb-1"}`}>
-              <h2 className="flex items-center gap-2 text-base font-heading text-gray-950 lowercase tracking-tight">
-                <Utensils size={16} className="text-primary" />
-                today's breakfast prep
-              </h2>
-              {todaysBreakfastItems.length > 0 ? (
-                <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider ${
-                  unservedBreakfastCount > 0
-                    ? "bg-amber-100 text-amber-800"
-                    : "bg-green-105 text-green-700"
-                }`}>
-                  {unservedBreakfastCount > 0 ? `${unservedBreakfastCount} remaining` : "all served"}
-                </span>
-              ) : (
-                <span className="text-xs font-bold text-gray-400">0</span>
-              )}
-            </div>
-
-            <div className="space-y-2">
-              {todaysBreakfastItems.length > 0 ? (
-                todaysBreakfastItems.map((item) => (
-                  <div
-                    key={`${item.bookingId}-${item.key}`}
-                    className="grid gap-3 rounded-lg border border-gray-200 bg-gray-50 p-3 sm:grid-cols-[1fr_auto] sm:items-center"
-                  >
-                    <div className="min-w-0">
-                      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                        <span className="font-bold text-gray-900">Room {item.roomNumber}</span>
-                        <span className="truncate text-xs text-gray-600">· {item.guestName}</span>
-                      </div>
-                      <p className="mt-1 truncate text-xs font-semibold text-primary-dark">
-                        Order: {item.selection}
-                      </p>
-                      <p className="text-[10px] font-semibold text-gray-400">
-                        Guest {item.guestIndex} · {item.bookingRef}
-                      </p>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => toggleBreakfastServed(item.bookingId, item.key, item.served)}
-                      className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg px-4 text-xs font-bold shadow-sm transition active:scale-95 ${
-                        item.served
-                          ? "border border-green-200 bg-green-50 text-green-700 hover:bg-green-100"
-                          : "bg-primary text-white hover:bg-primary-dark"
-                      }`}
-                    >
-                      {item.served ? (
-                        <>
-                          <Check size={12} />
-                          Served
-                        </>
-                      ) : (
-                        "Mark Served"
-                      )}
-                    </button>
-                  </div>
-                ))
-              ) : (
-                <p className="text-xs font-semibold text-gray-500">No breakfast orders today.</p>
-              )}
-            </div>
           </div>
         </section>
       </div>
