@@ -58,7 +58,7 @@ export async function handleUpdateOtherAddOnPrep(req: VercelRequest, res: Vercel
   const staff = (req as any).staff || {};
   const actorUid = String(staff.uid || "staff");
   const actorRole: "admin" | "front-desk" = staff.role === "admin" ? "admin" : "front-desk";
-  const actorName = await resolveStaffDisplayName(actorUid, staff.email || null);
+  const actorName = await resolveStaffDisplayName(actorUid);
 
   const bookingRef = adminDb.collection("bookings").doc(bookingId);
   const now = Timestamp.now();
@@ -204,13 +204,14 @@ export async function handleUpdateOtherAddOnPrep(req: VercelRequest, res: Vercel
     return res.status(404).json({ success: false, error: "Active add-on selection not found." });
   }
 
+  const resolvedPrep = updatedPrepEntry as OtherAddOnPrepEntry | null;
   return res.status(200).json({
     success: true,
     data: {
       selectionKey,
-      prep: updatedPrepEntry
+      prep: resolvedPrep
         ? {
-            ...updatedPrepEntry,
+            ...resolvedPrep,
             updatedAt: now.toDate().toISOString()
           }
         : null

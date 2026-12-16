@@ -2325,6 +2325,7 @@ export async function handleCreateBooking(req: any, res: any) {
 
   try {
     let finalBookingRef = "";
+    let createdOtherAddOnSelections: Record<string, OtherAddOnSelectionEntry[]> | null = null;
     let finalTotalPrice = 0;
     let finalRateBreakdown: BookingRateBreakdown | null = null;
     // Per MRB-09 (2026-08-02, per decision #168): the
@@ -3148,6 +3149,7 @@ export async function handleCreateBooking(req: any, res: any) {
         }
         if (Object.keys(rebuilt).length > 0) {
           validatedOtherAddOnSelections = rebuilt;
+          createdOtherAddOnSelections = rebuilt;
           validatedOtherAddOnTotal = recomputeOtherAddOnTotal(rebuilt);
         }
       }
@@ -5243,10 +5245,11 @@ export async function handleCreateBooking(req: any, res: any) {
 
     // Per AOP-03 (decision #348): alert Front Desk when a new booking carries
     // non-breakfast add-ons requiring advance prep (PII-safe summary).
-    if (validatedOtherAddOnSelections !== null && hasAnyOtherAddOns(validatedOtherAddOnSelections)) {
+    const resolvedCreatedAddOns = createdOtherAddOnSelections as Record<string, OtherAddOnSelectionEntry[]> | null;
+    if (resolvedCreatedAddOns !== null && hasAnyOtherAddOns(resolvedCreatedAddOns)) {
       const activeItems: Array<{ date: string; name: string; quantity: number }> = [];
-      for (const dateKey of Object.keys(validatedOtherAddOnSelections).sort()) {
-        const entries = validatedOtherAddOnSelections[dateKey] || [];
+      for (const dateKey of Object.keys(resolvedCreatedAddOns).sort()) {
+        const entries = resolvedCreatedAddOns[dateKey] || [];
         for (const entry of entries) {
           if (entry && entry.removedAt == null && Math.floor(Number(entry.quantity) || 0) > 0) {
             activeItems.push({
@@ -5681,6 +5684,7 @@ export async function handleCreateWalkin(req: any, res: any) {
 
   try {
     let finalBookingRef = "";
+    let createdOtherAddOnSelections: Record<string, OtherAddOnSelectionEntry[]> | null = null;
     let finalTotalPrice = 0;
     // Per MRB-02.x (2026-08-02, per decision #164): the
     // canonical reservation id for this walk-in create.
