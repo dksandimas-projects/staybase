@@ -6132,7 +6132,8 @@ export function AdminProvider({ children, idleTimeoutMs }: { children: ReactNode
   const recordCallHistory = async (
     roomId: string,
     outcome: "call-answered" | "call-missed" | "call-declined" | "call-failed",
-    durationMs: number | null
+    durationMs: number | null,
+    wasLocallyAccepted: boolean = adminCallLocalAcceptRef.current
   ) => {
     try {
       // Format helpers local to the doc — kept inline so the
@@ -6180,7 +6181,7 @@ export function AdminProvider({ children, idleTimeoutMs }: { children: ReactNode
         // un-attributed text when the ref is false (older call
         // docs without an acceptedBy stamp, or staff not signed
         // in at hangup time).
-        const staffName = adminCallLocalAcceptRef.current
+        const staffName = wasLocallyAccepted
           ? (currentUser?.displayName || currentUser?.email || "Front Desk")
           : null;
         text = staffName
@@ -6252,7 +6253,7 @@ export function AdminProvider({ children, idleTimeoutMs }: { children: ReactNode
         // `acceptedBy.name` — null when this tab did not claim
         // (older call docs) so the renderer can fall back to the
         // un-attributed text.
-        callAnsweredByName: outcome === "call-answered" && adminCallLocalAcceptRef.current
+        callAnsweredByName: outcome === "call-answered" && wasLocallyAccepted
           ? (currentUser?.displayName || currentUser?.email || "Front Desk")
           : null
       });
@@ -6466,6 +6467,7 @@ export function AdminProvider({ children, idleTimeoutMs }: { children: ReactNode
   // which surface to render: "Connected" (we claimed) vs
   // "Already answered by {Name}" (someone else did).
   const adminCallLocalAcceptRef = useRef<boolean>(false);
+  const adminCallAttemptIdRef = useRef<number>(0);
 
   // Per decision #217 (2026-08-19): gates the cleanupAdminCall IIFE
   // dispatch so it fires EXACTLY ONCE per call lifecycle, not twice.
@@ -6585,58 +6587,39 @@ export function AdminProvider({ children, idleTimeoutMs }: { children: ReactNode
     // "call-declined" message into the chat thread). The flag
     // is reset at the tail of cleanupAdminCall so the NEXT call
     // lifecycle starts fresh.
-    (async () => {
-      if (adminCallHistoryDispatchedRef.current) return;
-      const roomId = adminCallRoomIdRef.current;
-      if (!roomId) return;
-      const answered = adminCallAnsweredRef.current === true;
-      const explicitDecline = adminCallExplicitDeclineRef.current === true;
-      let outcome: "call-answered" | "call-missed" | "call-declined" | "call-failed" | null = null;
-      let durationMs: number | null = null;
-      if (answered) {
-        outcome = "call-answered";
-        const start = adminCallStartedAtRef.current;
-        durationMs = start === null ? 0 : Math.max(0, Date.now() - start);
-      } else if (explicitDecline) {
-        outcome = "call-declined";
-        // Decline is instantaneous by design; we don't record a
-        // ringing duration on the decline system message (the
-        // text is just "Call declined at HH:MM" — no duration).
-        durationMs = null;
-      } else if (adminCallLocalAcceptRef.current) {
-        // Per decision #217 (2026-08-19): the claim transaction
-        // committed (adminCallLocalAcceptRef === true) but
-        // adminCallAnsweredRef was never set because
-        // getUserMedia / createAnswer / updateDoc threw. The
-        // staff tried to answer but couldn't connect — that's
-        // a "call-failed" outcome, not a "call-missed" one
-        // (the staff DIDN'T miss it, the audio plumbing failed).
-        // Record a call-failed system message so the chat
-        // thread audit trail reflects what actually happened.
-        // durationMs is the time from claim → failure, which
-        // is typically <500ms; included for telemetry.
-        outcome = "call-failed";
-        const start = adminCallRingingStartedAtRef.current;
-        durationMs = start === null ? 0 : Math.max(0, Date.now() - start);
-      } else {
-        outcome = "call-missed";
-        const start = adminCallRingingStartedAtRef.current;
-        durationMs = start === null ? 0 : Math.max(0, Date.now() - start);
-      }
-      if (!outcome) return;
-      // Mark dispatched BEFORE the await so a synchronous re-entry
-      // (e.g. StrictMode's second cleanup invoke) is a no-op even
-      // before recordCallHistory's first await yields.
+    const snapshotRoomId = adminCallRoomIdRef.current;
+    const snapshotAnswered = adminCallAnsweredRef.current === true;
+    const snapshotExplicitDecline = adminCallExplicitDeclineRef.current === true;
+    const snapshotLocalAccept = adminCallLocalAcceptRef.current === true;
+    const snapshotStartedAt = adminCallStartedAtRef.current;
+    const snapshotRingingStartedAt = adminCallRingingStartedAtRef.current;
+    const snapshotAlreadyDispatched = adminCallHistoryDispatchedRef.current;
+    if (!snapshotAlreadyDispatched && snapshotRoomId) {
       adminCallHistoryDispatchedRef.current = true;
-      await recordCallHistory(roomId, outcome, durationMs);
-    })().catch((err) => {
-      // The async IIFE above already catches its own errors
-      // inside recordCallHistory; this catch is belt-and-braces
-      // for any uncaught throw between the await and the
-      // dispatch. Never let a logging failure disrupt the
-      // hangup flow.
-      console.warn("[call-history] dispatch hook threw:", err);
-    });
+      (async () => {
+        let outcome: "call-answered" | "call-missed" | "call-declined" | "call-failed" | null = null;
+        let durationMs: number | null = null;
+        if (snapshotAnswered) {
+          outcome = "call-answered";
+          durationMs = snapshotStartedAt === null ? 0 : Math.max(0, Date.now() - snapshotStartedAt);
+        } else if (snapshotExplicitDecline) {
+          outcome = "call-declined";
+          durationMs = null;
+        } else if (snapshotLocalAccept) {
+          outcome = "call-failed";
+          durationMs = snapshotRingingStartedAt === null ? 0 : Math.max(0, Date.now() - snapshotRingingStartedAt);
+        } else {
+          outcome = "call-missed";
+          durationMs = snapshotRingingStartedAt === null ? 0 : Math.max(0, Date.now() - snapshotRingingStartedAt);
+        }
+        if (!outcome) return;
+        await recordCallHistory(snapshotRoomId, outcome, durationMs, snapshotLocalAccept);
+      })().catch((err) => {
+        console.warn("[call-history] dispatch hook threw:", err);
+      });
+    }
+
+    adminCallAttemptIdRef.current += 1;
 
     adminIceUnsubscribeRef.current?.();
     adminIceUnsubscribeRef.current = null;
@@ -6839,25 +6822,22 @@ export function AdminProvider({ children, idleTimeoutMs }: { children: ReactNode
 // active call). The ref is read by `recordCallHistory` to format
 // the "Missed call at HH:MM · rang Ns" text on the missed path.
 if (nextCall && nextCall.roomId !== previousRoomId) {
-  // New call — set the ringing start. This also re-sets on every
-  // supersede, which is correct: the second call IS a fresh
-  // ringing start for the front desk.
   adminCallRingingStartedAtRef.current = Date.now();
 }
-adminCallRoomIdRef.current = nextCall?.roomId ?? null;
-        adminCallSessionTokenRef.current = nextCall?.sessionToken ?? null;
-// (When nextCall becomes null but the previous call had a
-// ringing start, the dispatcher's "Date.now() -
-// adminCallRingingStartedAtRef.current" math inside recordCallHistory
-// handles the duration naturally — no need to capture an explicit
-// "end" timestamp here.)
-adminPreviousCallRoomIdRef.current = nextCall?.roomId ?? null;
-        adminPreviousCallSessionTokenRef.current = nextCall?.sessionToken ?? null;
-        setIncomingCall(nextCall);
-        if (!nextCall) {
-          cleanupAdminCall();
-          adminPreviousCallRoomIdRef.current = null;
-        }
+if (!nextCall) {
+  cleanupAdminCall();
+  adminCallRoomIdRef.current = null;
+  adminCallSessionTokenRef.current = null;
+  adminPreviousCallRoomIdRef.current = null;
+  adminPreviousCallSessionTokenRef.current = null;
+  setIncomingCall(null);
+} else {
+  adminCallRoomIdRef.current = nextCall.roomId ?? null;
+  adminCallSessionTokenRef.current = nextCall.sessionToken ?? null;
+  adminPreviousCallRoomIdRef.current = nextCall.roomId ?? null;
+  adminPreviousCallSessionTokenRef.current = nextCall.sessionToken ?? null;
+  setIncomingCall(nextCall);
+}
       },
       (error) => {
         console.error("Error listening to WebRTC calls:", error);
@@ -7009,7 +6989,13 @@ adminPreviousCallRoomIdRef.current = nextCall?.roomId ?? null;
       // — clearCallRefsOnly's tail reset it.
       adminCallLocalAcceptRef.current = true;
       adminCallRoomIdRef.current = roomId;
+      const attemptId = ++adminCallAttemptIdRef.current;
+      const callIceCutoffMs = Date.now() - 30_000;
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (attemptId !== adminCallAttemptIdRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
       adminMediaStreamRef.current = stream;
 
       const peerConnection = new RTCPeerConnection(rtcConfiguration);
@@ -7065,6 +7051,11 @@ adminPreviousCallRoomIdRef.current = nextCall?.roomId ?? null;
       await peerConnection.setRemoteDescription(new RTCSessionDescription(incomingCall.offer));
       const answer = await peerConnection.createAnswer();
       await peerConnection.setLocalDescription(answer);
+      if (attemptId !== adminCallAttemptIdRef.current) {
+        peerConnection.close();
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
 
       adminIceUnsubscribeRef.current = onSnapshot(
         iceCollection,
@@ -7073,9 +7064,11 @@ adminPreviousCallRoomIdRef.current = nextCall?.roomId ?? null;
             if (change.type !== "added") return;
             const data = change.doc.data();
             if (data.from !== "guest" || adminProcessedIceIdsRef.current.has(change.doc.id)) return;
+            const createdMs = typeof data.createdAt?.toMillis === "function" ? data.createdAt.toMillis() : null;
+            if (createdMs !== null && createdMs < callIceCutoffMs) return;
             adminProcessedIceIdsRef.current.add(change.doc.id);
             if (data.candidate) {
-              void peerConnection.addIceCandidate(new RTCIceCandidate(data.candidate));
+              void peerConnection.addIceCandidate(new RTCIceCandidate(data.candidate)).catch(() => undefined);
             }
           });
         }

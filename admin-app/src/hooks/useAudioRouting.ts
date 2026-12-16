@@ -53,10 +53,7 @@ export function useAudioRouting(uid: string | null | undefined): UseAudioRouting
   const [routing, setRouting] = useState<AudioRoutingShape>(DEFAULT_ROUTING);
   const [loading, setLoading] = useState<boolean>(!!uid);
   const [error, setError] = useState<string | null>(null);
-  const lastDeviceIdBySurfaceRef = useRef<{ call: string | null; ringtone: string | null }>({
-    call: null,
-    ringtone: null
-  });
+  const lastDeviceIdByElementRef = useRef<WeakMap<HTMLMediaElement, string | null>>(new WeakMap());
 
   useEffect(() => {
     if (!uid) {
@@ -135,19 +132,21 @@ export function useAudioRouting(uid: string | null | undefined): UseAudioRouting
       if (!el) return false;
       if (!routing.enabled) {
         // Disabled = clear any prior sink and let the system default apply.
-        return setSinkIdSafe(el, null);
+        const ok = await setSinkIdSafe(el, null);
+        lastDeviceIdByElementRef.current.set(el, null);
+        return ok;
       }
       const targetDeviceId = surface === "call" ? routing.callOutputDeviceId : routing.ringtoneOutputDeviceId;
-      if (lastDeviceIdBySurfaceRef.current[surface] === (targetDeviceId ?? null)) {
-        // Already routed to the right device. `setSinkId` is a no-op when
-        // the same ID is re-applied but avoid the round-trip anyway.
+      const desired = targetDeviceId ?? null;
+      if (lastDeviceIdByElementRef.current.has(el) && lastDeviceIdByElementRef.current.get(el) === desired) {
+        // Already routed to the right device on THIS element.
         return true;
       }
       const ok = await setSinkIdSafe(el, targetDeviceId);
       if (ok) {
-        lastDeviceIdBySurfaceRef.current[surface] = targetDeviceId ?? null;
+        lastDeviceIdByElementRef.current.set(el, desired);
       } else {
-        lastDeviceIdBySurfaceRef.current[surface] = null;
+        lastDeviceIdByElementRef.current.set(el, null);
         if (targetDeviceId) {
           // Saved device is gone (USB headset unplugged, Bluetooth
           // device disconnected, etc.) — fall back to system default

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Loader2, Minus, Plus, Search, ShoppingBag } from "lucide-react";
 import type { Booking, Room, StoreItem } from "../context/AdminContext";
 import { Modal } from "./Modal";
@@ -91,8 +91,16 @@ export function CreateStoreOrderModal({
     return candidates[0]?.method || "";
   };
 
+  const initializedOpenKeyRef = useRef<string | null>(null);
+
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      initializedOpenKeyRef.current = null;
+      return;
+    }
+    const openKey = initialBooking?.id || "__new__";
+    if (initializedOpenKeyRef.current === openKey) return;
+    initializedOpenKeyRef.current = openKey;
     const defaultMode: "room" | "walkin" = initialBooking
       ? "room"
       : (eligibleBookings.length > 0 ? "room" : "walkin");

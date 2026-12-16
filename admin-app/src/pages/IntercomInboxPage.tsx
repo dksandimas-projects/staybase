@@ -346,8 +346,9 @@ export function IntercomInboxPage() {
 
   useEffect(() => {
     if (!isInboxFocused || !selectedRoomNumber || !selectedUnreadSignature) return;
+    if (isMobile && !isMobileChatOpen) return;
     void markChatAsRead(selectedRoomNumber);
-  }, [isInboxFocused, markChatAsRead, selectedRoomNumber, selectedUnreadSignature]);
+  }, [isInboxFocused, isMobile, isMobileChatOpen, markChatAsRead, selectedRoomNumber, selectedUnreadSignature]);
 
   useEffect(() => {
     const baseTitle = "Intercom Inbox";

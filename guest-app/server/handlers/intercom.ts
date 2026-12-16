@@ -218,9 +218,19 @@ export async function handleSendGuestMessage(req: any, res: any) {
   //
   // The check runs BEFORE the rate limiter so a switched-off chat does
   // not burn the guest's message quota.
-  if (!isStoreOrder) {
-    const chatEnabled = await loadIntercomChatEnabled();
-    if (!chatEnabled) {
+  const chatEnabled = await loadIntercomChatEnabled();
+  if (!chatEnabled) {
+    let allowStoreBypass = false;
+    if (isStoreOrder && orderRef) {
+      const orderSnap = await adminDb
+        .collection("storeOrders")
+        .where("orderRef", "==", orderRef)
+        .where("roomNumber", "==", roomNumber)
+        .limit(1)
+        .get();
+      allowStoreBypass = !orderSnap.empty;
+    }
+    if (!allowStoreBypass) {
       return res.status(403).json({
         success: false,
         error: INTERCOM_CHAT_UNAVAILABLE_ERROR
@@ -290,6 +300,7 @@ export async function handleSendGuestMessage(req: any, res: any) {
       isRead: false,
       isQuickRequest,
       isStoreOrder,
+      isCancelledOrder,
       orderRef: orderRef || "",
       isEarlyCheckInRequest,
       currentStayId: verified.bookingId,

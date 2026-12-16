@@ -249056,12 +249056,12 @@ async function handleConfirmStoreOrder(req, res) {
       if (String(orderData.orderRef || "").trim() !== orderRef) {
         throw new Error("ORDER_REF_MISMATCH");
       }
-      if (orderData.status !== "placed") {
-        throw new Error("ORDER_NOT_CONFIRMABLE");
-      }
-      if (orderData.stockDecrementedAt) {
+      if (orderData.stockDecrementedAt && orderData.status === "confirmed") {
         confirmedOrder = orderData;
         return;
+      }
+      if (orderData.status !== "placed") {
+        throw new Error("ORDER_NOT_CONFIRMABLE");
       }
       const configuredPaymentMethods = Array.isArray(hotelConfigDoc?.data?.()?.paymentMethods) ? hotelConfigDoc.data().paymentMethods : [];
       const effectiveRef = providedRef || String(orderData.paymentReferenceNumber || "").trim();
@@ -249116,7 +249116,7 @@ async function handleConfirmStoreOrder(req, res) {
       data: {
         orderId,
         status: "confirmed",
-        idempotentReplay: confirmedOrder ? !confirmedOrder.stockDecrementedAt || false : false
+        idempotentReplay: !justConfirmed
       }
     });
   } catch (error) {
@@ -249238,7 +249238,7 @@ async function handleCancelStoreOrder(req, res) {
         }
         const freshDoc = await adminDb.collection("storeOrders").doc(orderId).get();
         const fresh = freshDoc.exists ? freshDoc.data() : cancelledOrder;
-        if (fresh && fresh.paymentMethod === "gcash" && fresh.paymentProofUrl) {
+        if (fresh && fresh.paymentMethod === "gcash" && (fresh.paymentProofUrl || fresh.paymentProofPath)) {
           try {
             await sendStaffRefundReviewTrigger({
               orderRef: fresh.orderRef,
@@ -249363,7 +249363,7 @@ async function handleStaffStoreOrderStatus(req, res) {
             status: "cancelled",
             cancellationReason: cancellationReason || "Cancelled by the front desk"
           });
-          if (transitioned.paymentMethod === "gcash" && transitioned.paymentProofUrl) {
+          if (transitioned.paymentMethod === "gcash" && (transitioned.paymentProofUrl || transitioned.paymentProofPath)) {
             try {
               await sendStaffRefundReviewTrigger({
                 orderRef: transitioned.orderRef,
@@ -249583,9 +249583,14 @@ async function handleSendGuestMessage(req, res) {
     });
   }
   const { roomNumber, sessionToken, text, isQuickRequest, isStoreOrder, orderRef, isEarlyCheckInRequest, isCancelledOrder } = parsed.data;
-  if (!isStoreOrder) {
-    const chatEnabled = await loadIntercomChatEnabled();
-    if (!chatEnabled) {
+  const chatEnabled = await loadIntercomChatEnabled();
+  if (!chatEnabled) {
+    let allowStoreBypass = false;
+    if (isStoreOrder && orderRef) {
+      const orderSnap = await adminDb.collection("storeOrders").where("orderRef", "==", orderRef).where("roomNumber", "==", roomNumber).limit(1).get();
+      allowStoreBypass = !orderSnap.empty;
+    }
+    if (!allowStoreBypass) {
       return res.status(403).json({
         success: false,
         error: INTERCOM_CHAT_UNAVAILABLE_ERROR
@@ -249627,6 +249632,7 @@ async function handleSendGuestMessage(req, res) {
       isRead: false,
       isQuickRequest,
       isStoreOrder,
+      isCancelledOrder,
       orderRef: orderRef || "",
       isEarlyCheckInRequest,
       currentStayId: verified.bookingId,

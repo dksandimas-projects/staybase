@@ -900,19 +900,18 @@ export async function handleConfirmStoreOrder(req: any, res: any) {
       if (String(orderData.orderRef || "").trim() !== orderRef) {
         throw new Error("ORDER_REF_MISMATCH");
       }
-      if (orderData.status !== "placed") {
-        throw new Error("ORDER_NOT_CONFIRMABLE");
-      }
-
       // Idempotency: if the operator double-clicks
       // Confirm, the second call returns success
       // without decrementing again. Also covers the
       // Vercel-freeze retry case where the first call
       // committed but the response didn't reach the
       // client.
-      if (orderData.stockDecrementedAt) {
+      if (orderData.stockDecrementedAt && orderData.status === "confirmed") {
         confirmedOrder = orderData;
         return;
+      }
+      if (orderData.status !== "placed") {
+        throw new Error("ORDER_NOT_CONFIRMABLE");
       }
 
       const configuredPaymentMethods = Array.isArray(hotelConfigDoc?.data?.()?.paymentMethods)
@@ -998,7 +997,7 @@ export async function handleConfirmStoreOrder(req: any, res: any) {
       data: {
         orderId,
         status: "confirmed",
-        idempotentReplay: confirmedOrder ? !confirmedOrder.stockDecrementedAt || false : false
+        idempotentReplay: !justConfirmed
       }
     });
   } catch (error: any) {
@@ -1169,7 +1168,7 @@ export async function handleCancelStoreOrder(req: any, res: any) {
         // folio (Add-to-Bill, settled at checkout).
         const freshDoc = await adminDb.collection("storeOrders").doc(orderId).get();
         const fresh = freshDoc.exists ? freshDoc.data() : cancelledOrder;
-        if (fresh && fresh.paymentMethod === "gcash" && fresh.paymentProofUrl) {
+        if (fresh && fresh.paymentMethod === "gcash" && (fresh.paymentProofUrl || fresh.paymentProofPath)) {
           try {
             await sendStaffRefundReviewTrigger({
               orderRef: fresh.orderRef,
@@ -1367,7 +1366,7 @@ export async function handleStaffStoreOrderStatus(req: any, res: any) {
           // not issue a refund. The guest's own cancel path fires this
           // trigger; the DESK's cancel path did not, because it was a
           // client-side Firestore write that never reached the server.
-          if (transitioned.paymentMethod === "gcash" && transitioned.paymentProofUrl) {
+          if (transitioned.paymentMethod === "gcash" && (transitioned.paymentProofUrl || transitioned.paymentProofPath)) {
             try {
               await sendStaffRefundReviewTrigger({
                 orderRef: transitioned.orderRef,
