@@ -181,7 +181,8 @@ import {
   PromotionWriteSchema,
   type Promotion,
   type PromotionWriteInput,
-  type AppliedPromotionSnapshot
+  type AppliedPromotionSnapshot,
+  isUnpaidRefund
 } from "@spark-inn/shared";
 import config from "@config";
 import { auth } from "../firebase/auth";
@@ -2444,21 +2445,24 @@ export function AdminProvider({ children, idleTimeoutMs }: { children: ReactNode
   // reduce the paid total), matching the `paymentsTotal`
   // semantics `getReservationFolioSummary` exposes. Used by
   // the Bookings table reservation row for `listReservationBalance`.
-  const [reservationPaidAmount, setReservationPaidAmount] = useState<Record<string, number>>({});
-
-  // Per RPT-01 (QA pass 2026-10-21): the canonical payment ledger,
-  // read once for the whole app and projected per booking.
-  //
-  // The `payments` + `refunds` collection groups are the ONLY place
-  // the money actually lives: the booking doc's denormalized
-  // `onsitePayments[]` array is never written by the server (0 of 67
-  // production bookings carried it on 2026-10-21), so every admin
-  // surface that read it saw ₱0 paid.
-  //
-  // `paymentIndex` maps a booking id to its ledger entries. It is
-  // derived (never written) so it can never drift from the docs.
   const [paymentLedgerDocs, setPaymentLedgerDocs] = useState<PaymentLedgerDoc[]>([]);
   const [refundLedgerDocs, setRefundLedgerDocs] = useState<PaymentLedgerDoc[]>([]);
+  const reservationPaidAmount = useMemo<Record<string, number>>(() => {
+    const paidByReservation: Record<string, number> = {};
+    for (const entry of paymentLedgerDocs) {
+      const match = entry.path.match(/^reservations\/([^/]+)\/payments\//);
+      if (!match || entry.voided === true) continue;
+      if (!Number.isFinite(entry.amount)) continue;
+      paidByReservation[match[1]] = (paidByReservation[match[1]] || 0) + entry.amount;
+    }
+    for (const entry of refundLedgerDocs) {
+      const match = entry.path.match(/^reservations\/([^/]+)\/refunds\//);
+      if (!match || entry.voided === true || isUnpaidRefund(entry)) continue;
+      if (!Number.isFinite(entry.amount)) continue;
+      paidByReservation[match[1]] = (paidByReservation[match[1]] || 0) + entry.amount;
+    }
+    return paidByReservation;
+  }, [paymentLedgerDocs, refundLedgerDocs]);
   const paymentIndex = useMemo(
     () => buildBookingPaymentIndex([...paymentLedgerDocs, ...refundLedgerDocs]),
     [paymentLedgerDocs, refundLedgerDocs]
@@ -3024,6 +3028,27 @@ export function AdminProvider({ children, idleTimeoutMs }: { children: ReactNode
             // declares this field; only the admin extension
             // was missing the read.
             earlyCheckIn: data.earlyCheckIn ?? null,
+            rateBreakdown: data.rateBreakdown ?? null,
+            confirmedWithBalance: typeof data.confirmedWithBalance === "number" ? data.confirmedWithBalance : null,
+            confirmedWithBalanceReason: typeof data.confirmedWithBalanceReason === "string" ? data.confirmedWithBalanceReason : null,
+            confirmedWithBalanceAt: data.confirmedWithBalanceAt?.toDate ? data.confirmedWithBalanceAt.toDate().toISOString() : (typeof data.confirmedWithBalanceAt === "string" ? data.confirmedWithBalanceAt : null),
+            confirmedWithBalanceBy: typeof data.confirmedWithBalanceBy === "string" ? data.confirmedWithBalanceBy : null,
+            ...(typeof data.checkedOutWithBalance === "number" ? { checkedOutWithBalance: data.checkedOutWithBalance } : {}),
+            ...(typeof data.checkedOutFolioTotal === "number" ? { checkedOutFolioTotal: data.checkedOutFolioTotal } : {}),
+            ...(typeof data.checkedOutCollectedTotal === "number" ? { checkedOutCollectedTotal: data.checkedOutCollectedTotal } : {}),
+            unpaidCheckoutReason: typeof data.unpaidCheckoutReason === "string" ? data.unpaidCheckoutReason : null,
+            unpaidCheckoutApprovedBy: typeof data.unpaidCheckoutApprovedBy === "string" ? data.unpaidCheckoutApprovedBy : null,
+            earlyCheckoutOriginalCheckOut: data.earlyCheckoutOriginalCheckOut?.toDate ? data.earlyCheckoutOriginalCheckOut.toDate().toISOString().split("T")[0] : (typeof data.earlyCheckoutOriginalCheckOut === "string" ? data.earlyCheckoutOriginalCheckOut : null),
+            cancellationPolicySnapshot: data.cancellationPolicySnapshot ?? null,
+            memberDiscountPct: typeof data.memberDiscountPct === "number" ? data.memberDiscountPct : 0,
+            pointsAwarded: typeof data.pointsAwarded === "number" ? data.pointsAwarded : 0,
+            pendingLoyaltyPoints: typeof data.pendingLoyaltyPoints === "number" ? data.pendingLoyaltyPoints : 0,
+            ...(data.loyaltyAwardStatus === "pending-payment" || data.loyaltyAwardStatus === "awarded" || data.loyaltyAwardStatus === "ineligible"
+              ? { loyaltyAwardStatus: data.loyaltyAwardStatus }
+              : {}),
+            pointsAwardedAt: data.pointsAwardedAt?.toDate ? data.pointsAwardedAt.toDate().toISOString() : (typeof data.pointsAwardedAt === "string" ? data.pointsAwardedAt : null),
+            specialRequestsUpdatedAt: data.specialRequestsUpdatedAt?.toDate ? data.specialRequestsUpdatedAt.toDate().toISOString() : (typeof data.specialRequestsUpdatedAt === "string" ? data.specialRequestsUpdatedAt : null),
+            specialRequestsUpdatedBy: typeof data.specialRequestsUpdatedBy === "string" ? data.specialRequestsUpdatedBy : null,
           });
 
           // Per RPT-01 (QA pass 2026-10-21): resolve the booking's
@@ -3313,7 +3338,7 @@ export function AdminProvider({ children, idleTimeoutMs }: { children: ReactNode
     // exchanges the refresh token for a fresh ID token
     // with the up-to-date claims. The await is what
     // makes the listener attach after the refresh.
-    void auth.currentUser?.getIdToken(true).then(() => {
+    void auth.currentUser?.getIdToken(false).then(() => {
       if (cancelled) return;
 
       unsubscribe = onSnapshot(
@@ -3469,7 +3494,6 @@ export function AdminProvider({ children, idleTimeoutMs }: { children: ReactNode
     // real amounts. A UID is a stable primitive.
     const staffUid = currentUser?.uid;
     if (!staffUid) {
-      setReservationPaidAmount({});
       setPaymentLedgerDocs([]);
       return;
     }
@@ -3506,30 +3530,6 @@ export function AdminProvider({ children, idleTimeoutMs }: { children: ReactNode
       unsubscribe = onSnapshot(
         collectionGroup(db, "payments"),
         (snapshot) => {
-          const paidByReservation: Record<string, number> = {};
-          for (const paymentDoc of snapshot.docs) {
-            // The path is `reservations/{reservationId}/payments/{paymentId}`
-            // for new reservations. Legacy `bookings/{id}/payments/{...}`
-            // entries do NOT match — they are excluded.
-            const match = paymentDoc.ref.path.match(/^reservations\/([^/]+)\/payments\//);
-            if (!match) continue;
-            const reservationId = match[1];
-            const paymentData = paymentDoc.data();
-            if (paymentData?.voided === true) continue;
-            const amount = Number(paymentData?.amount || 0);
-            if (!Number.isFinite(amount)) continue;
-            paidByReservation[reservationId] = (paidByReservation[reservationId] || 0) + amount;
-          }
-          setReservationPaidAmount(paidByReservation);
-
-          // Per RPT-01 (QA pass 2026-10-21): the same snapshot also
-          // feeds the per-booking ledger index. The reservation
-          // aggregate above is unchanged (it deliberately excludes the
-          // legacy per-booking path); this is a second, independent
-          // projection of the SAME docs onto the booking they belong
-          // to. Store-order tenders are excluded by the path filter
-          // inside `buildBookingPaymentIndex` — they are not room
-          // folio payments.
           setPaymentLedgerDocs(
             snapshot.docs.map((paymentDoc) =>
               normalizeLedgerDoc(paymentDoc.ref.path, paymentDoc.data() as Record<string, unknown>)
@@ -3545,7 +3545,7 @@ export function AdminProvider({ children, idleTimeoutMs }: { children: ReactNode
     // Force-refresh the ID token so the listener attaches with a token
     // that definitely carries the staff `role` custom claim — the same
     // handshake the reservations listener above uses (MRB-12).
-    void auth.currentUser?.getIdToken(true)
+    void auth.currentUser?.getIdToken(false)
       .then(attachPaymentsLedger)
       .catch((error) => {
         console.error("Error attaching the reservation payments ledger listener:", error);
@@ -3629,7 +3629,7 @@ export function AdminProvider({ children, idleTimeoutMs }: { children: ReactNode
       );
     };
 
-    void auth.currentUser?.getIdToken(true)
+    void auth.currentUser?.getIdToken(false)
       .then(attachRefundsLedger)
       .catch((error) => {
         console.error("Error attaching the refunds ledger listener:", error);
@@ -3885,7 +3885,7 @@ export function AdminProvider({ children, idleTimeoutMs }: { children: ReactNode
     let cancelled = false;
     let unsubscribe: (() => void) | null = null;
     void auth.currentUser
-      ?.getIdToken(true)
+      ?.getIdToken(false)
       .then(() => {
         if (cancelled) return;
         const ref = collection(db, "bookingEditRequests");
@@ -5153,7 +5153,7 @@ export function AdminProvider({ children, idleTimeoutMs }: { children: ReactNode
     let cancelled = false;
     let unsubscribe: (() => void) | undefined;
     setPromotionsLoading(true);
-    void auth.currentUser?.getIdToken(true)
+    void auth.currentUser?.getIdToken(false)
       .then(() => {
         if (cancelled) return;
         unsubscribe = onSnapshot(
@@ -5521,7 +5521,7 @@ export function AdminProvider({ children, idleTimeoutMs }: { children: ReactNode
     const membersRef = collection(db, "members");
     let cancelled = false;
     let unsubscribe: (() => void) | undefined;
-    void auth.currentUser?.getIdToken(true)
+    void auth.currentUser?.getIdToken(false)
       .then(() => {
         if (cancelled) return;
         unsubscribe = onSnapshot(
@@ -7182,7 +7182,7 @@ if (!nextCall) {
     // if stale. The `await` (via `.then`) makes the
     // listener attach AFTER the refresh. The `cancelled`
     // flag handles the unmount-mid-refresh race.
-    void auth.currentUser?.getIdToken(true).then(() => {
+    void auth.currentUser?.getIdToken(false).then(() => {
       if (cancelled) return;
       // Bounded query — never the whole collection. Firestore
       // requires an `orderBy` on the same field as any range
@@ -7305,7 +7305,7 @@ if (!nextCall) {
     // role claim), the listener attaches with a
     // stale token and `Missing or insufficient
     // permissions` silently empties the banner.
-    void auth.currentUser?.getIdToken(true).then(() => {
+    void auth.currentUser?.getIdToken(false).then(() => {
       if (cancelled) return;
       // Bounded query — never the whole
       // collection. 100 is enough for the desk

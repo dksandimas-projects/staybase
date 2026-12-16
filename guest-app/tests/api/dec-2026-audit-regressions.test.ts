@@ -24,7 +24,7 @@ describe("Dec 2026 Audit Regressions — Server & UI Invariant Guards", () => {
 
     expect(bookingsSrc).toMatch(/function sumLedgerAmounts[\s\S]{0,250}voided === true/);
     expect(reconSrc).toMatch(/function toLedgerEntry[\s\S]{0,250}voided:\s*data\.voided === true/);
-    expect(adminCtxSrc).toMatch(/paymentData\?\.voided === true/);
+    expect(adminCtxSrc).toMatch(/entry\.voided === true/);
     expect(reportsSrc).toMatch(/paymentDoc\.data\(\)\?\.voided !== true/);
   });
 

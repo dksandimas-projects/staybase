@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { collection, collectionGroup, doc, getDocs } from "firebase/firestore";
-import { getManilaDateInfo, normalizeBreakfastSelections, type DiscountType } from "@spark-inn/shared";
+import { getDateKeyInTimezone, getManilaDateInfo, normalizeBreakfastSelections, sumCollectedPayments, type DiscountType } from "@spark-inn/shared";
 // Per VPM-01 (decision #322): the shared money-verdict resolver.
 // The dashboard used to compute "is this payment complete?" on its
 // own (against the scope's `totalPrice`) while the drawer computed
@@ -217,7 +217,10 @@ export function DashboardPage() {
     next.delete("focus");
     next.delete("bookingId");
     setSearchParams(next, { replace: true });
-    // Scroll + flash highlight after the row mounts.
+  }, [searchParams, setSearchParams]);
+
+  useEffect(() => {
+    if (!focusedEarlyCheckinBookingId) return;
     const t = setTimeout(() => {
       focusedEarlyCheckinRowRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
     }, 150);
@@ -226,7 +229,7 @@ export function DashboardPage() {
       clearTimeout(t);
       clearTimeout(clear);
     };
-  }, [searchParams, setSearchParams]);
+  }, [focusedEarlyCheckinBookingId]);
 
   // Per EC-01 (2026-08-21): list every booking that has a
   // Spark Rewards early check-in request still waiting for
@@ -522,11 +525,17 @@ export function DashboardPage() {
   // the owner cannot trust is worse than no headline, so the REAL
   // figure is the headline and the rehearsal part is reported next to
   // it, never hidden.
+  const isCreatedInCurrentMonth = (createdAt: string | undefined) => {
+    if (!createdAt) return false;
+    const d = new Date(createdAt);
+    if (Number.isNaN(d.getTime())) return createdAt.startsWith(monthKey);
+    return getDateKeyInTimezone(config.timezone, d.getTime()).startsWith(monthKey);
+  };
   const monthlyBookingsCount = bookings.filter(
-    (b) => b.createdAt?.startsWith(monthKey) && b.isTestData !== true
+    (b) => isCreatedInCurrentMonth(b.createdAt) && b.isTestData !== true
   ).length;
   const monthlyBookingsFixtures = bookings.filter(
-    (b) => b.createdAt?.startsWith(monthKey) && b.isTestData === true
+    (b) => isCreatedInCurrentMonth(b.createdAt) && b.isTestData === true
   ).length;
   // Per BR-06 (#235, 2026-10-13): the dashboard's
   // "Pending refunds" counter — union of cancellation
@@ -556,7 +565,7 @@ export function DashboardPage() {
         for (const refundDoc of refundsGroup.docs) {
           const data: any = refundDoc.data() || {};
           if (
-            String(data.category || "") === "breakfast" &&
+            (String(data.category || "") === "breakfast" || String(data.category || "") === "otherAddOn") &&
             String(data.status || "pending") === "pending"
           ) {
             if (isFixtureRefund(refundDoc as any, fixtureIds)) fixtureCount += 1;
@@ -584,7 +593,22 @@ export function DashboardPage() {
   const { cancellationPendingRefunds, cancellationPendingFixtures } = useMemo(() => {
     let count = 0;
     let fixtureCount = 0;
+    const countedReservationIds = new Set<string>();
+    for (const r of reservations) {
+      const liability: any = (r as any).cancellationLiability;
+      if (!liability || !liability.policyResult) continue;
+      const processed: number = Number(liability.processedAmount || 0);
+      const policyRefund: number = Number(liability.policyResult?.policyRefund || 0);
+      const outstanding = Math.max(policyRefund - processed, 0);
+      const state: string = String(liability.state || "");
+      if (outstanding > 0 || state === "pending-processing" || state === "partially-processed") {
+        countedReservationIds.add(r.id);
+        if ((r as any).isTestData === true) fixtureCount += 1;
+        else count += 1;
+      }
+    }
     for (const b of bookings) {
+      if (b.reservationId && countedReservationIds.has(b.reservationId)) continue;
       const liability: any = (b as any).cancellationLiability;
       if (!liability || !liability.policyResult) continue;
       const processed: number = Number(liability.processedAmount || 0);
@@ -597,7 +621,7 @@ export function DashboardPage() {
       }
     }
     return { cancellationPendingRefunds: count, cancellationPendingFixtures: fixtureCount };
-  }, [bookings]);
+  }, [bookings, reservations]);
   const pendingRefundsTotal = cancellationPendingRefunds + breakfastPendingRefunds;
   const pendingRefundFixtures = cancellationPendingFixtures + breakfastPendingFixtures;
   const monthlyRevenue = bookings
@@ -648,29 +672,10 @@ export function DashboardPage() {
 
     const items: PendingPaymentItem[] = [];
     for (const [key, children] of groups.entries()) {
-      // Skip the legacy-prefixed keys that don't have a
-      // real reservation; the loop below handles those
-      // (each is a single-row group, no group math).
-      if (key.startsWith("legacy:")) {
-        // Should not happen — `bookings` already filtered
-        // for `payment-uploaded` and the key construction
-        // always prefixes "legacy:" when no `reservationId`.
-        // Keep the guard for type narrowing.
-        continue;
-      }
-      const isReservationGroup = children.some((c) => c.reservationId);
+      const isReservationGroup = !key.startsWith("legacy:") && children.some((c) => c.reservationId);
       if (!isReservationGroup || children.length === 1) {
-        // Legacy single-row OR a single child of a
-        // reservation (treated as a flat item for the
-        // dashboard — the dashboard only shows the
-        // reservation group when 2+ children are
-        // currently in the alert state). N=1 reservations
-        // are byte-equivalent to the pre-FOL-05 surface.
         const booking = children[0];
-        const paid = (booking.onsitePayments || []).reduce(
-          (sum, p) => sum + Number(p.amount || 0),
-          0
-        );
+        const paid = sumCollectedPayments(booking.onsitePayments || []);
         // Per VPM-01 (decision #322): the scope's folio total —
         // the booking total PLUS the BR-12 other add-ons, which
         // are added on top of `totalPrice` and are therefore part
@@ -749,9 +754,7 @@ export function DashboardPage() {
       // hydrated yet.
       const aggregatePaid = reservationPaidAmount[key] || 0;
       const fallbackPaid = sorted.reduce(
-        (sum, c) =>
-          sum +
-          (c.onsitePayments || []).reduce((pSum, p) => pSum + Number(p.amount || 0), 0),
+        (sum, c) => sum + sumCollectedPayments(c.onsitePayments || []),
         0
       );
       const paidAmount = aggregatePaid > 0 ? aggregatePaid : fallbackPaid;

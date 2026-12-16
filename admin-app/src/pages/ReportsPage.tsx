@@ -950,7 +950,24 @@ export function ReportsPage() {
     [rangeCharges]
   );
 
-  const totalRevenue = roomRevenue + breakfastRevenue + storeRevenue + incidentalRevenue;
+  const bookingAddOnRevenue = useMemo(() => {
+    return rangeBookings.reduce((sum, b) => {
+      const overlapNights = getOverlapNights(b.checkIn, b.checkOut, periodStart, periodEnd);
+      const fraction = b.numNights > 0 ? (overlapNights / b.numNights) : 0;
+      return sum + (getBookingRevenueStreams(b).addOnNet || 0) * fraction;
+    }, 0);
+  }, [rangeBookings, periodStart, periodEnd]);
+
+  const bookingDeductionTotal = useMemo(() => {
+    return rangeBookings.reduce((sum, b) => {
+      const overlapNights = getOverlapNights(b.checkIn, b.checkOut, periodStart, periodEnd);
+      const fraction = b.numNights > 0 ? (overlapNights / b.numNights) : 0;
+      return sum + (getBookingRevenueStreams(b).deductionNet || 0) * fraction;
+    }, 0);
+  }, [rangeBookings, periodStart, periodEnd]);
+
+  const totalRevenue =
+    roomRevenue + breakfastRevenue + bookingAddOnRevenue - bookingDeductionTotal + storeRevenue + incidentalRevenue;
   const totalTransactions = rangeBookings.length + deliveredStoreOrders.length + rangeCharges.filter((charge) => charge.amount > 0).length;
 
   const rangePayments = useMemo(
@@ -1048,7 +1065,12 @@ export function ReportsPage() {
       .reduce((summary, order) => {
         const booking = bookings.find((item) => item.id === order.bookingId);
         if (!booking) return summary;
-        const bookingPayments = payments.filter((payment) => payment.bookingId === booking.id).reduce((sum, payment) => sum + payment.amount, 0);
+        const bookingPayments = payments
+          .filter((payment) =>
+            payment.bookingId === booking.id ||
+            (booking.reservationId && Number(booking.reservationPosition || 1) === 1 && payment.bookingId === booking.reservationId)
+          )
+          .reduce((sum, payment) => sum + payment.amount, 0);
         const bookingCharges = charges.filter((charge) => charge.bookingId === booking.id).reduce((sum, charge) => sum + charge.amount, 0);
         const bookingStoreTotal = storeOrders
           .filter((storeOrder) => storeOrder.bookingId === booking.id && storeOrder.paymentMethod === "add-to-bill" && storeOrder.status === "delivered" && storeOrder.isBilled)
@@ -1111,7 +1133,12 @@ export function ReportsPage() {
         const addToBillTotal = storeOrders
           .filter((order) => order.bookingId === booking.id && order.paymentMethod === "add-to-bill" && order.status === "delivered" && order.isBilled)
           .reduce((sum, order) => sum + Number(order.totalAmount || 0), 0);
-        const collected = payments.filter((payment) => payment.bookingId === booking.id).reduce((sum, payment) => sum + payment.amount, 0);
+        const collected = payments
+          .filter((payment) =>
+            payment.bookingId === booking.id ||
+            (booking.reservationId && Number(booking.reservationPosition || 1) === 1 && payment.bookingId === booking.reservationId)
+          )
+          .reduce((sum, payment) => sum + payment.amount, 0);
         // Per OCT-FOL-01 (2026-10-20, decision #298): the BR-12
         // other add-ons are NOT inside `booking.totalPrice` (BR-12
         // decision 2 — "added on top of it for the balance"), so the
@@ -1374,7 +1401,7 @@ export function ReportsPage() {
       if (!checkIn) return;
       const slot = ensureMonth(checkIn);
       const bookingRevenue = getBookingRevenueStreams(b);
-      slot.room += bookingRevenue.roomNet;
+      slot.room += bookingRevenue.roomNet + (bookingRevenue.addOnNet || 0) - (bookingRevenue.deductionNet || 0);
       slot.breakfast += bookingRevenue.breakfastNet;
     });
 
@@ -2776,7 +2803,9 @@ export function ReportsPage() {
       }
 
       if (b.status === "confirmed" && cIn > today) {
-        const collected = payments.filter(p => p.bookingId === b.id).reduce((sum, p) => sum + p.amount, 0);
+        const collected = payments
+          .filter(p => p.bookingId === b.id || (b.reservationId && p.bookingId === b.reservationId))
+          .reduce((sum, p) => sum + p.amount, 0);
         if (collected <= 0) {
           return false;
         }
@@ -2822,15 +2851,33 @@ export function ReportsPage() {
     return prevRangeCharges.reduce((sum, c) => sum + c.amount, 0);
   }, [prevRangeCharges]);
 
-  const prevTotalRevenue = prevRoomRevenue + prevBreakfastRevenue + prevStoreRevenue + prevIncidentalRevenue;
+  const prevBookingAddOnRevenue = useMemo(() => {
+    return prevRangeBookings.reduce((sum, b) => {
+      const overlapNights = getOverlapNights(b.checkIn, b.checkOut, prevPeriod.start, prevPeriod.end);
+      const fraction = b.numNights > 0 ? (overlapNights / b.numNights) : 0;
+      return sum + (getBookingRevenueStreams(b).addOnNet || 0) * fraction;
+    }, 0);
+  }, [prevRangeBookings, prevPeriod]);
+
+  const prevBookingDeductionTotal = useMemo(() => {
+    return prevRangeBookings.reduce((sum, b) => {
+      const overlapNights = getOverlapNights(b.checkIn, b.checkOut, prevPeriod.start, prevPeriod.end);
+      const fraction = b.numNights > 0 ? (overlapNights / b.numNights) : 0;
+      return sum + (getBookingRevenueStreams(b).deductionNet || 0) * fraction;
+    }, 0);
+  }, [prevRangeBookings, prevPeriod]);
+
+  const prevTotalRevenue =
+    prevRoomRevenue + prevBreakfastRevenue + prevBookingAddOnRevenue - prevBookingDeductionTotal + prevStoreRevenue + prevIncidentalRevenue;
   const prevTotalBookings = prevRangeBookings.length;
   const prevTotalRoomNights = prevRangeBookings.reduce((sum, b) => sum + getOverlapNights(b.checkIn, b.checkOut, prevPeriod.start, prevPeriod.end), 0);
+  const revenueRoomNights = rangeBookings.reduce((sum, b) => sum + getOverlapNights(b.checkIn, b.checkOut, periodStart, periodEnd), 0);
   const prevDaysInRange = Math.max(1, Math.ceil((prevPeriod.end.getTime() - prevPeriod.start.getTime()) / 86_400_000));
   const prevPossibleRoomNights = totalActiveRooms * prevDaysInRange;
   const prevAvgOccupancyPct = prevPossibleRoomNights > 0 ? Math.round((prevTotalRoomNights / prevPossibleRoomNights) * 100) : 0;
 
-  // ADR & RevPAR (FIN-11)
-  const adr = totalRoomNights > 0 ? roomRevenue / totalRoomNights : 0;
+  // ADR & RevPAR (FIN-11): use revenueRoomNights for ADR so numerator and denominator share the same booking set.
+  const adr = revenueRoomNights > 0 ? roomRevenue / revenueRoomNights : 0;
   const revpar = possibleRoomNights > 0 ? roomRevenue / possibleRoomNights : 0;
 
   const prevAdr = prevTotalRoomNights > 0 ? prevRoomRevenue / prevTotalRoomNights : 0;

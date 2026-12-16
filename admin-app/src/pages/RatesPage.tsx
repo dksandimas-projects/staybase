@@ -54,11 +54,11 @@ function getMonthDates(value: Date) {
 }
 
 function formatMonth(value: Date) {
-  return new Intl.DateTimeFormat(config.locale, { month: "long", year: "numeric" }).format(value);
+  return new Intl.DateTimeFormat(config.locale, { month: "long", year: "numeric", timeZone: "UTC" }).format(value);
 }
 
 function formatRateDay(value: Date) {
-  return new Intl.DateTimeFormat(config.locale, { weekday: "short", day: "numeric" }).format(value);
+  return new Intl.DateTimeFormat(config.locale, { weekday: "short", day: "numeric", timeZone: "UTC" }).format(value);
 }
 
 function toDateInputValue(value: string | null | undefined) {
@@ -272,10 +272,13 @@ export function RatesPage() {
   };
 
   const saveSeasonalOverrides = async (next: SeasonalRateOverride[]) => {
-    await updateSettings("hotelConfig", {
+    const saved = await updateSettings("hotelConfig", {
       seasonalRateOverrides: next,
       updatedAt: new Date()
     });
+    if (!saved) {
+      throw new Error("Failed to save seasonal rate overrides.");
+    }
   };
 
   const toggleSeasonalRoomType = (typeValue: string) => {

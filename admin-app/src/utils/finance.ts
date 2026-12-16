@@ -131,9 +131,17 @@ export function summarizeFolioSnapshot(input: {
   const bookingIds = new Set(input.bookingIds);
   const directStoreOrderIds = new Set(input.directStoreOrderIds);
 
-  const bookingTotals = input.bookings
-    .filter((booking) => bookingIds.has(booking.id))
-    .reduce((sum, booking) => sum + nonNegativeFinite(booking.totalPrice), 0);
+  const matchedBookings = input.bookings.filter((booking) => bookingIds.has(booking.id));
+  const reservationIds = new Set(
+    matchedBookings
+      .map((booking) => String((booking as any).reservationId || "").trim())
+      .filter((id) => id.length > 0)
+  );
+  const bookingTotals = matchedBookings.reduce(
+    (sum, booking) =>
+      sum + nonNegativeFinite(booking.totalPrice) + nonNegativeFinite((booking as any).otherAddOnTotal),
+    0
+  );
   const incidentalTotals = input.charges
     .filter((charge) => bookingIds.has(charge.bookingId))
     .reduce((sum, charge) => sum + (Number.isFinite(Number(charge.amount)) ? Number(charge.amount) : 0), 0);
@@ -146,7 +154,7 @@ export function summarizeFolioSnapshot(input: {
     .reduce((sum, order) => sum + nonNegativeFinite(order.totalAmount), 0);
   const collected = input.payments
     .filter((payment) => payment.source === "booking"
-      ? bookingIds.has(payment.bookingId)
+      ? (bookingIds.has(payment.bookingId) || reservationIds.has(payment.bookingId))
       : directStoreOrderIds.has(payment.sourceId))
     .reduce((sum, payment) => sum + (Number.isFinite(Number(payment.amount)) ? Number(payment.amount) : 0), 0);
 
