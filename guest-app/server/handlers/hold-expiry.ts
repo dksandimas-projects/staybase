@@ -120,13 +120,16 @@ export async function handleHoldExpiryCron(
           // a guest may have re-uploaded a proof between
           // the coarse query and this transaction, moving
           // the booking out of `pending` and into
-          // `payment-uploaded` (or `confirmed`). The
-          // `isBookingOccupyingRoom` + `now` test is the
-          // authoritative gate.
-          if (!isBookingOccupyingRoom({
-            status: freshData.status,
-            holdExpiresAt: freshData.holdExpiresAt
-          }, now)) {
+          // `payment-uploaded` (or `confirmed`). Only retire
+          // bookings that are STILL `pending` AND whose hold
+          // has expired (`!isBookingOccupyingRoom`).
+          if (
+            freshData.status !== "pending" ||
+            isBookingOccupyingRoom({
+              status: freshData.status,
+              holdExpiresAt: freshData.holdExpiresAt
+            }, now)
+          ) {
             return null;
           }
           // ── The voucher / corporate-code release ────────────────

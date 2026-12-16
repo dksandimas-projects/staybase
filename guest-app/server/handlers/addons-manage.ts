@@ -75,7 +75,7 @@ export async function handleGetAddOnsManage(req: VercelRequest, res: VercelRespo
     bookingSnap = doc;
     bookingData = doc.data();
     if (String(bookingData.lookupToken || "") !== token) {
-      return res.status(403).json({ success: false, error: "Invalid token." });
+      return res.status(404).json({ success: false, error: "Booking not found." });
     }
   } catch {
     return res.status(500).json({ success: false, error: "Failed to load booking." });

@@ -150537,7 +150537,17 @@ function isBookingOccupyingRoom(booking, now = /* @__PURE__ */ new Date()) {
   if (booking.status === "pending") {
     const deadline = booking.holdExpiresAt;
     if (!deadline) return true;
-    const expiresAt = deadline instanceof Date ? deadline : new Date(deadline);
+    let expiresAt;
+    if (deadline instanceof Date) {
+      expiresAt = deadline;
+    } else if (typeof deadline.toDate === "function") {
+      expiresAt = deadline.toDate();
+    } else if (typeof deadline === "object" && (typeof deadline._seconds === "number" || typeof deadline.seconds === "number")) {
+      const secs = typeof deadline._seconds === "number" ? deadline._seconds : deadline.seconds;
+      expiresAt = new Date(secs * 1e3);
+    } else {
+      expiresAt = new Date(deadline);
+    }
     if (isNaN(expiresAt.getTime())) return true;
     return expiresAt.getTime() > now.getTime();
   }
@@ -236713,10 +236723,10 @@ async function handleCreateBooking(req, res) {
         // Set from the Authorization Bearer token detected above.
         memberId: detectedMemberId,
         memberDiscountPct: effectiveMemberDiscountPct,
-        pointsRedeemed: 0,
-        pointsRedeemedValue: 0,
-        pointsRedeemedBy: null,
-        pointsRedeemedAt: null,
+        pointsRedeemed: selfRedeemedPoints,
+        pointsRedeemedValue: selfRedeemedValue,
+        pointsRedeemedBy: selfRedeemedBy,
+        pointsRedeemedAt: selfRedeemedAt,
         // Per BR-03 (2026-10-12, decision #232): the
         // breakfast-doc fields. Two shapes coexist during
         // the rollout:
@@ -242751,7 +242761,10 @@ async function enrichAndRespond(res, bookingData) {
       // cancellation + resend flows use the value the user
       // typed into the form (kept in local state).
       maskedEmail: maskEmail(String(bookingData.guestEmail || "")),
-      guestPhone: bookingData.guestPhone,
+      guestPhone: (() => {
+        const raw = String(bookingData.guestPhone || "").trim();
+        return raw.length > 4 ? `${"*".repeat(Math.max(4, raw.length - 4))}${raw.slice(-4)}` : raw ? "****" : "";
+      })(),
       roomId: bookingData.roomId,
       roomNumber: bookingData.roomNumber,
       roomName: roomData?.name || bookingData.roomType || "",
@@ -242824,7 +242837,10 @@ function buildReservationLookupView(reservation, children, anchorRoomData, ancho
     id: reservation.id,
     reservationRef: reservation.reservationRef,
     maskedEmail: maskEmail(String(anchorBooking.guestEmail || "")),
-    guestPhone: anchorBooking.guestPhone,
+    guestPhone: (() => {
+      const raw = String(anchorBooking.guestPhone || "").trim();
+      return raw.length > 4 ? `${"*".repeat(Math.max(4, raw.length - 4))}${raw.slice(-4)}` : raw ? "****" : "";
+    })(),
     checkIn: reservation.checkIn,
     checkOut: reservation.checkOut,
     numNights: Number(reservation.numNights || 0),
@@ -251508,7 +251524,7 @@ async function handleGetAddOnsManage(req, res) {
     bookingSnap = doc;
     bookingData = doc.data();
     if (String(bookingData.lookupToken || "") !== token2) {
-      return res.status(403).json({ success: false, error: "Invalid token." });
+      return res.status(404).json({ success: false, error: "Booking not found." });
     }
   } catch {
     return res.status(500).json({ success: false, error: "Failed to load booking." });
@@ -251714,7 +251730,7 @@ async function handleUpdateAddOns(req, res) {
   }
   const bookingDoc = bookingQ.docs[0];
   if (String(bookingDoc.data().lookupToken || "") !== lookupToken) {
-    return res.status(403).json({ success: false, error: "Invalid token." });
+    return res.status(404).json({ success: false, error: "Booking not found." });
   }
   const bookingId = bookingDoc.id;
   const bookingData = bookingDoc.data();
@@ -253840,7 +253856,7 @@ async function handleHoldExpiryCron(req, res) {
           const freshDoc = await transaction.get(doc.ref);
           if (!freshDoc.exists) return null;
           const freshData = freshDoc.data() || {};
-          if (!isBookingOccupyingRoom({
+          if (freshData.status !== "pending" || isBookingOccupyingRoom({
             status: freshData.status,
             holdExpiresAt: freshData.holdExpiresAt
           }, now)) {

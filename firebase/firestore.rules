@@ -313,7 +313,7 @@ service cloud.firestore {
             || (request.resource.data.reason is string
                 && request.resource.data.reason.size() <= 500))
         && (!("actorRole" in request.resource.data.keys())
-            || request.resource.data.actorRole in ["admin", "front-desk"])
+            || request.resource.data.actorRole == request.auth.token.role)
         && (request.resource.data.before == null
             || request.resource.data.before is map)
         && (request.resource.data.after == null
@@ -321,7 +321,7 @@ service cloud.firestore {
         && request.resource.data.actor == request.auth.uid
         && request.resource.data.actorName is string
         && request.resource.data.actorName.size() <= 160
-        && request.resource.data.source in ["server", "client"]
+        && request.resource.data.source == "client"
         && request.resource.data.changedFields is list
         && request.resource.data.changedFields.size() <= 200
         && request.resource.data.timestamp == request.time;
@@ -567,7 +567,7 @@ service cloud.firestore {
       // The `rewardsPoints` field is no longer writable from any
       // client. The member self-update branch (fullName, phone,
       // photoUrl) is unchanged.
-      allow update: if isStaff()
+      allow update: if isAdmin()
         && request.resource.data.diff(resource.data).affectedKeys()
           .hasOnly([
             "isActive",
@@ -598,7 +598,7 @@ service cloud.firestore {
         // (balance == sum(history)) is enforced at the
         // server-transaction boundary, not here.
         allow read: if isStaff() || (signedIn() && request.auth.uid == userId);
-        allow create: if isStaff();
+        allow create: if false;
         allow update, delete: if false;
       }
     }
@@ -987,7 +987,8 @@ service cloud.firestore {
       // `write` granted delete regardless of what the delete line
       // said. The token holder owns this document; spelling the
       // operations out states that intent instead of contradicting it.
-      allow read, create, update, delete: if true;
+      allow get, create, update, delete: if true;
+      allow list: if isStaff();
 
       match /iceCandidates/{candidateId} {
         // Same ownership model as the parent session document — the

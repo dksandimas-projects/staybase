@@ -20,6 +20,7 @@ import {
   // surfaces grew their own ad-hoc lookups and started printing raw
   // 28-character UIDs that tell a front-desk user nothing.
   buildStaffNameMap,
+  isUnpaidRefund,
   staffNameFor
 } from "@spark-inn/shared";
 import {
@@ -482,7 +483,8 @@ export function ReportsPage() {
   useEffect(() => {
     const unsubscribe = onSnapshot(collectionGroup(db, "refunds"), (snapshot) => {
       let pendingBreakfastRefundTotal = 0;
-      const docs = snapshot.docs.map((refundDoc) => {
+      const docs: ReportPayment[] = [];
+      snapshot.docs.forEach((refundDoc) => {
         const data = refundDoc.data();
         // Per BR-08 (decision #238, 2026-10-14 — close-out):
         // the Sales → Breakfast sub-tab's "pending refund
@@ -498,27 +500,16 @@ export function ReportsPage() {
         ) {
           pendingBreakfastRefundTotal += Math.abs(Number(data.amount) || 0);
         }
-        // Per BR-12.1 (2026-10-15, decision #247): the
-        // Reports → Add-Ons sub-tab's "pending refund
-        // liability total" — same refunds collectionGroup
-        // the breakfast metric uses, filtered for
-        // `category: "otherAddOn"`. The unified
-        // `markRefundPaid` helper stamps this category
-        // when a staff-edit removes a paid add-on.
-        if (
-          String(data.category || "") === "otherAddOn" &&
-          String(data.status || "pending") === "pending"
-        ) {
-          // We re-use the same callback to also bump the
-          // add-ons pending total — done below to keep
-          // the single-pass iteration.
+        if (data.voided === true) return;
+        if (isUnpaidRefund({ type: "refund", amount: Number(data.amount || 0), status: typeof data.status === "string" ? data.status : null })) {
+          return;
         }
         const parentDocumentId = refundDoc.ref.parent.parent?.id || "";
         const isReservationRefund = refundDoc.ref.path.startsWith("reservations/");
         const bookingId = isReservationRefund
           ? String(data.bookingId || parentDocumentId)
           : parentDocumentId;
-        return {
+        docs.push({
           id: refundDoc.id,
           type: "refund",
           source: "booking",
@@ -535,8 +526,9 @@ export function ReportsPage() {
           approvedBy: data.approvedBy ? String(data.approvedBy) : null,
           recordedBy: String(data.recordedBy || "staff"),
           recordedAt: toDate(data.recordedAt)
-        };
+        });
       });
+      setRawRefunds(docs);
       setBreakfastPendingRefundTotal(pendingBreakfastRefundTotal);
       // Per BR-12.1 (2026-10-15, decision #247): the
       // Reports → Add-Ons sub-tab's "pending refund
@@ -2063,28 +2055,8 @@ export function ReportsPage() {
       // if a future write path drops the stamp —
       // current production data has it on every
       // new-reservation refund.
-      const allRefundsSnap = await getDocs(collectionGroup(db, "refunds"));
-      allRefundsSnap.forEach((refundDoc) => {
-        const data = refundDoc.data();
-        const parentDocumentId = refundDoc.ref.parent.parent?.id || "";
-        const isReservationRefund = refundDoc.ref.path.startsWith("reservations/");
-        const bookingId = isReservationRefund
-          ? String(data.bookingId || parentDocumentId)
-          : parentDocumentId;
-        const booking = bookings.find((item) => item.id === bookingId);
-        paymentRows.push({
-          "Booking Ref": booking?.bookingRef || bookingId,
-          Type: "refund",
-          Amount: Number(data.amount || 0),
-          Method: data.method || "",
-          "Transaction Reference": data.transactionReference || "",
-          Note: data.note || "",
-          Reason: data.reason || "",
-          "Approved By": data.approvedBy || "",
-          "Recorded By": data.recordedBy || "",
-          "Recorded At": toDate(data.recordedAt)?.toISOString() || ""
-        });
-      });
+      // Note: all `collectionGroup(db, "refunds")` rows were already exported
+      // via `refundRowsSnap` above — do not re-query and duplicate them here.
 
       const allChargesSnap = await getDocs(collectionGroup(db, "charges"));
       allChargesSnap.forEach((chargeDoc) => {
@@ -5060,86 +5032,46 @@ function DailyCloseTab({ payments, dailyCloses, currentUser, toDate, isMobile, s
   // (`dailySummary`, totals) continue to
   // read the un-paginated `payments` prop.
   useEffect(() => {
-    // Reset paginated state on date change
-    // so a stale cursor from a different
-    // day doesn't leak into the new view.
     setPaginatedDayPayments([]);
     setPaginatedDayRefunds([]);
     setPaymentsLastDoc(null);
     setRefundsLastDoc(null);
     setLoadMorePayments(false);
     setLoadMoreRefunds(false);
-    // Compute the day boundaries in the
-    // hotel timezone so the listener
-    // matches the `dayPayments` client-side
-    // filter (which keys on the same
-    // `dateKeyInTimeZone` helper).
-    const dayStart = Timestamp.fromDate(new Date(`${dateStr}T00:00:00`));
-    const dayEnd = Timestamp.fromDate(new Date(`${dateStr}T23:59:59.999`));
-    const cancelled = { value: false };
-    let unsubPayments: (() => void) | undefined;
-    let unsubRefunds: (() => void) | undefined;
-    // Per MRB-15-09 force-refresh pattern
-    // (the payments/refunds collectionGroups
-    // are isStaff-gated, so a stale token
-    // would deny the read). Same pattern as
-    // the notifications + failed_emails
-    // listeners.
-    void auth.currentUser?.getIdToken(true).then(() => {
-      if (cancelled.value) return;
-      // Payments listener. Initial page:
-      // limit(50) ordered by recordedAt desc.
-      // The `startAfter(paymentsLastDoc)` is
-      // applied via the conditional query
-      // (the `loadMorePayments` flag is the
-      // gate).
-      const paymentsQuery = query(
-        collectionGroup(db, "payments"),
-        where("recordedAt", ">=", dayStart),
-        where("recordedAt", "<=", dayEnd),
-        orderBy("recordedAt", "desc"),
-        ...(loadMorePayments && paymentsLastDoc ? [startAfter(paymentsLastDoc)] : [limit(PAGE_SIZE)])
-      );
-      unsubPayments = onSnapshot(
-        paymentsQuery,
-        (snapshot) => {
-          // The lastDoc is the cursor for the
-          // NEXT page. Snapshot.docs is the
-          // current page (up to PAGE_SIZE).
-          const lastDoc = snapshot.docs.length > 0 ? snapshot.docs[snapshot.docs.length - 1] : null;
-          if (lastDoc) setPaymentsLastDoc(lastDoc);
-          // Map the docs into the same
-          // ReportPayment shape the
-          // un-paginated payments listener
-          // uses. The mapper logic is
-          // duplicated here (vs extracted
-          // into a shared helper) because the
-          // un-paginated mapper is already
-          // 30+ lines + the dedup logic
-          // (payments vs refunds) is simpler
-          // when the caller is the source of
-          // truth. If a future refactor
-          // extracts a `mapPaymentDoc(doc)`
-          // helper, both listeners can use it.
-          const page: ReportPayment[] = snapshot.docs.filter((paymentDoc) => paymentDoc.data()?.voided !== true).map((paymentDoc) => {
+
+    const { start: tzDayStart, end: tzDayEnd } = getTimeZoneDayRange(dateStr, dateStr, config.timezone);
+    const dayStart = Timestamp.fromDate(tzDayStart);
+    const dayEnd = Timestamp.fromDate(tzDayEnd);
+
+    const paymentsQuery = query(
+      collectionGroup(db, "payments"),
+      where("recordedAt", ">=", dayStart),
+      where("recordedAt", "<=", dayEnd),
+      orderBy("recordedAt", "desc"),
+      limit(PAGE_SIZE)
+    );
+    const unsubPayments = onSnapshot(
+      paymentsQuery,
+      (snapshot) => {
+        const lastDoc = snapshot.docs.length > 0 ? snapshot.docs[snapshot.docs.length - 1] : null;
+        setPaymentsLastDoc(lastDoc);
+        const page: ReportPayment[] = snapshot.docs
+          .filter((paymentDoc) => paymentDoc.data()?.voided !== true)
+          .map((paymentDoc) => {
             const data = paymentDoc.data();
             const parentDocumentId = paymentDoc.ref.parent.parent?.id || "";
             const isStoreTender = data.source === "store-order";
             const sourceId = isStoreTender ? String(data.sourceId || parentDocumentId) : parentDocumentId;
-            // Per RPT-06: mirror the refund
-            // listener's reservation-path
-            // detection (post-MRB-01
-            // reservation-scope payments live
-            // at reservations/{id}/payments/{id}
-            // — the data.bookingId stamp is
-            // the per-room attribution).
             const isReservationPayment = !isStoreTender && paymentDoc.ref.path.startsWith("reservations/");
+            const resolvedBookingId = isStoreTender
+              ? `store:${sourceId}`
+              : (isReservationPayment ? String(data.bookingId || parentDocumentId) : parentDocumentId);
             return {
               id: paymentDoc.id,
               type: data.type === "refund" || Number(data.amount || 0) < 0 ? "refund" : "payment",
               source: isStoreTender ? "store-order" : "booking",
               sourceId,
-              bookingId: isStoreTender ? `store:${sourceId}` : (isReservationPayment ? String(data.bookingId || parentDocumentId) : parentDocumentId),
+              bookingId: resolvedBookingId,
               bookingRef: isStoreTender ? String(data.orderRef || sourceId) : "",
               roomNumber: isStoreTender ? String(data.roomNumber || "") : "",
               guestName: isStoreTender ? String(data.guestName || "") : "",
@@ -5153,33 +5085,32 @@ function DailyCloseTab({ payments, dailyCloses, currentUser, toDate, isMobile, s
               recordedAt: toDate(data.recordedAt)
             };
           });
-          // Append or replace based on the
-          // loadMorePayments flag (the
-          // listener re-attaches with the
-          // new query on every state change,
-          // so the right `set` semantics here
-          // is: first page = replace, "Load
-          // more" = append).
-          setPaginatedDayPayments((prev) => (loadMorePayments ? [...prev, ...page] : page));
-        },
-        (error) => {
-          console.error("Failed to load paginated payments:", error);
-        }
-      );
-      // Refunds listener — same shape.
-      const refundsQuery = query(
-        collectionGroup(db, "refunds"),
-        where("recordedAt", ">=", dayStart),
-        where("recordedAt", "<=", dayEnd),
-        orderBy("recordedAt", "desc"),
-        ...(loadMoreRefunds && refundsLastDoc ? [startAfter(refundsLastDoc)] : [limit(PAGE_SIZE)])
-      );
-      unsubRefunds = onSnapshot(
-        refundsQuery,
-        (snapshot) => {
-          const lastDoc = snapshot.docs.length > 0 ? snapshot.docs[snapshot.docs.length - 1] : null;
-          if (lastDoc) setRefundsLastDoc(lastDoc);
-          const page: ReportPayment[] = snapshot.docs.map((refundDoc) => {
+        setPaginatedDayPayments(page);
+      },
+      (error) => {
+        console.error("Failed to load paginated payments:", error);
+      }
+    );
+
+    const refundsQuery = query(
+      collectionGroup(db, "refunds"),
+      where("recordedAt", ">=", dayStart),
+      where("recordedAt", "<=", dayEnd),
+      orderBy("recordedAt", "desc"),
+      limit(PAGE_SIZE)
+    );
+    const unsubRefunds = onSnapshot(
+      refundsQuery,
+      (snapshot) => {
+        const lastDoc = snapshot.docs.length > 0 ? snapshot.docs[snapshot.docs.length - 1] : null;
+        setRefundsLastDoc(lastDoc);
+        const page: ReportPayment[] = snapshot.docs
+          .filter((refundDoc) => {
+            const d = refundDoc.data();
+            if (d?.voided === true) return false;
+            return !isUnpaidRefund({ type: "refund", amount: Number(d?.amount || 0), status: typeof d?.status === "string" ? d.status : null });
+          })
+          .map((refundDoc) => {
             const data = refundDoc.data();
             const parentDocumentId = refundDoc.ref.parent.parent?.id || "";
             const isReservationRefund = refundDoc.ref.path.startsWith("reservations/");
@@ -5205,21 +5136,138 @@ function DailyCloseTab({ payments, dailyCloses, currentUser, toDate, isMobile, s
               recordedAt: toDate(data.recordedAt)
             };
           });
-          setPaginatedDayRefunds((prev) => (loadMoreRefunds ? [...prev, ...page] : page));
-        },
-        (error) => {
-          console.error("Failed to load paginated refunds:", error);
-        }
-      );
-    }).catch((refreshErr: unknown) => {
-      console.error("Failed to force-refresh ID token for paginated ledger listener:", refreshErr);
-    });
+        setPaginatedDayRefunds(page);
+      },
+      (error) => {
+        console.error("Failed to load paginated refunds:", error);
+      }
+    );
+
     return () => {
-      cancelled.value = true;
-      if (unsubPayments) unsubPayments();
-      if (unsubRefunds) unsubRefunds();
+      unsubPayments();
+      unsubRefunds();
     };
-  }, [dateStr, loadMorePayments, loadMoreRefunds, paymentsLastDoc, refundsLastDoc, toDate]);
+  }, [dateStr, toDate]);
+
+  // Imperative "Load more" fetchers so cursor updates never tear down the live listener.
+  useEffect(() => {
+    if (!loadMorePayments || !paymentsLastDoc) return;
+    let cancelled = false;
+    const { start: tzDayStart, end: tzDayEnd } = getTimeZoneDayRange(dateStr, dateStr, config.timezone);
+    const nextQ = query(
+      collectionGroup(db, "payments"),
+      where("recordedAt", ">=", Timestamp.fromDate(tzDayStart)),
+      where("recordedAt", "<=", Timestamp.fromDate(tzDayEnd)),
+      orderBy("recordedAt", "desc"),
+      startAfter(paymentsLastDoc),
+      limit(PAGE_SIZE)
+    );
+    void getDocs(nextQ)
+      .then((snapshot) => {
+        if (cancelled) return;
+        const lastDoc = snapshot.docs.length > 0 ? snapshot.docs[snapshot.docs.length - 1] : null;
+        setPaymentsLastDoc(lastDoc);
+        const page: ReportPayment[] = snapshot.docs
+          .filter((paymentDoc) => paymentDoc.data()?.voided !== true)
+          .map((paymentDoc) => {
+            const data = paymentDoc.data();
+            const parentDocumentId = paymentDoc.ref.parent.parent?.id || "";
+            const isStoreTender = data.source === "store-order";
+            const sourceId = isStoreTender ? String(data.sourceId || parentDocumentId) : parentDocumentId;
+            const isReservationPayment = !isStoreTender && paymentDoc.ref.path.startsWith("reservations/");
+            return {
+              id: paymentDoc.id,
+              type: data.type === "refund" || Number(data.amount || 0) < 0 ? "refund" : "payment",
+              source: isStoreTender ? "store-order" : "booking",
+              sourceId,
+              bookingId: isStoreTender ? `store:${sourceId}` : (isReservationPayment ? String(data.bookingId || parentDocumentId) : parentDocumentId),
+              bookingRef: isStoreTender ? String(data.orderRef || sourceId) : "",
+              roomNumber: isStoreTender ? String(data.roomNumber || "") : "",
+              guestName: isStoreTender ? String(data.guestName || "") : "",
+              amount: Number(data.amount || 0),
+              method: String(data.method || "unknown"),
+              transactionReference: data.transactionReference ? String(data.transactionReference) : null,
+              note: String(data.note || ""),
+              reason: data.reason ? String(data.reason) : null,
+              approvedBy: data.approvedBy ? String(data.approvedBy) : null,
+              recordedBy: String(data.recordedBy || "staff"),
+              recordedAt: toDate(data.recordedAt)
+            };
+          });
+        setPaginatedDayPayments((prev) => [...prev, ...page]);
+      })
+      .catch((error) => {
+        console.error("Failed to load more paginated payments:", error);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadMorePayments(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [loadMorePayments, paymentsLastDoc, dateStr, toDate]);
+
+  useEffect(() => {
+    if (!loadMoreRefunds || !refundsLastDoc) return;
+    let cancelled = false;
+    const { start: tzDayStart, end: tzDayEnd } = getTimeZoneDayRange(dateStr, dateStr, config.timezone);
+    const nextQ = query(
+      collectionGroup(db, "refunds"),
+      where("recordedAt", ">=", Timestamp.fromDate(tzDayStart)),
+      where("recordedAt", "<=", Timestamp.fromDate(tzDayEnd)),
+      orderBy("recordedAt", "desc"),
+      startAfter(refundsLastDoc),
+      limit(PAGE_SIZE)
+    );
+    void getDocs(nextQ)
+      .then((snapshot) => {
+        if (cancelled) return;
+        const lastDoc = snapshot.docs.length > 0 ? snapshot.docs[snapshot.docs.length - 1] : null;
+        setRefundsLastDoc(lastDoc);
+        const page: ReportPayment[] = snapshot.docs
+          .filter((refundDoc) => {
+            const d = refundDoc.data();
+            if (d?.voided === true) return false;
+            return !isUnpaidRefund({ type: "refund", amount: Number(d?.amount || 0), status: typeof d?.status === "string" ? d.status : null });
+          })
+          .map((refundDoc) => {
+            const data = refundDoc.data();
+            const parentDocumentId = refundDoc.ref.parent.parent?.id || "";
+            const isReservationRefund = refundDoc.ref.path.startsWith("reservations/");
+            const bookingId = isReservationRefund
+              ? String(data.bookingId || parentDocumentId)
+              : parentDocumentId;
+            return {
+              id: refundDoc.id,
+              type: "refund",
+              source: "booking",
+              sourceId: bookingId,
+              bookingId,
+              bookingRef: "",
+              roomNumber: "",
+              guestName: "",
+              amount: Number(data.amount || 0),
+              method: String(data.method || "unknown"),
+              transactionReference: data.transactionReference ? String(data.transactionReference) : null,
+              note: String(data.note || ""),
+              reason: data.reason ? String(data.reason) : null,
+              approvedBy: data.approvedBy ? String(data.approvedBy) : null,
+              recordedBy: String(data.recordedBy || "staff"),
+              recordedAt: toDate(data.recordedAt)
+            };
+          });
+        setPaginatedDayRefunds((prev) => [...prev, ...page]);
+      })
+      .catch((error) => {
+        console.error("Failed to load more paginated refunds:", error);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadMoreRefunds(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [loadMoreRefunds, refundsLastDoc, dateStr, toDate]);
 
   // Filter payments for selected date, keyed on the hotel-timezone calendar
   // day so the ledger matches the "Collections by day" grouping regardless of

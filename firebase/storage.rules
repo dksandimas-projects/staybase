@@ -25,7 +25,7 @@ service firebase.storage {
     // staff-only write (admin manages photos in Settings).
     match /room-types/{typeValue}/{fileName} {
       allow read: if true;
-      allow write: if isStaff();
+      allow write: if isAdmin();
     }
 
     // Per PR-AUDIT-B7 (2026-10-20): the guest-uploaded proof paths
@@ -89,40 +89,40 @@ service firebase.storage {
     // from Settings → Branding.
     match /assets/branding/{allPaths=**} {
       allow read: if true;
-      allow write: if isStaff();
+      allow write: if isAdmin();
     }
 
     // Search/social preview images uploaded from Settings → SEO & Search.
-    // Public read is required by social crawlers; staff-only write keeps
-    // the deploy-facing asset controlled by authenticated hotel users.
+    // Public read is required by social crawlers; admin-only write keeps
+    // the deploy-facing asset controlled by administrators.
     match /assets/seo/{allPaths=**} {
       allow read: if true;
-      allow write: if isStaff();
+      allow write: if isAdmin();
     }
 
     // Per `plan/features/SETTINGS.md §Payment Methods`: QR codes for
     // each booking payment method. Uploaded to Firebase Storage at
     // `assets/payment-methods/{method}/{timestamp}-{filename}` by
     // the admin from Settings → Payment Methods. Public read —
-    // the guest booking page renders the QR inline. Staff-only
+    // the guest booking page renders the QR inline. Admin-only
     // write. The `{method}` segment scopes the path so deleting one
     // method's QR (via `listAll` + `deleteObject`) cannot
     // accidentally touch another method's object.
     match /assets/payment-methods/{method}/{fileName} {
       allow read: if true;
-      allow write: if isStaff();
+      allow write: if isAdmin();
     }
 
     // Per MBUX-04 (decision #256, 2026-10-15): optional breakfast
     // meal thumbnails, uploaded from Settings → Dining. Public read —
     // the guest Step 2 add-ons menu strip renders them inline, and
-    // the reference is a normal Firebase download URL. Staff-only
+    // the reference is a normal Firebase download URL. Admin-only
     // write. The `{mealId}` segment scopes each meal's folder so a
     // replace on one meal can never overwrite another meal's object
     // (the same discipline the payment-method QR path uses).
     match /breakfast-meals/{mealId}/{fileName} {
       allow read: if true;
-      allow write: if isStaff();
+      allow write: if isAdmin();
     }
 
     match /store-items/{itemId}/{fileName} {

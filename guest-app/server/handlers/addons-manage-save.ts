@@ -199,7 +199,7 @@ export async function handleUpdateAddOns(req: VercelRequest, res: VercelResponse
   }
   const bookingDoc = bookingQ.docs[0];
   if (String(bookingDoc.data().lookupToken || "") !== lookupToken) {
-    return res.status(403).json({ success: false, error: "Invalid token." });
+    return res.status(404).json({ success: false, error: "Booking not found." });
   }
   const bookingId = bookingDoc.id;
   const bookingData = bookingDoc.data();

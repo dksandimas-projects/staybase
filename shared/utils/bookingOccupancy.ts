@@ -52,9 +52,19 @@ export function isBookingOccupyingRoom(
   // (legacy booking) defaults to occupying (the historical
   // behavior, preserved so we don't accidentally free legacy rooms).
   if (booking.status === "pending") {
-    const deadline = booking.holdExpiresAt;
+    const deadline = booking.holdExpiresAt as any;
     if (!deadline) return true;
-    const expiresAt = deadline instanceof Date ? deadline : new Date(deadline);
+    let expiresAt: Date;
+    if (deadline instanceof Date) {
+      expiresAt = deadline;
+    } else if (typeof deadline.toDate === "function") {
+      expiresAt = deadline.toDate();
+    } else if (typeof deadline === "object" && (typeof deadline._seconds === "number" || typeof deadline.seconds === "number")) {
+      const secs = typeof deadline._seconds === "number" ? deadline._seconds : deadline.seconds;
+      expiresAt = new Date(secs * 1000);
+    } else {
+      expiresAt = new Date(deadline);
+    }
     if (isNaN(expiresAt.getTime())) return true;
     return expiresAt.getTime() > now.getTime();
   }

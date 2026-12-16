@@ -4357,10 +4357,10 @@ export async function handleCreateBooking(req: any, res: any) {
         // Set from the Authorization Bearer token detected above.
         memberId: detectedMemberId,
         memberDiscountPct: effectiveMemberDiscountPct,
-        pointsRedeemed: 0,
-        pointsRedeemedValue: 0,
-        pointsRedeemedBy: null,
-        pointsRedeemedAt: null,
+        pointsRedeemed: selfRedeemedPoints,
+        pointsRedeemedValue: selfRedeemedValue,
+        pointsRedeemedBy: selfRedeemedBy,
+        pointsRedeemedAt: selfRedeemedAt,
         // Per BR-03 (2026-10-12, decision #232): the
         // breakfast-doc fields. Two shapes coexist during
         // the rollout:
@@ -14650,7 +14650,10 @@ async function enrichAndRespond(res: any, bookingData: any) {
       // cancellation + resend flows use the value the user
       // typed into the form (kept in local state).
       maskedEmail: maskEmail(String(bookingData.guestEmail || "")),
-      guestPhone: bookingData.guestPhone,
+      guestPhone: (() => {
+        const raw = String(bookingData.guestPhone || "").trim();
+        return raw.length > 4 ? `${"*".repeat(Math.max(4, raw.length - 4))}${raw.slice(-4)}` : raw ? "****" : "";
+      })(),
       roomId: bookingData.roomId,
       roomNumber: bookingData.roomNumber,
       roomName: roomData?.name || bookingData.roomType || "",
@@ -14757,7 +14760,10 @@ function buildReservationLookupView(reservation: any, children: any[], anchorRoo
     id: reservation.id,
     reservationRef: reservation.reservationRef,
     maskedEmail: maskEmail(String(anchorBooking.guestEmail || "")),
-    guestPhone: anchorBooking.guestPhone,
+    guestPhone: (() => {
+      const raw = String(anchorBooking.guestPhone || "").trim();
+      return raw.length > 4 ? `${"*".repeat(Math.max(4, raw.length - 4))}${raw.slice(-4)}` : raw ? "****" : "";
+    })(),
     checkIn: reservation.checkIn,
     checkOut: reservation.checkOut,
     numNights: Number(reservation.numNights || 0),

@@ -3,6 +3,7 @@ import {
   applyComplimentaryBreakfastQuota,
   createCancellationPolicySnapshot,
   evaluateSeniorVsPromoBestOfTwo,
+  isBookingOccupyingRoom,
   recomputeBreakfastTotal,
   sumCollectedPayments,
   sumLedgerEntryAmounts,
@@ -140,6 +141,36 @@ describe("Dec 2026 Audit Regressions — Shared Behavioral Invariants", () => {
       });
 
       expect(snapshot.source).toBe("legacy-fallback");
+    });
+  });
+
+  describe("Firestore Timestamp parsing in isBookingOccupyingRoom", () => {
+    it("treats expired pending holds with Firestore Timestamp-like holdExpiresAt as non-occupying", () => {
+      const now = new Date("2026-12-16T12:00:00.000Z");
+      const past = new Date("2026-12-16T11:00:00.000Z");
+      const future = new Date("2026-12-16T13:00:00.000Z");
+
+      // Timestamp with .toDate()
+      expect(
+        isBookingOccupyingRoom(
+          { status: "pending", holdExpiresAt: { toDate: () => past } as any },
+          now
+        )
+      ).toBe(false);
+      expect(
+        isBookingOccupyingRoom(
+          { status: "pending", holdExpiresAt: { toDate: () => future } as any },
+          now
+        )
+      ).toBe(true);
+
+      // Plain serialized Timestamp ({ _seconds })
+      expect(
+        isBookingOccupyingRoom(
+          { status: "pending", holdExpiresAt: { _seconds: Math.floor(past.getTime() / 1000) } as any },
+          now
+        )
+      ).toBe(false);
     });
   });
 });
