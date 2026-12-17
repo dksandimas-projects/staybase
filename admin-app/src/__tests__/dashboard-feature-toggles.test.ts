@@ -8,12 +8,12 @@ const dashboardSrc = readFileSync(
 );
 
 describe("Dashboard feature-toggle visibility gates", () => {
-  it("hides Upcoming Add-Ons widget when otherAddOnsEnabled is false and no prep items remain", () => {
+  it("hides Upcoming Add-Ons tab when otherAddOnsEnabled is false and no prep items remain", () => {
     expect(dashboardSrc).toContain(
       "hotelConfig?.otherAddOnsEnabled !== false || hasUpcomingAddOnPrepItems"
     );
     expect(dashboardSrc).toMatch(
-      /\{showUpcomingAddOnsWidget && \([\s\S]*?<UpcomingAddOnPrepWidget/
+      /activeDeskTab === "addons" && showUpcomingAddOnsWidget && \([\s\S]*?<UpcomingAddOnPrepWidget/
     );
   });
 
@@ -29,13 +29,20 @@ describe("Dashboard feature-toggle visibility gates", () => {
     );
   });
 
-  it("hides Active Guest Chats when intercomChatEnabled is false and no active threads remain", () => {
+  it("hides Active Guest Chats tab when intercomChatEnabled is false and no active threads remain", () => {
     expect(dashboardSrc).toContain(
       "hotelConfig?.intercomChatEnabled !== false || activeIntercomThreads.length > 0"
     );
     expect(dashboardSrc).toMatch(
-      /\{showGuestChatsWidget && \([\s\S]*?data-testid="dashboard-guest-chats-rail"/
+      /activeDeskTab === "chats" && showGuestChatsWidget && \([\s\S]*?data-testid="dashboard-guest-chats-rail"/
     );
+  });
+
+  it("renders a tabbed Desk Queue with an emphasized overdue warning and smart default tab", () => {
+    expect(dashboardSrc).toContain('data-testid="dashboard-desk-queue"');
+    expect(dashboardSrc).toContain('data-testid="desk-queue-urgent-summary"');
+    expect(dashboardSrc).toContain("desk-queue-tab-${tab.id}");
+    expect(dashboardSrc).toContain('setSelectedDeskTab("early-checkin")');
   });
 
   it("gates remaining Store surfaces (KPI card, low-stock rail, Recent Store Orders tab) on storeConfig.isEnabled", () => {

@@ -66,12 +66,14 @@ export interface UpcomingAddOnPrepWidgetProps {
   bookings: Booking[];
   todayKey: string;
   onOpenBooking: (bookingId: string) => void;
+  embedded?: boolean;
 }
 
 export function UpcomingAddOnPrepWidget({
   bookings,
   todayKey,
-  onOpenBooking
+  onOpenBooking,
+  embedded = false
 }: UpcomingAddOnPrepWidgetProps) {
   const { updateOtherAddOnPrep } = useAdmin();
   const toast = useToast();
@@ -155,20 +157,38 @@ export function UpcomingAddOnPrepWidget({
   return (
     <div
       data-testid="dashboard-upcoming-addons-widget"
-      className={`rounded-card shadow-sm ring-1 ${
-        items.length > 0 ? "bg-white p-4 ring-gray-200" : "bg-gray-50 px-4 py-3 ring-gray-200"
-      }`}
+      className={
+        embedded
+          ? ""
+          : `rounded-card shadow-sm ring-1 ${
+              items.length > 0 ? "bg-white p-4 ring-gray-200" : "bg-gray-50 px-4 py-3 ring-gray-200"
+            }`
+      }
     >
       <div
         className={`flex flex-wrap items-center justify-between gap-2 ${
           items.length > 0 ? "mb-3" : "mb-1.5"
         }`}
       >
-        <div className="flex flex-wrap items-center gap-2">
-          <h2 className="flex items-center gap-2 text-base font-heading text-gray-950 lowercase tracking-tight">
-            <ClipboardList size={18} className="text-primary" aria-hidden="true" />
-            upcoming add-ons to prepare
-          </h2>
+        {!embedded && (
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="flex items-center gap-2 text-base font-heading text-gray-950 lowercase tracking-tight">
+              <ClipboardList size={18} className="text-primary" aria-hidden="true" />
+              upcoming add-ons to prepare
+            </h2>
+            <span
+              data-testid="upcoming-addons-pending-badge"
+              className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                pendingCount > 0
+                  ? "bg-amber-100 text-amber-800"
+                  : "bg-gray-100 text-gray-500"
+              }`}
+            >
+              {pendingCount} to prepare
+            </span>
+          </div>
+        )}
+        {embedded && (
           <span
             data-testid="upcoming-addons-pending-badge"
             className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
@@ -179,7 +199,7 @@ export function UpcomingAddOnPrepWidget({
           >
             {pendingCount} to prepare
           </span>
-        </div>
+        )}
 
         <div
           className="inline-flex items-center gap-1 rounded-lg bg-gray-100 p-1"

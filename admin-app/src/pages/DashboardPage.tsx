@@ -45,7 +45,7 @@ import {
 import { getNextStoreOrderAction } from "../utils/bookingsExport";
 import { useToast } from "../components/Toast";
 import { UpcomingAddOnPrepWidget } from "../components/UpcomingAddOnPrepWidget";
-import { BedDouble, Building2, CalendarDays, CalendarClock, Check, RefreshCw, AlertTriangle, ShieldCheck, CreditCard, Eye, EyeOff, LogIn, LogOut, Clock, ArrowRight, MessageSquare, ExternalLink, Utensils, PhilippinePeso, XCircle, Wallet, ShoppingBag, Plus, Loader2, Package } from "lucide-react";
+import { BedDouble, Building2, CalendarDays, CalendarClock, Check, ClipboardList, RefreshCw, AlertTriangle, ShieldCheck, CreditCard, Eye, EyeOff, LogIn, LogOut, Clock, ArrowRight, MessageSquare, ExternalLink, Utensils, PhilippinePeso, XCircle, Wallet, ShoppingBag, Plus, Loader2, Package } from "lucide-react";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
 import config from "@config";
 import { formatPrice } from "../utils/format";
@@ -215,6 +215,8 @@ export function DashboardPage() {
   const [showRevenue, setShowRevenue] = useState(false);
   const [corporateHelpOpen, setCorporateHelpOpen] = useState(false);
   const [recentActivityTab, setRecentActivityTab] = useState<"bookings" | "store">("bookings");
+  type DeskQueueTab = "overdue" | "chats" | "addons" | "early-checkin" | "refunds" | "corporate";
+  const [selectedDeskTab, setSelectedDeskTab] = useState<DeskQueueTab | null>(null);
   const [showCreateStoreOrderModal, setShowCreateStoreOrderModal] = useState(false);
   const [quickAdvancingOrderId, setQuickAdvancingOrderId] = useState<string | null>(null);
   const [storePaymentModal, setStorePaymentModal] = useState<{
@@ -237,6 +239,7 @@ export function DashboardPage() {
     const focusParam = searchParams.get("focus");
     const bookingIdParam = searchParams.get("bookingId");
     if (focusParam !== "early-checkin" || !bookingIdParam) return;
+    setSelectedDeskTab("early-checkin");
     setFocusedEarlyCheckinBookingId(bookingIdParam);
     // Strip the params after capture so reload doesn't re-trigger.
     const next = new URLSearchParams(searchParams);
@@ -1000,10 +1003,15 @@ export function DashboardPage() {
   // Feature-toggle visibility gates: hide dashboard widgets when their feature
   // is turned off in Settings, while keeping them visible if there are still
   // in-flight items/orders/chats to fulfill.
-  const hasUpcomingAddOnPrepItems = useMemo(
-    () => selectUpcomingAddOnPrepItems(bookings, todayKey, 7).length > 0,
+  const upcomingAddOnPrepItems = useMemo(
+    () => selectUpcomingAddOnPrepItems(bookings, todayKey, 7),
     [bookings, todayKey]
   );
+  const upcomingAddOnPendingCount = useMemo(
+    () => upcomingAddOnPrepItems.filter((item) => item.status === "pending").length,
+    [upcomingAddOnPrepItems]
+  );
+  const hasUpcomingAddOnPrepItems = upcomingAddOnPrepItems.length > 0;
   const showUpcomingAddOnsWidget = hotelConfig?.otherAddOnsEnabled !== false || hasUpcomingAddOnPrepItems;
   const showBreakfastPrepWidget = breakfastConfig?.isEnabled !== false || todaysBreakfastItems.length > 0;
   const showGuestChatsWidget = hotelConfig?.intercomChatEnabled !== false || activeIntercomThreads.length > 0;
@@ -1011,6 +1019,102 @@ export function DashboardPage() {
   const showLowStockRail = storeConfig?.isEnabled !== false && lowStockStoreItems.length > 0;
   const showRecentStoreTab = storeConfig?.isEnabled !== false || recentStoreOrders.length > 0;
   const effectiveRecentActivityTab = showRecentStoreTab ? recentActivityTab : "bookings";
+
+  // Tabbed Desk Queue (Band 3 Right Stack): consolidates Overdue Check-outs,
+  // Active Guest Chats, Upcoming Add-On Prep, Early Check-In Requests, Pending
+  // Refunds, and New Corporate Inquiries into a single compact tabbed card with
+  // emphasized warnings and live notification counts.
+  const deskQueueTabs = useMemo(() => {
+    const tabs: Array<{
+      id: DeskQueueTab;
+      label: string;
+      count: number;
+      urgency: "danger" | "warning" | "neutral";
+    }> = [];
+    if (overdueCheckouts.length > 0) {
+      tabs.push({ id: "overdue", label: "Overdue", count: overdueCheckouts.length, urgency: "danger" });
+    }
+    if (showGuestChatsWidget) {
+      tabs.push({
+        id: "chats",
+        label: "Chats",
+        count: unreadIntercomCount > 0 ? unreadIntercomCount : activeIntercomThreads.length,
+        urgency: unreadIntercomCount > 0 ? "warning" : "neutral"
+      });
+    }
+    if (showUpcomingAddOnsWidget) {
+      tabs.push({
+        id: "addons",
+        label: "Add-Ons",
+        count: upcomingAddOnPendingCount,
+        urgency: upcomingAddOnPendingCount > 0 ? "warning" : "neutral"
+      });
+    }
+    tabs.push({
+      id: "early-checkin",
+      label: "Early In",
+      count: pendingEarlyCheckIns.length,
+      urgency: pendingEarlyCheckIns.length > 0 ? "warning" : "neutral"
+    });
+    tabs.push({
+      id: "refunds",
+      label: "Refunds",
+      count: pendingRefundsTotal,
+      urgency: pendingRefundsTotal > 0 ? "warning" : "neutral"
+    });
+    if (newCorporateInquiries.length > 0) {
+      tabs.push({
+        id: "corporate",
+        label: "Corporate",
+        count: newCorporateInquiries.length,
+        urgency: "warning"
+      });
+    }
+    return tabs;
+  }, [
+    overdueCheckouts.length,
+    showGuestChatsWidget,
+    unreadIntercomCount,
+    activeIntercomThreads.length,
+    showUpcomingAddOnsWidget,
+    upcomingAddOnPendingCount,
+    pendingEarlyCheckIns.length,
+    pendingRefundsTotal,
+    newCorporateInquiries.length
+  ]);
+
+  const defaultDeskTab: DeskQueueTab = useMemo(() => {
+    if (overdueCheckouts.length > 0) return "overdue";
+    if (showGuestChatsWidget && unreadIntercomCount > 0) return "chats";
+    if (showUpcomingAddOnsWidget && upcomingAddOnPendingCount > 0) return "addons";
+    if (pendingEarlyCheckIns.length > 0) return "early-checkin";
+    if (pendingRefundsTotal > 0) return "refunds";
+    if (newCorporateInquiries.length > 0) return "corporate";
+    return deskQueueTabs[0]?.id ?? "early-checkin";
+  }, [
+    overdueCheckouts.length,
+    showGuestChatsWidget,
+    unreadIntercomCount,
+    showUpcomingAddOnsWidget,
+    upcomingAddOnPendingCount,
+    pendingEarlyCheckIns.length,
+    pendingRefundsTotal,
+    newCorporateInquiries.length,
+    deskQueueTabs
+  ]);
+
+  const activeDeskTab: DeskQueueTab =
+    selectedDeskTab && deskQueueTabs.some((t) => t.id === selectedDeskTab)
+      ? selectedDeskTab
+      : defaultDeskTab;
+
+  const totalDeskActionCount =
+    overdueCheckouts.length +
+    unreadIntercomCount +
+    (showUpcomingAddOnsWidget ? upcomingAddOnPendingCount : 0) +
+    pendingEarlyCheckIns.length +
+    pendingRefundsTotal +
+    newCorporateInquiries.length;
 
   const getStorePaymentLabel = (methodKey: string) => {
     const matched = paymentMethods.find((entry) => entry.method.trim() === methodKey);
@@ -1716,15 +1820,6 @@ export function DashboardPage() {
           )}
         </section>
 
-        {/* Per AOP-05 (decision #348): Upcoming Add-Ons to Prepare (sibling to Daily Shift Ops) */}
-        {showUpcomingAddOnsWidget && (
-          <UpcomingAddOnPrepWidget
-            bookings={bookings}
-            todayKey={todayKey}
-            onOpenBooking={(id) => navigate(`/bookings?bookingId=${encodeURIComponent(id)}&tab=addons`)}
-          />
-        )}
-
         {/* Band 3: Needs Action Now — 2-column stacked Action Hub */}
         <section className="grid gap-4 items-start xl:grid-cols-[minmax(0,1.25fr)_minmax(320px,0.75fr)]">
           {/* Left Stack: Primary High-Frequency Queues */}
@@ -2056,365 +2151,444 @@ export function DashboardPage() {
           )}
           </div>
 
-          {/* Right Stack: Exceptions, Early Check-Ins, Pending Refunds & Corporate Leads */}
+          {/* Right Stack: Tabbed Desk Queue (Overdue, Chats, Add-On Prep, Early Check-In, Refunds & Corporate) */}
           <div className="space-y-4 min-w-0">
-            {overdueCheckouts.length > 0 && (
-              <div className="rounded-card border border-red-200 bg-red-50 p-4 shadow-sm ring-1 ring-red-100">
-                <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="flex items-center gap-2 text-base font-heading text-red-950 lowercase tracking-tight">
-                    <AlertTriangle size={16} className="text-red-600" />
-                    overdue check-outs
-                  </h2>
-                  <span className="rounded-full bg-red-100 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-red-800">
-                    {overdueCheckouts.length} urgent
-                  </span>
-                </div>
-                <div className="space-y-2">
-                  {overdueCheckouts.map((booking) => {
-                    const daysOverdue = getDaysOverdue(booking.checkOut, todayKey);
-                    const overdueLabel = daysOverdue > 0
-                      ? `${daysOverdue} day${daysOverdue === 1 ? "" : "s"} overdue`
-                      : `checkout time passed (${configuredCheckOutTime})`;
-                    return (
-                      <button
-                        key={booking.id}
-                        type="button"
-                        onClick={() => openBooking(booking.id)}
-                        className="flex min-h-[44px] w-full items-center justify-between gap-3 rounded-lg border border-red-200 bg-white/90 px-3 py-2 text-left shadow-sm transition hover:bg-white"
-                      >
-                        <span className="min-w-0">
-                          <span className="block truncate text-xs font-bold text-gray-900">{booking.guestName}</span>
-                          <span className="block text-[10px] font-semibold text-red-700">
-                            Room {booking.roomNumber || "TBD"} · {overdueLabel}
-                          </span>
-                        </span>
-                        <ArrowRight size={14} className="shrink-0 text-red-600" />
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {showGuestChatsWidget && (
             <section
-              data-testid="dashboard-guest-chats-rail"
+              data-testid="dashboard-desk-queue"
               className={`rounded-card p-4 shadow-sm ring-1 ${
-                activeIntercomThreads.some(t => t.unreadCount > 0)
-                  ? "border border-amber-200 bg-amber-50 ring-amber-100"
+                overdueCheckouts.length > 0
+                  ? "border border-red-200 bg-white ring-red-100"
                   : "bg-white ring-gray-200"
               }`}
             >
-              <div className="mb-2.5 flex items-center justify-between gap-2">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <h2 className="flex items-center gap-2 text-base font-heading text-gray-950 lowercase tracking-tight">
-                  <MessageSquare size={16} className="text-primary" />
-                  active guest chats
+                  <ClipboardList size={16} className={overdueCheckouts.length > 0 ? "text-red-600" : "text-primary"} />
+                  desk queue
                 </h2>
-                <div className="flex items-center gap-2">
-                  {unreadIntercomCount > 0 && (
-                    <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-800">
-                      {unreadIntercomCount} unread
-                    </span>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => navigate("/intercom")}
-                    className="text-[11px] font-bold text-primary hover:underline"
+                {overdueCheckouts.length > 0 ? (
+                  <span
+                    data-testid="desk-queue-urgent-summary"
+                    className="inline-flex items-center gap-1.5 rounded-full bg-red-100 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-red-800"
                   >
-                    Inbox
-                  </button>
-                </div>
+                    <span className="h-1.5 w-1.5 rounded-full bg-red-600 motion-safe:animate-pulse" aria-hidden="true" />
+                    {overdueCheckouts.length} overdue
+                    {totalDeskActionCount > overdueCheckouts.length
+                      ? ` · +${totalDeskActionCount - overdueCheckouts.length}`
+                      : ""}
+                  </span>
+                ) : totalDeskActionCount > 0 ? (
+                  <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-800">
+                    {totalDeskActionCount} need action
+                  </span>
+                ) : (
+                  <span className="rounded-full bg-gray-100 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-gray-500">
+                    all clear
+                  </span>
+                )}
               </div>
-              <div className="space-y-2">
-                {activeIntercomThreads.length > 0 ? (
-                  activeIntercomThreads.slice(0, 5).map((thread) => {
-                    const hasUnread = thread.unreadCount > 0;
-                    return (
+
+              <div
+                className="mb-3 flex flex-wrap gap-1.5"
+                role="tablist"
+                aria-label="Desk queue sections"
+              >
+                {deskQueueTabs.map((tab) => {
+                  const isActive = activeDeskTab === tab.id;
+                  const isDanger = tab.urgency === "danger";
+                  const isWarning = tab.urgency === "warning";
+                  const tabClasses = isDanger
+                    ? isActive
+                      ? "bg-red-600 text-white shadow-sm ring-1 ring-red-600"
+                      : "bg-red-50 text-red-800 ring-1 ring-red-200 hover:bg-red-100"
+                    : isWarning && !isActive
+                      ? "bg-amber-50 text-amber-900 ring-1 ring-amber-200 hover:bg-amber-100"
+                      : isActive
+                        ? "bg-gray-900 text-white shadow-sm"
+                        : "bg-gray-100 text-gray-700 hover:bg-gray-200/70";
+                  const badgeClasses = isDanger
+                    ? isActive
+                      ? "bg-white/20 text-white"
+                      : "bg-red-600 text-white"
+                    : isWarning
+                      ? isActive
+                        ? "bg-amber-400 text-gray-950"
+                        : "bg-amber-500 text-white"
+                      : isActive
+                        ? "bg-white/20 text-white"
+                        : "bg-gray-200 text-gray-700";
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={isActive}
+                      data-testid={`desk-queue-tab-${tab.id}`}
+                      onClick={() => setSelectedDeskTab(tab.id)}
+                      className={`inline-flex min-h-[44px] sm:min-h-[34px] items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-bold transition focus:outline-none focus:ring-2 focus:ring-primary/40 ${tabClasses}`}
+                    >
+                      {isDanger && (
+                        <>
+                          {!isActive && (
+                            <span
+                              className="h-1.5 w-1.5 shrink-0 rounded-full bg-red-600 motion-safe:animate-pulse"
+                              aria-hidden="true"
+                            />
+                          )}
+                          <AlertTriangle size={12} className="shrink-0" aria-hidden="true" />
+                        </>
+                      )}
+                      <span>{tab.label}</span>
+                      {tab.count > 0 && (
+                        <span
+                          className={`inline-flex min-w-[18px] items-center justify-center rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none tabular-nums ${badgeClasses}`}
+                        >
+                          {tab.count}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div role="tabpanel">
+                {activeDeskTab === "overdue" && overdueCheckouts.length > 0 && (
+                  <div className="rounded-lg border border-red-200 bg-red-50/70 p-3">
+                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="flex items-center gap-1.5 text-sm font-heading text-red-950 lowercase tracking-tight">
+                        <AlertTriangle size={14} className="text-red-600" />
+                        overdue check-outs
+                      </h3>
+                      <span className="rounded-full bg-red-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-red-800">
+                        {overdueCheckouts.length} urgent
+                      </span>
+                    </div>
+                    <div className="space-y-2">
+                      {overdueCheckouts.map((booking) => {
+                        const daysOverdue = getDaysOverdue(booking.checkOut, todayKey);
+                        const overdueLabel = daysOverdue > 0
+                          ? `${daysOverdue} day${daysOverdue === 1 ? "" : "s"} overdue`
+                          : `checkout time passed (${configuredCheckOutTime})`;
+                        return (
+                          <button
+                            key={booking.id}
+                            type="button"
+                            onClick={() => openBooking(booking.id)}
+                            className="flex min-h-[44px] w-full items-center justify-between gap-3 rounded-lg border border-red-200 bg-white/95 px-3 py-2 text-left shadow-sm transition hover:bg-white"
+                          >
+                            <span className="min-w-0">
+                              <span className="block truncate text-xs font-bold text-gray-900">{booking.guestName}</span>
+                              <span className="block text-[10px] font-semibold text-red-700">
+                                Room {booking.roomNumber || "TBD"} · {overdueLabel}
+                              </span>
+                            </span>
+                            <ArrowRight size={14} className="shrink-0 text-red-600" />
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {activeDeskTab === "chats" && showGuestChatsWidget && (
+                  <div data-testid="dashboard-guest-chats-rail">
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <span className="flex items-center gap-1.5 text-xs font-semibold text-gray-500">
+                        <MessageSquare size={13} className="text-primary" />
+                        {activeIntercomThreads.length} active conversation{activeIntercomThreads.length === 1 ? "" : "s"}
+                      </span>
                       <button
-                        key={thread.roomId}
                         type="button"
-                        onClick={() => navigate(`/intercom?room=${encodeURIComponent(thread.roomNumber)}`)}
-                        className={`flex min-h-[48px] w-full items-center justify-between gap-2.5 rounded-lg border px-3 py-2 text-left transition hover:bg-white ${
-                          hasUnread ? "border-amber-200 bg-white/90 shadow-sm" : "border-gray-200 bg-gray-50/70 hover:bg-gray-50"
+                        onClick={() => navigate("/intercom")}
+                        className="text-[11px] font-bold text-primary hover:underline"
+                      >
+                        Open Inbox
+                      </button>
+                    </div>
+                    <div className="space-y-2">
+                      {activeIntercomThreads.length > 0 ? (
+                        activeIntercomThreads.slice(0, 5).map((thread) => {
+                          const hasUnread = thread.unreadCount > 0;
+                          return (
+                            <button
+                              key={thread.roomId}
+                              type="button"
+                              onClick={() => navigate(`/intercom?room=${encodeURIComponent(thread.roomNumber)}`)}
+                              className={`flex min-h-[48px] w-full items-center justify-between gap-2.5 rounded-lg border px-3 py-2 text-left transition hover:bg-white ${
+                                hasUnread ? "border-amber-200 bg-amber-50/50 shadow-sm" : "border-gray-200 bg-gray-50/70 hover:bg-gray-50"
+                              }`}
+                            >
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-1.5">
+                                  <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${hasUnread ? "bg-amber-500 motion-safe:animate-pulse" : "bg-gray-300"}`} />
+                                  <span className="text-xs font-bold text-gray-900">Room {thread.roomNumber}</span>
+                                  <span className="truncate text-[10px] font-semibold text-gray-400">· {thread.guestName}</span>
+                                </div>
+                                {thread.lastMessage ? (
+                                  <p className="mt-0.5 truncate text-[10px] font-semibold leading-normal text-gray-600">
+                                    <span className="font-bold text-gray-550">{thread.lastMessage.sender === "guest" ? "Guest: " : "Staff: "}</span>
+                                    {thread.lastMessage.text}
+                                  </p>
+                                ) : (
+                                  <p className="mt-0.5 text-[10px] italic text-gray-400">No messages yet</p>
+                                )}
+                              </div>
+                              <div className="flex shrink-0 items-center gap-1.5">
+                                {hasUnread && (
+                                  <span className="rounded-full bg-amber-500 px-2 py-0.5 text-[9px] font-bold leading-none text-white">
+                                    {thread.unreadCount}
+                                  </span>
+                                )}
+                                <ExternalLink size={12} className="text-gray-400" />
+                              </div>
+                            </button>
+                          );
+                        })
+                      ) : (
+                        <p className="rounded-lg bg-gray-50 px-3 py-2.5 text-xs font-medium text-gray-500">
+                          No active guest chats.
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {activeDeskTab === "addons" && showUpcomingAddOnsWidget && (
+                  <UpcomingAddOnPrepWidget
+                    embedded
+                    bookings={bookings}
+                    todayKey={todayKey}
+                    onOpenBooking={(id) => navigate(`/bookings?bookingId=${encodeURIComponent(id)}&tab=addons`)}
+                  />
+                )}
+
+                {activeDeskTab === "early-checkin" && (
+                  <div
+                    data-testid="early-checkin-widget"
+                    className={`rounded-lg border ${
+                      pendingEarlyCheckIns.length > 0
+                        ? "border-amber-200 bg-amber-50/70 p-3"
+                        : "border-gray-200 bg-gray-50 px-3 py-2.5"
+                    }`}
+                  >
+                    <div className={`flex flex-wrap items-center justify-between gap-2 ${pendingEarlyCheckIns.length > 0 ? "mb-2.5" : ""}`}>
+                      <span
+                        className={`flex items-center gap-1.5 text-xs font-bold ${
+                          pendingEarlyCheckIns.length > 0 ? "text-amber-950" : "text-gray-700"
                         }`}
                       >
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1.5">
-                            <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${hasUnread ? "bg-amber-500 animate-pulse" : "bg-gray-300"}`} />
-                            <span className="text-xs font-bold text-gray-900">Room {thread.roomNumber}</span>
-                            <span className="truncate text-[10px] font-semibold text-gray-400">· {thread.guestName}</span>
-                          </div>
-                          {thread.lastMessage ? (
-                            <p className="mt-0.5 truncate text-[10px] font-semibold leading-normal text-gray-600">
-                              <span className="font-bold text-gray-550">{thread.lastMessage.sender === "guest" ? "Guest: " : "Staff: "}</span>
-                              {thread.lastMessage.text}
-                            </p>
-                          ) : (
-                            <p className="mt-0.5 text-[10px] italic text-gray-400">No messages yet</p>
-                          )}
-                        </div>
-                        <div className="flex shrink-0 items-center gap-1.5">
-                          {hasUnread && (
-                            <span className="rounded-full bg-amber-500 px-2 py-0.5 text-[9px] font-bold leading-none text-white">
-                              {thread.unreadCount}
-                            </span>
-                          )}
-                          <ExternalLink size={12} className="text-gray-400" />
-                        </div>
+                        <CalendarClock
+                          size={14}
+                          className={pendingEarlyCheckIns.length > 0 ? "text-amber-700" : "text-gray-500"}
+                        />
+                        early check-in requests
+                      </span>
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                          pendingEarlyCheckIns.length > 0
+                            ? "bg-amber-100 text-amber-800"
+                            : "bg-gray-100 text-gray-600"
+                        }`}
+                      >
+                        {pendingEarlyCheckIns.length > 0
+                          ? `${pendingEarlyCheckIns.length} pending`
+                          : "No pending requests"}
+                      </span>
+                    </div>
+                    <div className={pendingEarlyCheckIns.length > 0 ? "mt-2 space-y-2.5" : ""}>
+                      {pendingEarlyCheckIns.length > 0
+                        ? pendingEarlyCheckIns.map((b) => {
+                            const isFocused = b.id === focusedEarlyCheckinBookingId;
+                            const requestedTime = b.earlyCheckIn?.requestedTime || "—";
+                            const notes = b.earlyCheckIn?.notes?.trim();
+                            const isBusy = resolveEarlyCheckinBusy === b.id;
+                            return (
+                              <div
+                                key={b.id}
+                                ref={isFocused ? focusedEarlyCheckinRowRef : undefined}
+                                className={`grid gap-3 rounded-lg border p-3 shadow-sm sm:grid-cols-[1fr_auto] sm:items-center ${isFocused ? "border-primary bg-primary/5 ring-2 ring-primary/30" : "border-amber-200 bg-white/90"}`}
+                              >
+                                <div className="min-w-0">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <p className="font-bold text-gray-900">{b.bookingRef || b.id}</p>
+                                    <span className="inline-flex items-center rounded-full bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-amber-800">
+                                      early check-in requested
+                                    </span>
+                                    {b.roomNumber && (
+                                      <span className="inline-flex items-center rounded-full bg-gray-100 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-gray-700">
+                                        Room {b.roomNumber}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <p className="truncate text-xs text-gray-600">
+                                    {b.guestName} · requested {requestedTime}
+                                    {b.checkIn ? ` · check-in ${b.checkIn}` : ""}
+                                  </p>
+                                  {notes && (
+                                    <p className="mt-0.5 text-[11px] italic text-gray-500">
+                                      "{notes}"
+                                    </p>
+                                  )}
+                                </div>
+                                <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center sm:justify-end">
+                                  <button
+                                    type="button"
+                                    onClick={() => setDeclineEarlyCheckinBooking(b)}
+                                    disabled={isBusy}
+                                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-gray-250 bg-white px-3 text-xs font-bold text-gray-700 transition-colors hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:cursor-not-allowed disabled:opacity-50"
+                                    title="Decline the early check-in request"
+                                    data-testid="early-checkin-decline"
+                                  >
+                                    <XCircle size={14} />
+                                    Decline
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      setResolveEarlyCheckinBusy(b.id);
+                                      const result = await resolveEarlyCheckin(b.id, "approved");
+                                      setResolveEarlyCheckinBusy(null);
+                                      if (result?.success) {
+                                        toast.success("Early check-in approved", `Notified ${b.guestName}.`);
+                                      } else {
+                                        toast.error("Could not approve", result?.error || "Try again.");
+                                      }
+                                    }}
+                                    disabled={isBusy}
+                                    className="col-span-2 inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg bg-primary px-4 text-xs font-bold text-white shadow-sm transition-colors hover:bg-primary-dark focus:outline-none focus:ring-2 focus:ring-primary/40 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-primary sm:col-auto"
+                                    title="Approve the early check-in request"
+                                    data-testid="early-checkin-approve"
+                                  >
+                                    <Check size={14} />
+                                    Approve
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })
+                        : null}
+                    </div>
+                  </div>
+                )}
+
+                {activeDeskTab === "refunds" && (
+                  <div className="space-y-1.5">
+                    <StatsCard
+                      variant="compact"
+                      label="Pending refunds"
+                      value={String(pendingRefundsTotal)}
+                      context={
+                        pendingRefundsTotal > 0
+                          ? `${cancellationPendingRefunds} cancellation + ${breakfastPendingRefunds} breakfast`
+                          : pendingRefundFixtures > 0
+                            ? `No guest refunds pending — ${pendingRefundFixtures} QA test fixture${pendingRefundFixtures === 1 ? "" : "s"} only`
+                            : "No refunds pending"
+                      }
+                      onClick={
+                        currentUser?.role === "admin" ? () => navigate("/reports?tab=liability") : undefined
+                      }
+                      icon={<Wallet size={16} />}
+                      tone={pendingRefundsTotal > 0 ? "warning" : "neutral"}
+                      data-testid="dashboard-pending-refunds-card"
+                    />
+                    {pendingRefundFixtures > 0 && (
+                      <p
+                        className="px-1 text-xs text-gray-500"
+                        data-testid="dashboard-pending-refunds-fixture-note"
+                      >
+                        {pendingRefundFixtures} QA test fixture{pendingRefundFixtures === 1 ? "" : "s"} also pending
+                        {" — "}rehearsal data, not guest money.
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {activeDeskTab === "corporate" && newCorporateInquiries.length > 0 && (
+                  <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-3">
+                    <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="flex items-center gap-1.5 text-sm font-heading text-amber-950 lowercase tracking-tight">
+                        <Building2 size={15} className="text-amber-700" />
+                        new corporate inquiries
+                        <span className="relative inline-flex">
+                          <button
+                            type="button"
+                            onClick={() => setCorporateHelpOpen((open) => !open)}
+                            onBlur={() => setCorporateHelpOpen(false)}
+                            aria-expanded={corporateHelpOpen}
+                            aria-controls={corporateHelpId}
+                            aria-label="About new corporate inquiries"
+                            className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-amber-200 bg-white/70 text-[10px] font-bold text-amber-800 hover:bg-white focus:outline-none focus:ring-2 focus:ring-primary/40"
+                          >
+                            i
+                          </button>
+                          <span
+                            id={corporateHelpId}
+                            role="tooltip"
+                            className={
+                              "absolute right-0 top-7 z-20 w-64 rounded-lg bg-gray-950 px-3 py-2 font-body text-[11px] font-medium leading-relaxed text-white shadow-lg " +
+                              (corporateHelpOpen ? "block" : "hidden")
+                            }
+                          >
+                            {corporateHelpText}
+                          </span>
+                        </span>
+                      </h3>
+                      <button
+                        type="button"
+                        onClick={() => navigate("/corporate")}
+                        className="inline-flex min-h-[32px] items-center justify-center gap-1 rounded-lg bg-primary px-2.5 text-[10px] font-bold text-white hover:bg-primary-dark"
+                      >
+                        View Pipeline
+                        <ArrowRight size={11} />
                       </button>
-                    );
-                  })
-                ) : (
-                  <p className="rounded-lg bg-gray-50 px-3 py-2.5 text-xs font-medium text-gray-500">
-                    No active guest chats.
-                  </p>
+                    </div>
+                    <div className="space-y-2">
+                      {newCorporateInquiries.slice(0, 6).map((inquiry) => (
+                        <button
+                          key={inquiry.id}
+                          type="button"
+                          onClick={() => navigate(`/corporate?inquiryId=${encodeURIComponent(inquiry.id)}`)}
+                          className="flex min-h-[50px] w-full items-center justify-between gap-3 rounded-lg border border-amber-200 bg-white/90 px-3 py-2 text-left shadow-sm hover:bg-white"
+                        >
+                          <span className="min-w-0">
+                            <span className="block truncate text-xs font-bold text-gray-900">{inquiry.companyName}</span>
+                            <span className="block truncate text-[10px] font-semibold text-amber-800">
+                              {inquiry.contactPerson} · {inquiry.numRooms} {inquiry.numRooms === 1 ? "room" : "rooms"}
+                            </span>
+                          </span>
+                          <ArrowRight size={14} className="shrink-0 text-amber-700" />
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 )}
               </div>
             </section>
+
+            {/* Per EC-01 (2026-08-21): inline ConfirmForm for the Decline flow. */}
+            {declineEarlyCheckinBooking && (
+              <ConfirmForm
+                title="Decline early check-in"
+                message={`Decline ${declineEarlyCheckinBooking.guestName}'s early check-in request for ${declineEarlyCheckinBooking.bookingRef || "this booking"}? The guest will receive an email with your reason.`}
+                confirmLabel="Decline request"
+                variant="danger"
+                reasonRequired
+                reasonLabel="Reason for declining (sent to guest)"
+                onCancel={() => setDeclineEarlyCheckinBooking(null)}
+                onConfirm={async (reason) => {
+                  const target = declineEarlyCheckinBooking;
+                  setResolveEarlyCheckinBusy(target.id);
+                  setDeclineEarlyCheckinBooking(null);
+                  const result = await resolveEarlyCheckin(target.id, "declined", reason);
+                  setResolveEarlyCheckinBusy(null);
+                  if (result?.success) {
+                    toast.success("Early check-in declined", `Notified ${target.guestName}.`);
+                  } else {
+                    toast.error("Could not decline", result?.error || "Try again.");
+                  }
+                }}
+              />
             )}
-
-          {/* Per EC-01 (2026-08-21) + feat/early-checkin-empty-state
-              (2026-08-22): the Spark Rewards early check-in
-              approval widget. Container ALWAYS renders so staff
-              see "No pending requests" rather than wondering
-              whether the section is missing or broken; compact
-              1-line bar when empty so it never stretches. */}
-          <div
-            data-testid="early-checkin-widget"
-            className={`rounded-card border shadow-sm ring-1 ${
-              pendingEarlyCheckIns.length > 0
-                ? "border-amber-200 bg-amber-50 p-4 ring-amber-100"
-                : "border-gray-200 bg-gray-50 px-4 py-3 ring-gray-100"
-            }`}
-          >
-              <div className={`flex flex-wrap items-center justify-between gap-2 ${pendingEarlyCheckIns.length > 0 ? "mb-2.5" : ""}`}>
-                <h2
-                  className={`flex items-center gap-2 text-base font-heading lowercase tracking-tight ${
-                    pendingEarlyCheckIns.length > 0 ? "text-amber-950" : "text-gray-700"
-                  }`}
-                >
-                  <CalendarClock
-                    size={16}
-                    className={pendingEarlyCheckIns.length > 0 ? "text-amber-700" : "text-gray-500"}
-                  />
-                  early check-in requests
-                </h2>
-                <span
-                  className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
-                    pendingEarlyCheckIns.length > 0
-                      ? "bg-amber-100 text-amber-800"
-                      : "bg-gray-100 text-gray-600"
-                  }`}
-                >
-                  {pendingEarlyCheckIns.length > 0
-                    ? `${pendingEarlyCheckIns.length} pending`
-                    : "No pending requests"}
-                </span>
-              </div>
-              <div className={pendingEarlyCheckIns.length > 0 ? "mt-2.5 space-y-2.5" : ""}>
-                {pendingEarlyCheckIns.length > 0
-                  ? pendingEarlyCheckIns.map((b) => {
-                      const isFocused = b.id === focusedEarlyCheckinBookingId;
-                      const requestedTime = b.earlyCheckIn?.requestedTime || "—";
-                      const notes = b.earlyCheckIn?.notes?.trim();
-                      const isBusy = resolveEarlyCheckinBusy === b.id;
-                      return (
-                        <div
-                          key={b.id}
-                          ref={isFocused ? focusedEarlyCheckinRowRef : undefined}
-                          className={`grid gap-3 rounded-lg border p-3 shadow-sm sm:grid-cols-[1fr_auto] sm:items-center ${isFocused ? "border-primary bg-primary/5 ring-2 ring-primary/30" : "border-amber-200 bg-white/85"}`}
-                        >
-                          <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <p className="font-bold text-gray-900">{b.bookingRef || b.id}</p>
-                              <span className="inline-flex items-center rounded-full bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-amber-800">
-                                early check-in requested
-                              </span>
-                              {b.roomNumber && (
-                                <span className="inline-flex items-center rounded-full bg-gray-100 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-gray-700">
-                                  Room {b.roomNumber}
-                                </span>
-                              )}
-                            </div>
-                            <p className="truncate text-xs text-gray-600">
-                              {b.guestName} · requested {requestedTime}
-                              {b.checkIn ? ` · check-in ${b.checkIn}` : ""}
-                            </p>
-                            {notes && (
-                              <p className="mt-0.5 text-[11px] italic text-gray-500">
-                                "{notes}"
-                              </p>
-                            )}
-                          </div>
-                          <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center sm:justify-end">
-                            <button
-                              type="button"
-                              onClick={() => setDeclineEarlyCheckinBooking(b)}
-                              disabled={isBusy}
-                              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-gray-250 bg-white px-3 text-xs font-bold text-gray-700 transition-colors hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:cursor-not-allowed disabled:opacity-50"
-                              title="Decline the early check-in request"
-                              data-testid="early-checkin-decline"
-                            >
-                              <XCircle size={14} />
-                              Decline
-                            </button>
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                setResolveEarlyCheckinBusy(b.id);
-                                const result = await resolveEarlyCheckin(b.id, "approved");
-                                setResolveEarlyCheckinBusy(null);
-                                if (result?.success) {
-                                  toast.success("Early check-in approved", `Notified ${b.guestName}.`);
-                                } else {
-                                  toast.error("Could not approve", result?.error || "Try again.");
-                                }
-                              }}
-                              disabled={isBusy}
-                              className="col-span-2 inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg bg-primary px-4 text-xs font-bold text-white shadow-sm transition-colors hover:bg-primary-dark focus:outline-none focus:ring-2 focus:ring-primary/40 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-primary sm:col-auto"
-                              title="Approve the early check-in request"
-                              data-testid="early-checkin-approve"
-                            >
-                              <Check size={14} />
-                              Approve
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })
-                  : null}
-              </div>
-            </div>
-
-          {/* Per EC-01 (2026-08-21): inline ConfirmForm for
-              the Decline flow. We render it always — but
-              inside a guard that returns `null` when the
-              parent state is closed — so the ConfirmForm
-              component's internal `useState` for the reason
-              textarea is preserved across open/close cycles
-              (avoids the user losing what they typed on
-              accidental dismiss). The reason is passed
-              through to `resolveEarlyCheckin(..., "declined",
-              reason)` which the server already wires to the
-              guest decline email (per the Phase 12 spec). */}
-          {declineEarlyCheckinBooking && (
-            <ConfirmForm
-              title="Decline early check-in"
-              message={`Decline ${declineEarlyCheckinBooking.guestName}'s early check-in request for ${declineEarlyCheckinBooking.bookingRef || "this booking"}? The guest will receive an email with your reason.`}
-              confirmLabel="Decline request"
-              variant="danger"
-              reasonRequired
-              reasonLabel="Reason for declining (sent to guest)"
-              onCancel={() => setDeclineEarlyCheckinBooking(null)}
-              onConfirm={async (reason) => {
-                const target = declineEarlyCheckinBooking;
-                setResolveEarlyCheckinBusy(target.id);
-                setDeclineEarlyCheckinBooking(null);
-                const result = await resolveEarlyCheckin(target.id, "declined", reason);
-                setResolveEarlyCheckinBusy(null);
-                if (result?.success) {
-                  toast.success("Early check-in declined", `Notified ${target.guestName}.`);
-                } else {
-                  toast.error("Could not decline", result?.error || "Try again.");
-                }
-              }}
-            />
-          )}
-
-          {/* Per BR-06 (#235, 2026-10-13): compact Pending
-              Refunds card in the Right Stack. Count = union of
-              cancellation pending (CRL-01) + breakfast pending
-              (BR-04). Clicks through to Reports → Liability
-              (admin-only per RPT-04). */}
-          <div className="space-y-1.5">
-            <StatsCard
-              variant="compact"
-              label="Pending refunds"
-              value={String(pendingRefundsTotal)}
-              context={
-                pendingRefundsTotal > 0
-                  ? `${cancellationPendingRefunds} cancellation + ${breakfastPendingRefunds} breakfast`
-                  : pendingRefundFixtures > 0
-                    ? `No guest refunds pending — ${pendingRefundFixtures} QA test fixture${pendingRefundFixtures === 1 ? "" : "s"} only`
-                    : "No refunds pending"
-              }
-              onClick={
-                currentUser?.role === "admin" ? () => navigate("/reports?tab=liability") : undefined
-              }
-              icon={<Wallet size={16} />}
-              tone={pendingRefundsTotal > 0 ? "warning" : "neutral"}
-              data-testid="dashboard-pending-refunds-card"
-            />
-            {pendingRefundFixtures > 0 && (
-              <p
-                className="px-1 text-xs text-gray-500"
-                data-testid="dashboard-pending-refunds-fixture-note"
-              >
-                {pendingRefundFixtures} QA test fixture{pendingRefundFixtures === 1 ? "" : "s"} also pending
-                {" — "}rehearsal data, not guest money.
-              </p>
-            )}
-          </div>
-
-          {newCorporateInquiries.length > 0 && (
-                <section className="rounded-card border border-amber-200 bg-amber-50 p-4 shadow-sm ring-1 ring-amber-100">
-                  <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-                    <h2 className="flex items-center gap-2 text-base font-heading text-amber-950 lowercase tracking-tight">
-                      <Building2 size={16} className="text-amber-700" />
-                      new corporate inquiries
-                      <span className="relative inline-flex">
-                        <button
-                          type="button"
-                          onClick={() => setCorporateHelpOpen((open) => !open)}
-                          onBlur={() => setCorporateHelpOpen(false)}
-                          aria-expanded={corporateHelpOpen}
-                          aria-controls={corporateHelpId}
-                          aria-label="About new corporate inquiries"
-                          className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-amber-200 bg-white/70 text-[10px] font-bold text-amber-800 hover:bg-white focus:outline-none focus:ring-2 focus:ring-primary/40"
-                        >
-                          i
-                        </button>
-                        <span
-                          id={corporateHelpId}
-                          role="tooltip"
-                          className={
-                            "absolute right-0 top-7 z-20 w-64 rounded-lg bg-gray-950 px-3 py-2 font-body text-[11px] font-medium leading-relaxed text-white shadow-lg " +
-                            (corporateHelpOpen ? "block" : "hidden")
-                          }
-                        >
-                          {corporateHelpText}
-                        </span>
-                      </span>
-                    </h2>
-                    <button
-                      type="button"
-                      onClick={() => navigate("/corporate")}
-                      className="inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-lg bg-primary px-3 text-[10px] font-bold text-white hover:bg-primary-dark"
-                    >
-                      View Pipeline
-                      <ArrowRight size={12} />
-                    </button>
-                  </div>
-                  <div className="space-y-2">
-                    {newCorporateInquiries.slice(0, 6).map((inquiry) => (
-                      <button
-                        key={inquiry.id}
-                        type="button"
-                        onClick={() => navigate(`/corporate?inquiryId=${encodeURIComponent(inquiry.id)}`)}
-                        className="flex min-h-[52px] w-full items-center justify-between gap-3 rounded-lg border border-amber-200 bg-white/85 px-3 py-2 text-left shadow-sm hover:bg-white"
-                      >
-                        <span className="min-w-0">
-                          <span className="block truncate text-xs font-bold text-gray-900">{inquiry.companyName}</span>
-                          <span className="block truncate text-[10px] font-semibold text-amber-800">
-                            {inquiry.contactPerson} · {inquiry.numRooms} {inquiry.numRooms === 1 ? "room" : "rooms"}
-                          </span>
-                        </span>
-                        <ArrowRight size={14} className="shrink-0 text-amber-700" />
-                      </button>
-                    ))}
-                  </div>
-                </section>
-              )}
           </div>
         </section>
       </div>
