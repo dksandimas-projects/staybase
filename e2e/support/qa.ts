@@ -99,7 +99,7 @@ export async function staffLogin(page: Page, identity: Identity) {
   await page.locator('input[type="email"]').fill(identity.email);
   await page.locator("#pwd").fill(identity.password);
   await page.getByRole("button", { name: /sign in/i }).click();
-  await page.waitForURL(/\/admin\/|\/$|\/bookings/i, { timeout: 45_000 });
+  await page.waitForURL((url) => !/\/login/i.test(url.pathname), { timeout: 45_000 });
   // The admin app renders the signed-in shell only once the role claim
   // resolves; a rejected role signs the user straight back out.
   await page.waitForTimeout(2500);
@@ -136,6 +136,72 @@ export function futureStay(offsetDays = 30) {
   const start = new Date(Date.now() + offsetDays * 86400000);
   const end = new Date(Date.now() + (offsetDays + 1) * 86400000);
   return { checkIn: fmt(start), checkOut: fmt(end) };
+}
+
+/**
+ * List vacant physical rooms for `[checkIn, checkOut)` by querying the
+ * staff-readable Firestore `rooms` collection (project ID decoded from the
+ * staff JWT `aud` claim — works on both staging and production) and filtering
+ * out any room appearing in `GET /api/rooms/availability` `bookedRanges`.
+ */
+export async function listAvailableRooms(
+  request: any,
+  idToken: string,
+  checkIn: string,
+  checkOut: string
+): Promise<Array<{ id: string; roomNumber: string; type: string }>> {
+  const apiBase = ENV_CONFIG.guestBaseUrl.replace(/\/$/, "");
+  // Decode Firebase project ID from the JWT payload (`aud` claim).
+  let projectId = "";
+  try {
+    const payloadB64 = idToken.split(".")[1] || "";
+    const payload = JSON.parse(Buffer.from(payloadB64, "base64url").toString("utf8"));
+    projectId = String(payload?.aud || "");
+  } catch {
+    return [];
+  }
+  if (!projectId) return [];
+
+  const [roomsRes, availRes] = await Promise.all([
+    request.get(
+      `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/(default)/documents/rooms?pageSize=200`,
+      { headers: { Authorization: `Bearer ${idToken}` } }
+    ),
+    request.get(`${apiBase}/api/rooms/availability?checkIn=${checkIn}&checkOut=${checkOut}`)
+  ]);
+  if (roomsRes.status() !== 200 || availRes.status() !== 200) return [];
+
+  const roomsJson = await roomsRes.json();
+  const availJson = await availRes.json();
+  const bookedRanges: Array<{ roomId?: string; checkIn?: string; checkOut?: string }> =
+    availJson?.data?.bookedRanges ?? [];
+
+  const busyRoomIds = new Set<string>();
+  for (const r of bookedRanges) {
+    if (!r.roomId || !r.checkIn || !r.checkOut) continue;
+    // Overlap test: [r.checkIn, r.checkOut) overlaps [checkIn, checkOut)
+    if (r.checkIn < checkOut && r.checkOut > checkIn) {
+      busyRoomIds.add(String(r.roomId));
+    }
+  }
+
+  const docs: any[] = roomsJson?.documents ?? [];
+  const available: Array<{ id: string; roomNumber: string; type: string }> = [];
+  for (const doc of docs) {
+    const id = String(doc.name || "").split("/").pop() || "";
+    if (!id || busyRoomIds.has(id)) continue;
+    const fields = doc.fields || {};
+    const status = fields.status?.stringValue || "available";
+    if (status === "maintenance" || status === "blocked") continue;
+    const roomNumber =
+      fields.roomNumber?.stringValue ||
+      fields.number?.stringValue ||
+      String(fields.roomNumber?.integerValue || id);
+    const type = fields.type?.stringValue || fields.roomType?.stringValue || "";
+    available.push({ id, roomNumber, type });
+  }
+
+  return available.sort((a, b) => a.roomNumber.localeCompare(b.roomNumber));
 }
 
 export const ENV = ENV_CONFIG;

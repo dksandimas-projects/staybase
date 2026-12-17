@@ -21,7 +21,7 @@ test.describe("Wave 4 · Ops, Calendar, Rates & Settings (PW-OPS)", () => {
     test.skip(testInfo.project.name !== "desktop", "Admin Settings check runs on desktop.");
     const admin = requireIdentity("admin", adminIdentity());
     await staffLogin(page, admin);
-    await openAdmin(page, "/settings?tab=testing");
+    await openAdmin(page, "/settings?tab=environment");
 
     const emailToggle = page.getByTestId("outbound-emails-toggle");
     await expect(emailToggle, "Outbound emails (Resend) toggle must render").toBeVisible({

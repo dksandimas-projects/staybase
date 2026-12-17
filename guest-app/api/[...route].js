@@ -150266,17 +150266,30 @@ function rebuildBookingRevenueAllocation(input) {
     billedTotal
   );
 }
+function toValidDateMs(value) {
+  if (value instanceof Date) return value.getTime();
+  if (value && typeof value === "object" && typeof value.toDate === "function") {
+    return value.toDate().getTime();
+  }
+  if (value && typeof value === "object" && typeof value.seconds === "number") {
+    return value.seconds * 1e3;
+  }
+  if (typeof value === "string" || typeof value === "number") {
+    return new Date(value).getTime();
+  }
+  return Number.NaN;
+}
 function computeReservationActualDateRange(headerCheckIn, headerCheckOut, children) {
   if (children.length === 0) return null;
-  const headerIn = new Date(headerCheckIn).getTime();
-  const headerOut = new Date(headerCheckOut).getTime();
+  const headerIn = toValidDateMs(headerCheckIn);
+  const headerOut = toValidDateMs(headerCheckOut);
   if (!Number.isFinite(headerIn) || !Number.isFinite(headerOut)) return null;
   let earliest = new Date(headerIn);
   let latest = new Date(headerOut);
   let isDivergent = false;
   for (const child of children) {
-    const childIn = new Date(child.checkIn).getTime();
-    const childOut = new Date(child.checkOut).getTime();
+    const childIn = toValidDateMs(child.checkIn);
+    const childOut = toValidDateMs(child.checkOut);
     if (!Number.isFinite(childIn) || !Number.isFinite(childOut)) continue;
     if (childIn < earliest.getTime()) earliest = new Date(childIn);
     if (childOut > latest.getTime()) latest = new Date(childOut);
@@ -234922,12 +234935,12 @@ function composeRateBreakdown(input) {
   }));
   const subtotal = roomSubtotal + addOns.reduce((sum, line) => sum + line.amount, 0);
   const discountPct = nonNegativeFinite2(input.discountPct);
-  const seniorPwdDiscount = Math.round(calculatePercentDiscount(subtotal, discountPct));
+  const seniorPwdDiscount = input.seniorDiscountAmount !== void 0 ? nonNegativeFinite2(input.seniorDiscountAmount) : Math.round(calculatePercentDiscount(subtotal, discountPct));
   const afterSeniorPwd = calculateVoucherBase(subtotal, seniorPwdDiscount);
   const voucherDiscount = nonNegativeFinite2(input.voucherDiscount);
   const afterVoucher = calculateVoucherBase(afterSeniorPwd, voucherDiscount);
   const memberDiscountPct = nonNegativeFinite2(input.memberDiscountPct);
-  const memberDiscount = Math.round(calculatePercentDiscount(afterVoucher, memberDiscountPct));
+  const memberDiscount = input.memberDiscountAmount !== void 0 ? nonNegativeFinite2(input.memberDiscountAmount) : Math.round(calculatePercentDiscount(afterVoucher, memberDiscountPct));
   const pointsRedeemedValue = nonNegativeFinite2(input.pointsRedeemedValue);
   const deductions = [
     ...seniorPwdDiscount > 0 ? [{
@@ -236976,7 +236989,11 @@ async function handleCreateBooking(req, res) {
           });
         }
       }
-      const { total: totalPrice } = calculateDiscountChain({
+      const {
+        total: totalPrice,
+        seniorDeduction: createSeniorDeduction,
+        memberDeduction: createMemberDeduction
+      } = calculateDiscountChain({
         roomTotal: effectiveRoomTotal,
         breakfastTotal,
         extraBedTotal: effectiveExtraBedTotal,
@@ -237001,8 +237018,10 @@ async function handleCreateBooking(req, res) {
         extraBedRate: reservationPromo?.extraBedRateOverride !== void 0 && reservationPromo?.extraBedRateOverride !== null && seniorBestOfTwoWinner !== "senior" ? Number(reservationPromo.extraBedRateOverride) : extraBedRate,
         discountType: effectiveDiscountType,
         discountPct: effectiveDiscountPct,
+        seniorDiscountAmount: createSeniorDeduction,
         voucherDiscount: effectiveVoucherDiscount,
         memberDiscountPct: effectiveMemberDiscountPct,
+        memberDiscountAmount: createMemberDeduction,
         finalTotal: totalPrice
       });
       const roomStayWeights = roomStayPricing.map(
@@ -238969,8 +238988,10 @@ async function handleCreateWalkin(req, res) {
             extraBedRate: effectiveLineExtraBedRate,
             discountType: effectiveWalkinDiscountType,
             discountPct: effectiveWalkinDiscountPct,
+            seniorDiscountAmount: lineChainResult.seniorDeduction,
             voucherDiscount: lineVoucherDiscount,
             memberDiscountPct: 0,
+            memberDiscountAmount: lineChainResult.memberDeduction,
             finalTotal: lineTotal
           })
         };
@@ -243922,6 +243943,7 @@ async function handleRescheduleBooking(req, res) {
       })();
       const reservationDocRef = bookingReservationId ? adminDb.collection("reservations").doc(bookingReservationId) : null;
       let rescheduleChildrenDates = null;
+      let rescheduleSiblingDocs = [];
       if (reservationDocRef) {
         const existingReservationSnap = await transaction.get(reservationDocRef);
         if (existingReservationSnap.exists) {
@@ -243931,6 +243953,10 @@ async function handleRescheduleBooking(req, res) {
         }
         const rescheduleChildrenQuery = adminDb.collection("bookings").where("reservationId", "==", bookingReservationId);
         const rescheduleChildrenSnap = await transaction.get(rescheduleChildrenQuery);
+        rescheduleSiblingDocs = rescheduleChildrenSnap.docs.map((docSnap) => ({
+          id: docSnap.id,
+          data: docSnap.data() || {}
+        }));
         rescheduleChildrenDates = rescheduleChildrenSnap.docs.map((docSnap) => {
           if (docSnap.id === String(bookingId)) {
             return {
@@ -244272,8 +244298,10 @@ async function handleRescheduleBooking(req, res) {
         extraBedRate: preservedExtraBedRate,
         discountType: booking.discountType || "",
         discountPct,
+        seniorDiscountAmount: rescheduleChain.seniorDeduction,
         voucherDiscount,
         memberDiscountPct: appliedMemberDiscountPct,
+        memberDiscountAmount: rescheduleChain.memberDeduction,
         pointsRedeemedValue: booking.pointsRedeemedValue || 0,
         finalTotal: finalTotalPrice
       });
@@ -244515,57 +244543,36 @@ async function handleRescheduleBooking(req, res) {
           termsVersion: String(existingReservationData.termsVersion || DEFAULT_TERMS_VERSION),
           privacyVersion: String(existingReservationData.privacyVersion || DEFAULT_TERMS_VERSION)
         });
+        const activeRescheduleChildren = rescheduleSiblingDocs.filter(
+          (sib) => sib.id === String(bookingId) || sib.data.status !== "cancelled"
+        );
+        const reservationTotalPrice = activeRescheduleChildren.length > 1 ? activeRescheduleChildren.reduce(
+          (sum, sib) => sum + (sib.id === String(bookingId) ? finalTotalPrice : Number(sib.data.totalPrice || 0)),
+          0
+        ) : finalTotalPrice;
+        const reservationSubtotal = activeRescheduleChildren.length > 1 ? activeRescheduleChildren.reduce(
+          (sum, sib) => sum + (sib.id === String(bookingId) ? originalTotalPrice : Number(sib.data.originalTotalPrice ?? sib.data.totalPrice ?? 0)),
+          0
+        ) : originalTotalPrice;
+        const reservationAggregateAllocation = activeRescheduleChildren.length > 1 ? activeRescheduleChildren.reduce(
+          (acc, sib) => {
+            const alloc = sib.id === String(bookingId) ? updatedBooking.revenueAllocation : sib.data.revenueAllocation;
+            if (!alloc) return acc;
+            return {
+              roomNet: Math.round((acc.roomNet + Number(alloc.roomNet || 0)) * 100) / 100,
+              breakfastNet: Math.round((acc.breakfastNet + Number(alloc.breakfastNet || 0)) * 100) / 100,
+              extraBedNet: Math.round((acc.extraBedNet + Number(alloc.extraBedNet || 0)) * 100) / 100,
+              otherAddOnNet: Math.round((acc.otherAddOnNet + Number(alloc.otherAddOnNet || 0)) * 100) / 100,
+              totalNet: Math.round((acc.totalNet + Number(alloc.totalNet || 0)) * 100) / 100
+            };
+          },
+          { roomNet: 0, breakfastNet: 0, extraBedNet: 0, otherAddOnNet: 0, totalNet: 0 }
+        ) : updatedBooking.revenueAllocation;
         transaction.update(reservationDocRef, {
-          // Per MRB-14 (2026-08-03, per decision #180
-          // — proposed): the header's `checkIn` /
-          // `checkOut` / `numNights` are the ORIGINAL
-          // shared-dates snapshot from create time
-          // and are now IMMUTABLE. A reschedule of
-          // one child no longer mutates the header's
-          // "shared" range — every other surface
-          // (email subject, receipt PDF, dashboard
-          // date filter, checkin reminder cron)
-          // reads the header's original dates, not
-          // the rescheduled child's new dates. The
-          // child's new dates are its own
-          // `bookings/{id}.checkIn` / `checkOut` /
-          // `numNights`. The header's
-          // `actualDateRange` (denormalized) tracks
-          // the per-child spread + an `isDivergent`
-          // flag for the UI + email surface to switch
-          // between "one shared range" and "per-child
-          // dates" without re-fetching the children.
-          // (Removed lines: `checkIn`,
-          // `checkOut`, `numNights` — pre-MRB-14 the
-          // reschedule updated them to the new
-          // child's dates, which silently leaked the
-          // rescheduled child's range into every
-          // other surface's "shared" view.)
-          // The reservation-level totals track the
-          // child booking's `totalPrice` for the
-          // single-room case (the reschedule
-          // re-derives the child's total from the new
-          // dates/room). The MRB-04 generalization
-          // sums across children for the N>1 case —
-          // single-room here so the simple assignment
-          // is byte-equivalent.
-          totalPrice: finalTotalPrice,
-          subtotal: originalTotalPrice,
-          originalSubtotal: originalTotalPrice,
-          // Per MRB-11 (2026-08-03, per decision #177):
-          // the reschedule's per-stream aggregate. For
-          // the single-room reschedule (the current
-          // scope of the handler — the reschedule
-          // path is per-child, not per-reservation),
-          // the aggregate equals the per-child
-          // allocation. The N>1 case is a pre-existing
-          // limitation: the aggregate (and the
-          // reservation `totalPrice`) is stale for a
-          // multi-child reschedule; Reports falls
-          // back to summing children via
-          // `getReservationRevenueStreams(reservation, children)`,
-          // which is always correct.
-          aggregateRevenueAllocation: updatedBooking.revenueAllocation,
+          totalPrice: reservationTotalPrice,
+          subtotal: reservationSubtotal,
+          originalSubtotal: reservationSubtotal,
+          aggregateRevenueAllocation: reservationAggregateAllocation,
           // The fingerprint is INTENTIONALLY allowed
           // to change on reschedule — the reschedule
           // IS the legitimate request to change the

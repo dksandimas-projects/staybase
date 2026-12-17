@@ -13,7 +13,7 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { test, expect, requireIdentity, futureStay, testRunId } from "../support/qa";
+import { test, expect, requireIdentity, futureStay, testRunId, listAvailableRooms } from "../support/qa";
 import { ENV_CONFIG, adminIdentity } from "../support/env";
 import { adminIdToken } from "../support/guest-write";
 
@@ -30,17 +30,12 @@ function randomBookingId(prefix: string): string {
 
 async function pickAvailableRoomId(
   request: any,
+  idToken: string,
   checkIn: string,
   checkOut: string
 ): Promise<string | null> {
-  const res = await request.get(
-    `${API_BASE}/api/rooms/availability?checkIn=${checkIn}&checkOut=${checkOut}`
-  );
-  if (res.status() !== 200) return null;
-  const json = await res.json();
-  const rooms: any[] = json?.data?.availableRooms ?? json?.availableRooms ?? [];
-  if (!rooms.length) return null;
-  return String(rooms[0].id || rooms[0].roomId);
+  const rooms = await listAvailableRooms(request, idToken, checkIn, checkOut);
+  return rooms[0]?.id ?? null;
 }
 
 async function cancelBookingSafe(request: any, idToken: string, bookingId: string) {
@@ -68,7 +63,7 @@ test.describe("Wave 3 · Concurrency, Holds & Guardrails (PW-BK / PW-RES / PW-OP
     const idToken = await adminIdToken(admin.email, admin.password);
 
     const stay = futureStay(110);
-    const roomId = await pickAvailableRoomId(request, stay.checkIn, stay.checkOut);
+    const roomId = await pickAvailableRoomId(request, idToken, stay.checkIn, stay.checkOut);
     test.skip(!roomId, "No vacant room available for concurrency race probe.");
 
     const idA = randomBookingId("pwRaceA");

@@ -17,7 +17,7 @@
  * remaining active rooms in `finally` if a step fails mid-journey.
  */
 
-import { test, expect, staffLogin, openAdmin, requireIdentity, futureStay, testRunId } from "../support/qa";
+import { test, expect, staffLogin, openAdmin, requireIdentity, futureStay, testRunId, listAvailableRooms } from "../support/qa";
 import { ENV_CONFIG, adminIdentity } from "../support/env";
 import { adminIdToken } from "../support/guest-write";
 
@@ -35,23 +35,6 @@ function randomId(prefix: string): string {
 function addDays(isoDate: string, days: number): string {
   const d = new Date(`${isoDate}T00:00:00Z`);
   return new Date(d.getTime() + days * 86400000).toISOString().slice(0, 10);
-}
-
-async function listAvailableRooms(
-  request: any,
-  checkIn: string,
-  checkOut: string
-): Promise<Array<{ id: string; roomNumber?: string }>> {
-  const res = await request.get(
-    `${API_BASE}/api/rooms/availability?checkIn=${checkIn}&checkOut=${checkOut}`
-  );
-  if (res.status() !== 200) return [];
-  const json = await res.json();
-  const rooms: any[] = json?.data?.availableRooms ?? json?.availableRooms ?? [];
-  return rooms.map((r) => ({
-    id: String(r.id || r.roomId),
-    roomNumber: r.roomNumber ? String(r.roomNumber) : undefined
-  }));
 }
 
 async function cancelBookingSafe(
@@ -87,7 +70,7 @@ test.describe("Wave 2 · Multi-Room Bookings Lifecycle (PW-MRB)", () => {
 
     const stay = futureStay(75);
     const extendedCheckOut = addDays(stay.checkOut, 1);
-    const available = await listAvailableRooms(request, stay.checkIn, extendedCheckOut);
+    const available = await listAvailableRooms(request, idToken, stay.checkIn, extendedCheckOut);
     test.skip(
       available.length < 3,
       `Need at least 3 vacant rooms for MRB + Add-Room journey (found ${available.length}).`
@@ -139,11 +122,38 @@ test.describe("Wave 2 · Multi-Room Bookings Lifecycle (PW-MRB)", () => {
 
         reservationId = String(data.reservationId || "");
         reservationRef = String(data.reservationRef || data.bookingRef || "");
-        childBookingIds = Array.isArray(data.bookingIds)
-          ? data.bookingIds.map(String)
-          : [leadBookingId];
-
         expect(reservationId, "MRB create must return a reservationId").toBeTruthy();
+
+        // Query Firestore for all child bookings linked to this reservationId.
+        const payloadB64 = idToken.split(".")[1] || "";
+        const projectId = String(
+          JSON.parse(Buffer.from(payloadB64, "base64url").toString("utf8"))?.aud || ""
+        );
+        const queryRes = await request.post(
+          `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/(default)/documents:runQuery`,
+          {
+            headers: { Authorization: `Bearer ${idToken}`, "Content-Type": "application/json" },
+            data: {
+              structuredQuery: {
+                from: [{ collectionId: "bookings" }],
+                where: {
+                  fieldFilter: {
+                    field: { fieldPath: "reservationId" },
+                    op: "EQUAL",
+                    value: { stringValue: reservationId }
+                  }
+                }
+              }
+            }
+          }
+        );
+        const rows: any[] = queryRes.status() === 200 ? await queryRes.json() : [];
+        const room1Doc = rows.find((r) => r?.document?.fields?.roomId?.stringValue === room1.id);
+        const otherDocs = rows.filter((r) => r !== room1Doc);
+        const ordered = [...(room1Doc ? [room1Doc] : []), ...otherDocs];
+        childBookingIds = ordered
+          .map((r) => String(r?.document?.name || "").split("/").pop() || "")
+          .filter(Boolean);
         expect(childBookingIds.length, "2-room MRB must create 2 child bookings").toBe(2);
       });
 
@@ -195,8 +205,8 @@ test.describe("Wave 2 · Multi-Room Bookings Lifecycle (PW-MRB)", () => {
           },
           data: {
             bookingId: childBookingIds[0],
-            roomId: "__EXTEND_LOCKED__",
-            checkIn: "__EXTEND_LOCKED__",
+            roomId: room1.id,
+            checkIn: stay.checkIn,
             checkOut: extendedCheckOut,
             mode: "extend",
             reason: "PW-MRB-09 divergent date range verification"
@@ -205,6 +215,8 @@ test.describe("Wave 2 · Multi-Room Bookings Lifecycle (PW-MRB)", () => {
 
         expect(res.status(), `MRB single-room extend failed: ${await res.text()}`).toBe(200);
 
+        // Navigate via dashboard first so the bookings route re-parses ?reservationRef= fresh.
+        await openAdmin(page, "/");
         await openAdmin(page, `/bookings?reservationRef=${encodeURIComponent(reservationRef)}`);
         const drawer = page.getByRole("dialog").first();
         await expect(drawer).toBeVisible({ timeout: 25_000 });
