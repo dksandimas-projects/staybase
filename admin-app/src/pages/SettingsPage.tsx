@@ -129,10 +129,13 @@ import {
   // accept.
   buildAuditEntry,
   EMAIL_TRIGGER_GROUPS,
+  areAllOptionalEmailTriggersDisabled,
   countActiveEmailTriggers,
+  countOptionalEmailTriggers,
   isEmailTriggerEnabled,
   isLockedEmailTrigger,
   normalizeEmailTriggersMap,
+  setAllOptionalEmailTriggers,
   type EmailTriggerAction,
   type EmailTriggerCatalogItem,
   type EmailTriggersMap
@@ -2465,7 +2468,7 @@ export function SettingsPage() {
   const [activeAdminEmail, setActiveAdminEmail] = useState<string>("");
   const [localEmailTriggers, setLocalEmailTriggers] = useState<EmailTriggersMap>(() => normalizeEmailTriggersMap(emailTriggers));
   const [emailTriggerToggleError, setEmailTriggerToggleError] = useState<string>("");
-  const [savingEmailTrigger, setSavingEmailTrigger] = useState<EmailTriggerAction | null>(null);
+  const [savingEmailTrigger, setSavingEmailTrigger] = useState<EmailTriggerAction | "all" | null>(null);
   const prevEmailTriggersRef = useRef<EmailTriggersMap>(emailTriggers);
 
   useEffect(() => {
@@ -5012,6 +5015,71 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
 
     setLocalEmailTriggers(previousMap);
     setEmailTriggerToggleError(`Failed to save "${item.label}". The previous setting is still in effect.`);
+  };
+
+  const handleToggleAllOptionalEmails = async (disableAll: boolean) => {
+    if (savingEmailTrigger !== null) return;
+    setEmailTriggerToggleError("");
+    const previousMap = normalizeEmailTriggersMap(localEmailTriggers);
+    const nextMap = setAllOptionalEmailTriggers(!disableAll);
+
+    const beforeDiff: Record<string, boolean> = {};
+    const afterDiff: Record<string, boolean> = {};
+    for (const action of Object.keys(nextMap) as EmailTriggerAction[]) {
+      if (previousMap[action] !== nextMap[action]) {
+        beforeDiff[action] = previousMap[action];
+        afterDiff[action] = nextMap[action];
+      }
+    }
+    if (Object.keys(afterDiff).length === 0) return;
+
+    setLocalEmailTriggers(nextMap);
+    setSavingEmailTrigger("all");
+
+    const saved = await updateSettings("emailTriggers", {
+      triggers: nextMap,
+      updatedAt: new Date().toISOString(),
+      updatedBy: currentUser?.uid || "staff"
+    });
+
+    setSavingEmailTrigger(null);
+
+    if (saved) {
+      const { total: optionalTotal, required: requiredTotal } = countOptionalEmailTriggers(nextMap);
+      toast.success(
+        disableAll
+          ? `All ${optionalTotal} optional automatic emails disabled (${requiredTotal} required stay on)`
+          : `All ${optionalTotal} optional automatic emails enabled`
+      );
+      try {
+        const entry = buildAuditEntry({
+          action: "settings.update",
+          targetCollection: "settings",
+          targetId: "emailTriggers",
+          actor: currentUser?.uid ?? "",
+          actorName: currentUser?.displayName || currentUser?.email || "Staff",
+          source: "client",
+          before: beforeDiff,
+          after: afterDiff
+        });
+        await addDoc(collection(db, "auditLogs"), {
+          ...entry,
+          timestamp: serverTimestamp()
+        });
+      } catch (auditErr) {
+        // Best-effort audit write — never revert a committed toggle.
+        // eslint-disable-next-line no-console
+        console.warn("auditLogs write failed for emailTriggers:", auditErr);
+      }
+      return;
+    }
+
+    setLocalEmailTriggers(previousMap);
+    setEmailTriggerToggleError(
+      disableAll
+        ? "Failed to disable all optional emails. The previous settings are still in effect."
+        : "Failed to enable all optional emails. The previous settings are still in effect."
+    );
   };
 
   const handleSaveIntercom = async () => {
@@ -9667,6 +9735,65 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                     {emailTriggerToggleError}
                   </p>
                 )}
+                {(() => {
+                  const allOptionalDisabled = areAllOptionalEmailTriggersDisabled(localEmailTriggers);
+                  const { active: optionalActive, total: optionalTotal, required: requiredTotal } = countOptionalEmailTriggers(localEmailTriggers);
+                  const isBulkSaving = savingEmailTrigger === "all";
+                  return (
+                    <div
+                      className={`mb-5 flex flex-col gap-3 rounded-xl border p-4 shadow-sm transition sm:flex-row sm:items-center sm:justify-between ${
+                        allOptionalDisabled
+                          ? "border-amber-200 bg-amber-50/70"
+                          : "border-gray-200 bg-white"
+                      }`}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="text-xs font-bold text-gray-900">Disable all optional emails</p>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                              allOptionalDisabled
+                                ? "bg-amber-100 text-amber-800"
+                                : "bg-gray-100 text-gray-600"
+                            }`}
+                          >
+                            {allOptionalDisabled
+                              ? `All ${optionalTotal} optional paused`
+                              : `${optionalActive} of ${optionalTotal} optional active`}
+                          </span>
+                        </div>
+                        <p className="mt-1 max-w-2xl text-[10px] leading-relaxed text-gray-600">
+                          Turn on to pause automatic sending for all {optionalTotal} optional templates at once. The {requiredTotal} required templates (Booking Confirmed and Rewards Email Verification) always stay on, and manual resends from a booking drawer still work.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={allOptionalDisabled}
+                        aria-label={
+                          allOptionalDisabled
+                            ? "Re-enable all optional automatic emails"
+                            : "Disable all optional automatic emails except required"
+                        }
+                        disabled={isBulkSaving || savingEmailTrigger !== null}
+                        onClick={() => void handleToggleAllOptionalEmails(!allOptionalDisabled)}
+                        className="inline-flex h-11 w-12 shrink-0 items-center justify-center rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-60"
+                      >
+                        <span
+                          className={`block h-6 w-11 rounded-full p-0.5 transition ${
+                            allOptionalDisabled ? "bg-primary" : "bg-gray-300"
+                          }`}
+                        >
+                          <span
+                            className={`block h-5 w-5 rounded-full bg-white shadow-sm transition ${
+                              allOptionalDisabled ? "translate-x-5" : "translate-x-0"
+                            }`}
+                          />
+                        </span>
+                      </button>
+                    </div>
+                  );
+                })()}
                 <div className="space-y-6">
                   {EMAIL_TRIGGER_GROUPS.map((group) => (
                     <section key={group.label} aria-labelledby={`email-group-${group.label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}>

@@ -258,3 +258,42 @@ export function countActiveEmailTriggers(
   const active = EMAIL_TRIGGER_ACTIONS.filter((action) => normalized[action]).length;
   return { active, total };
 }
+
+/**
+ * Counts optional (non-locked) and required (locked) email triggers.
+ */
+export function countOptionalEmailTriggers(
+  triggersMap: Partial<Record<string, unknown>> | null | undefined
+): { active: number; total: number; required: number } {
+  const normalized = normalizeEmailTriggersMap(triggersMap);
+  const optionalActions = EMAIL_TRIGGER_ACTIONS.filter((action) => !LOCKED_EMAIL_TRIGGERS.has(action));
+  const active = optionalActions.filter((action) => normalized[action]).length;
+  return {
+    active,
+    total: optionalActions.length,
+    required: EMAIL_TRIGGER_ACTIONS.length - optionalActions.length
+  };
+}
+
+/**
+ * Returns `true` when every optional (non-locked) email trigger is disabled.
+ * Locked/required triggers always remain enabled and do not affect this check.
+ */
+export function areAllOptionalEmailTriggersDisabled(
+  triggersMap: Partial<Record<string, unknown>> | null | undefined
+): boolean {
+  const { active } = countOptionalEmailTriggers(triggersMap);
+  return active === 0;
+}
+
+/**
+ * Builds a full `EmailTriggersMap` with all optional (non-locked) triggers set
+ * to `enabled`, while keeping every locked/required trigger forced to `true`.
+ */
+export function setAllOptionalEmailTriggers(enabled: boolean): EmailTriggersMap {
+  const result = {} as EmailTriggersMap;
+  for (const action of EMAIL_TRIGGER_ACTIONS) {
+    result[action] = LOCKED_EMAIL_TRIGGERS.has(action) ? true : enabled;
+  }
+  return result;
+}
