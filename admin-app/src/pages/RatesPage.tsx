@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import { useAdmin, Voucher, CorporateCode } from "../context/AdminContext";
 import {
   calculateSeasonalAwareRoomBreakdown,
@@ -70,7 +71,27 @@ function isDateInInclusiveRange(dateKey: string, startDate: string, endDate: str
   return dateKey >= startDate && dateKey <= endDate;
 }
 
+type RatesTabId = "calendar" | "base" | "promos" | "corporate";
+const VALID_RATES_TABS: readonly RatesTabId[] = ["calendar", "base", "promos", "corporate"];
+
 export function RatesPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tabParam = searchParams.get("tab");
+  const activeTab: RatesTabId = (VALID_RATES_TABS as readonly string[]).includes(tabParam || "")
+    ? (tabParam as RatesTabId)
+    : "calendar";
+
+  const handleTabChange = (next: RatesTabId) => {
+    if (next === activeTab) return;
+    const params = new URLSearchParams(searchParams);
+    if (next === "calendar") {
+      params.delete("tab");
+    } else {
+      params.set("tab", next);
+    }
+    setSearchParams(params, { replace: true });
+  };
+
   const {
     vouchers,
     addVoucher,
@@ -1051,32 +1072,39 @@ export function RatesPage() {
     </div>
   );
 
+  const activeSeasonalCount = seasonalRateOverrides.filter((o) => o.isActive).length;
+  const activePromosAndVouchersCount =
+    promotions.filter((p) => p.status === "active").length + vouchers.filter((v) => v.isActive).length;
+  const activeCorporateCount = corporateCodes.filter((c) => c.isActive).length;
+
+  const rateTabs: Array<{
+    id: RatesTabId;
+    label: string;
+    icon: typeof Calendar;
+    badge?: number;
+  }> = [
+    { id: "calendar", label: "Rate Calendar & Overrides", icon: Calendar, badge: activeSeasonalCount },
+    { id: "base", label: "Base Rates & Fees", icon: Landmark },
+    { id: "promos", label: "Promotions & Vouchers", icon: Tag, badge: activePromosAndVouchersCount },
+    { id: "corporate", label: "Corporate Rates", icon: ShieldCheck, badge: activeCorporateCount }
+  ];
+
   if (ratesLoading) {
     return (
-      <div className="space-y-8 font-body">
+      <div className="space-y-6 font-body">
         <header className="space-y-2">
           <div className="h-8 w-64 animate-pulse rounded bg-gray-200" />
           <div className="h-4 w-96 max-w-full animate-pulse rounded bg-gray-100" />
         </header>
-        <div className="grid gap-8 lg:grid-cols-3">
-          <div className="space-y-4 rounded-card bg-white p-6 shadow-sm ring-1 ring-gray-200 lg:col-span-2">
-            <div className="h-5 w-44 animate-pulse rounded bg-gray-200" />
-            {Array.from({ length: 4 }).map((_, index) => (
-              <div key={index} className="grid gap-3 sm:grid-cols-4">
-                <div className="h-10 animate-pulse rounded bg-gray-100" />
-                <div className="h-10 animate-pulse rounded bg-gray-100" />
-                <div className="h-10 animate-pulse rounded bg-gray-100" />
-                <div className="h-10 animate-pulse rounded bg-gray-100" />
-              </div>
-            ))}
-          </div>
-          <div className="space-y-4 rounded-card bg-white p-6 shadow-sm ring-1 ring-gray-200">
-            <div className="h-5 w-40 animate-pulse rounded bg-gray-200" />
-            <div className="h-12 animate-pulse rounded bg-gray-100" />
-            <div className="h-10 animate-pulse rounded bg-gray-100" />
-          </div>
+        <div className="flex gap-2 border-b border-gray-200 pb-3">
+          {Array.from({ length: 4 }).map((_, index) => (
+            <div key={index} className="h-11 w-40 animate-pulse rounded-lg bg-gray-100" />
+          ))}
         </div>
         <div className="h-72 rounded-card bg-white p-6 shadow-sm ring-1 ring-gray-200">
+          <div className="h-full animate-pulse rounded bg-gray-100" />
+        </div>
+        <div className="h-48 rounded-card bg-white p-6 shadow-sm ring-1 ring-gray-200">
           <div className="h-full animate-pulse rounded bg-gray-100" />
         </div>
       </div>
@@ -1084,14 +1112,74 @@ export function RatesPage() {
   }
 
   return (
-    <div className="space-y-8 font-body">
-      <header>
-        <h1 className="font-heading text-3xl text-gray-950 lowercase">rates & promo configuration</h1>
-        <p className="text-xs text-gray-500 mt-1">Configure base room pricing, weekend surcharges, public corporate rates, extra-person rates, and payment gateways.</p>
+    <div className="space-y-6 font-body">
+      <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h1 className="font-heading text-3xl text-gray-950 lowercase">rates & promo configuration</h1>
+          <p className="text-xs text-gray-500 mt-1">Manage nightly rate calendars, base tariffs, promotions, vouchers, and corporate pricing.</p>
+        </div>
+        {/* Booking payment methods are managed in Settings → Payment Methods
+            (per `plan/features/SETTINGS.md §2`). Keep a compact deep-link
+            here instead of an inline card so pricing workflows stay focused. */}
+        <a
+          href="/settings?tab=payment"
+          className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 self-start rounded-lg border border-gray-200 bg-white px-3.5 text-xs font-semibold text-gray-700 shadow-sm transition hover:bg-gray-50 sm:self-auto"
+        >
+          <CreditCard size={14} className="text-primary" aria-hidden="true" />
+          Payment methods
+        </a>
       </header>
 
-      {/* Grid: Core Pricing Systems */}
-      <div className="grid gap-8 lg:grid-cols-3">
+      {/* Main tabs: Rate Calendar & Overrides | Base Rates & Fees | Promotions & Vouchers | Corporate Rates */}
+      <div
+        className="flex gap-2 overflow-x-auto border-b border-gray-200 pb-3"
+        role="tablist"
+        aria-label="Rates configuration sections"
+      >
+        {rateTabs.map((tab) => {
+          const Icon = tab.icon;
+          const isSelected = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              id={`rates-tab-${tab.id}`}
+              aria-selected={isSelected}
+              aria-controls={`rates-panel-${tab.id}`}
+              data-testid={`tab-rates-${tab.id}`}
+              onClick={() => handleTabChange(tab.id)}
+              className={`min-h-[44px] shrink-0 px-4 py-1.5 rounded-lg text-xs font-bold transition inline-flex items-center gap-1.5 ${
+                isSelected
+                  ? "bg-primary text-white shadow-sm"
+                  : "text-gray-600 hover:bg-gray-100 hover:text-gray-900"
+              }`}
+            >
+              <Icon size={14} aria-hidden="true" />
+              {tab.label}
+              {typeof tab.badge === "number" && tab.badge > 0 && (
+                <span
+                  className={`ml-0.5 inline-flex min-w-[20px] items-center justify-center rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none ${
+                    isSelected
+                      ? "bg-white/25 text-white"
+                      : "bg-gray-200 text-gray-700"
+                  }`}
+                >
+                  {tab.badge}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      {activeTab === "base" && (
+        <div
+          role="tabpanel"
+          id="rates-panel-base"
+          aria-labelledby="rates-tab-base"
+          className="grid gap-6 lg:grid-cols-3 lg:items-start"
+        >
         {/* Left Column: Room Pricing Grid (2 cols wide on desktop) */}
         <div className="lg:col-span-2 rounded-card bg-white p-6 shadow-sm ring-1 ring-gray-200 space-y-5">
           <h2 className="text-base font-heading text-gray-950 lowercase tracking-tight flex items-center gap-1.5 border-b border-gray-100 pb-3">
@@ -1354,10 +1442,16 @@ export function RatesPage() {
             </div>
           </div>
         </div>
-      </div>
+        </div>
+      )}
 
-      <PromotionsManagerSection />
-
+      {activeTab === "calendar" && (
+        <div
+          role="tabpanel"
+          id="rates-panel-calendar"
+          aria-labelledby="rates-tab-calendar"
+          className="space-y-6"
+        >
       <section className="rounded-card bg-white p-6 shadow-sm ring-1 ring-gray-200">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div>
@@ -1714,33 +1808,17 @@ export function RatesPage() {
           )}
         </div>
       </div>
-
-      {/* Booking payment methods are now managed in Settings →
-          Payment Methods. Per `plan/features/SETTINGS.md §Payment
-          Methods` the full CRUD (add / remove / reorder / enable /
-          disable / per-method QR upload) lives there. This page
-          only owns the rate matrix, vouchers, corporate codes,
-          breakfast rate, and OSCA discounts. */}
-      <div className="rounded-card bg-white p-6 shadow-sm ring-1 ring-gray-200">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h2 className="text-base font-heading text-gray-950 lowercase tracking-tight flex items-center gap-1.5">
-              <CreditCard size={18} className="text-primary" />
-              Booking Payment Methods
-            </h2>
-            <p className="mt-1 text-[10px] text-gray-500 leading-relaxed">
-              GCash, Maya, Bank Transfer, PayPal, and Pay at Hotel are all managed from one place — including per-method QR upload. Changes reflect on the guest booking page on the next snapshot.
-            </p>
-          </div>
-          <a
-            href="/settings?tab=payment"
-            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-primary px-4 text-xs font-semibold text-white shadow-sm transition hover:bg-primary-dark active:scale-95 shrink-0"
-          >
-            <CreditCard size={13} aria-hidden="true" />
-            Manage payment methods
-          </a>
         </div>
-      </div>
+      )}
+
+      {activeTab === "promos" && (
+        <div
+          role="tabpanel"
+          id="rates-panel-promos"
+          aria-labelledby="rates-tab-promos"
+          className="space-y-6"
+        >
+          <PromotionsManagerSection />
 
       {/* Vouchers Panel */}
       <div className="rounded-card bg-white p-6 shadow-sm ring-1 ring-gray-200 space-y-4">
@@ -1766,22 +1844,39 @@ export function RatesPage() {
           emptyMessage="No vouchers configured yet."
         />
       </div>
+        </div>
+      )}
 
+      {activeTab === "corporate" && (
+        <div
+          role="tabpanel"
+          id="rates-panel-corporate"
+          aria-labelledby="rates-tab-corporate"
+          className="space-y-6"
+        >
       {/* Corporate codes panel */}
       <div className="rounded-card bg-white p-6 shadow-sm ring-1 ring-gray-200 space-y-4">
-        <div className="flex justify-between items-center">
+        <div className="flex flex-wrap justify-between items-center gap-3">
           <h2 className="text-base font-heading text-gray-950 lowercase tracking-tight flex items-center gap-1.5">
             <ShieldCheck size={18} className="text-primary" />
             Corporate Negotiated Rates
           </h2>
-          
-          <button
-            onClick={openCreateCorporateModal}
-            className="min-h-[36px] px-3.5 inline-flex items-center gap-1 rounded bg-primary hover:bg-primary-dark text-xs font-semibold text-white shadow-sm transition active:scale-95"
-          >
-            <Plus size={14} />
-            Add Corporate Code
-          </button>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              to="/corporate"
+              className="min-h-[36px] px-3 inline-flex items-center rounded border border-gray-200 bg-white text-xs font-semibold text-gray-700 transition hover:bg-gray-50"
+            >
+              View inquiries
+            </Link>
+            <button
+              onClick={openCreateCorporateModal}
+              className="min-h-[36px] px-3.5 inline-flex items-center gap-1 rounded bg-primary hover:bg-primary-dark text-xs font-semibold text-white shadow-sm transition active:scale-95"
+            >
+              <Plus size={14} />
+              Add Corporate Code
+            </button>
+          </div>
         </div>
 
         <DataTable
@@ -1791,6 +1886,8 @@ export function RatesPage() {
           emptyMessage="No corporate codes configured yet."
         />
       </div>
+        </div>
+      )}
 
       {/* Modal: Create Voucher (M-06) */}
       <Modal
