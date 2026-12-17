@@ -154989,6 +154989,9 @@ var init_onlineBookingSwitches = __esm({
 });
 
 // ../shared/utils/emailTriggers.ts
+function isRequiredEmailTrigger(action) {
+  return REQUIRED_EMAIL_TRIGGERS.has(action);
+}
 function isLockedEmailTrigger(action) {
   return LOCKED_EMAIL_TRIGGERS.has(action);
 }
@@ -155016,9 +155019,22 @@ function countActiveEmailTriggers(triggersMap) {
   const active = EMAIL_TRIGGER_ACTIONS.filter((action) => normalized[action]).length;
   return { active, total };
 }
+function areAllEmailTriggersDisabled(triggersMap) {
+  const { active } = countActiveEmailTriggers(triggersMap);
+  return active === 0;
+}
+function setAllEmailTriggers(enabled) {
+  const result = {};
+  for (const action of EMAIL_TRIGGER_ACTIONS) {
+    result[action] = LOCKED_EMAIL_TRIGGERS.has(action) ? true : enabled;
+  }
+  return result;
+}
 function countOptionalEmailTriggers(triggersMap) {
   const normalized = normalizeEmailTriggersMap(triggersMap);
-  const optionalActions = EMAIL_TRIGGER_ACTIONS.filter((action) => !LOCKED_EMAIL_TRIGGERS.has(action));
+  const optionalActions = EMAIL_TRIGGER_ACTIONS.filter(
+    (action) => !REQUIRED_EMAIL_TRIGGERS.has(action) && !LOCKED_EMAIL_TRIGGERS.has(action)
+  );
   const active = optionalActions.filter((action) => normalized[action]).length;
   return {
     active,
@@ -155030,21 +155046,29 @@ function areAllOptionalEmailTriggersDisabled(triggersMap) {
   const { active } = countOptionalEmailTriggers(triggersMap);
   return active === 0;
 }
-function setAllOptionalEmailTriggers(enabled) {
+function setAllOptionalEmailTriggers(enabled, currentTriggers) {
+  const current = normalizeEmailTriggersMap(currentTriggers);
   const result = {};
   for (const action of EMAIL_TRIGGER_ACTIONS) {
-    result[action] = LOCKED_EMAIL_TRIGGERS.has(action) ? true : enabled;
+    if (LOCKED_EMAIL_TRIGGERS.has(action)) {
+      result[action] = true;
+    } else if (REQUIRED_EMAIL_TRIGGERS.has(action)) {
+      result[action] = current[action];
+    } else {
+      result[action] = enabled;
+    }
   }
   return result;
 }
-var LOCKED_EMAIL_TRIGGERS, EMAIL_TRIGGER_GROUPS, EMAIL_TRIGGER_ACTIONS;
+var REQUIRED_EMAIL_TRIGGERS, LOCKED_EMAIL_TRIGGERS, EMAIL_TRIGGER_GROUPS, EMAIL_TRIGGER_ACTIONS;
 var init_emailTriggers = __esm({
   "../shared/utils/emailTriggers.ts"() {
     "use strict";
-    LOCKED_EMAIL_TRIGGERS = /* @__PURE__ */ new Set([
+    REQUIRED_EMAIL_TRIGGERS = /* @__PURE__ */ new Set([
       "booking-confirmed",
       "spark-rewards-email-verification"
     ]);
+    LOCKED_EMAIL_TRIGGERS = /* @__PURE__ */ new Set();
     EMAIL_TRIGGER_GROUPS = [
       {
         label: "Bookings & payments",
@@ -155069,8 +155093,9 @@ var init_emailTriggers = __esm({
             action: "booking-confirmed",
             label: "Booking Confirmed",
             description: "Guest notified when booking is confirmed by front desk (includes receipt PDF)",
-            locked: true,
-            lockedReason: "Required \u2014 carries the guest's booking confirmation and receipt PDF."
+            required: true,
+            requiredReason: "Required for normal operations \u2014 excluded from bulk disable, but can be turned off individually for testing.",
+            offWarning: "Required template is off \u2014 guests won't receive their booking confirmation or receipt PDF. Turn back on after testing."
           },
           {
             action: "booking-confirmed-with-balance",
@@ -155153,8 +155178,9 @@ var init_emailTriggers = __esm({
             action: "spark-rewards-email-verification",
             label: "Rewards Email Verification",
             description: "Member receives a verification link to confirm their email address",
-            locked: true,
-            lockedReason: "Required \u2014 members cannot verify their email address without it."
+            required: true,
+            requiredReason: "Required for normal operations \u2014 excluded from bulk disable, but can be turned off individually for testing.",
+            offWarning: "Required template is off \u2014 members won't receive email verification links. Turn back on after testing."
           }
         ]
       },
@@ -155415,6 +155441,7 @@ __export(shared_exports, {
   PromotionStatusSchema: () => PromotionStatusSchema,
   PromotionWriteSchema: () => PromotionWriteSchema,
   PublicHeroSchema: () => PublicHeroSchema,
+  REQUIRED_EMAIL_TRIGGERS: () => REQUIRED_EMAIL_TRIGGERS,
   RESERVATION_ID_REGEX: () => RESERVATION_ID_REGEX,
   RESERVATION_REF_REGEX: () => RESERVATION_REF_REGEX,
   ROOM_STATUSES: () => ROOM_STATUSES,
@@ -155445,6 +155472,7 @@ __export(shared_exports, {
   applyComplimentaryBreakfastQuota: () => applyComplimentaryBreakfastQuota,
   applyRoomTypeDefaults: () => applyRoomTypeDefaults,
   applyVoucherDiscount: () => applyVoucherDiscount,
+  areAllEmailTriggersDisabled: () => areAllEmailTriggersDisabled,
   areAllOptionalEmailTriggersDisabled: () => areAllOptionalEmailTriggersDisabled,
   assertBookingFinanceInvariant: () => assertBookingFinanceInvariant,
   assertBookingRevenueAllocationInvariant: () => assertBookingRevenueAllocationInvariant,
@@ -155582,6 +155610,7 @@ __export(shared_exports, {
   isPaymentVerified: () => isPaymentVerified,
   isPromotionActiveForBookingDate: () => isPromotionActiveForBookingDate,
   isPromotionUsageAvailable: () => isPromotionUsageAvailable,
+  isRequiredEmailTrigger: () => isRequiredEmailTrigger,
   isRewardVoucher: () => isRewardVoucher,
   isSettleAtPropertyPaymentMethod: () => isSettleAtPropertyPaymentMethod,
   isUnlimitedStay: () => isUnlimitedStay,
@@ -155676,6 +155705,7 @@ __export(shared_exports, {
   selectHomepageBannerPromotion: () => selectHomepageBannerPromotion,
   selectUpcomingAddOnPrepItems: () => selectUpcomingAddOnPrepItems,
   serviceDateFromSlotKey: () => serviceDateFromSlotKey,
+  setAllEmailTriggers: () => setAllEmailTriggers,
   setAllOptionalEmailTriggers: () => setAllOptionalEmailTriggers,
   shouldAutoCancelSelection: () => shouldAutoCancelSelection,
   slideInBottom: () => slideInBottom,

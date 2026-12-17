@@ -4,7 +4,9 @@
 //
 // Stored in Firestore at `settings/emailTriggers.triggers` as a map of
 // `{ [action]: boolean }`. Missing document, missing key, or invalid value
-// resolves to `true` (fail-open). Locked triggers always resolve to `true`.
+// resolves to `true` (fail-open). Required triggers (`REQUIRED_EMAIL_TRIGGERS`)
+// are excluded from the "Disable all optional emails" bulk switch, but can
+// still be toggled individually (e.g. during testing).
 
 export type EmailTriggerAction =
   | "booking-submitted"
@@ -37,6 +39,8 @@ export interface EmailTriggerCatalogItem {
   action: EmailTriggerAction;
   label: string;
   description: string;
+  required?: boolean;
+  requiredReason?: string;
   locked?: boolean;
   lockedReason?: string;
   offWarning?: string;
@@ -47,10 +51,20 @@ export interface EmailTriggerGroup {
   triggers: EmailTriggerCatalogItem[];
 }
 
-export const LOCKED_EMAIL_TRIGGERS: ReadonlySet<EmailTriggerAction> = new Set<EmailTriggerAction>([
+/**
+ * Core templates excluded from the "Disable all optional emails" bulk toggle.
+ * They can still be toggled off individually (for example during testing).
+ */
+export const REQUIRED_EMAIL_TRIGGERS: ReadonlySet<EmailTriggerAction> = new Set<EmailTriggerAction>([
   "booking-confirmed",
   "spark-rewards-email-verification"
 ]);
+
+/**
+ * Hard-locked triggers that can never be disabled. Currently empty so admins
+ * can disable any template individually during testing.
+ */
+export const LOCKED_EMAIL_TRIGGERS: ReadonlySet<EmailTriggerAction> = new Set<EmailTriggerAction>();
 
 export const EMAIL_TRIGGER_GROUPS: EmailTriggerGroup[] = [
   {
@@ -76,8 +90,9 @@ export const EMAIL_TRIGGER_GROUPS: EmailTriggerGroup[] = [
         action: "booking-confirmed",
         label: "Booking Confirmed",
         description: "Guest notified when booking is confirmed by front desk (includes receipt PDF)",
-        locked: true,
-        lockedReason: "Required — carries the guest's booking confirmation and receipt PDF."
+        required: true,
+        requiredReason: "Required for normal operations — excluded from bulk disable, but can be turned off individually for testing.",
+        offWarning: "Required template is off — guests won't receive their booking confirmation or receipt PDF. Turn back on after testing."
       },
       {
         action: "booking-confirmed-with-balance",
@@ -160,8 +175,9 @@ export const EMAIL_TRIGGER_GROUPS: EmailTriggerGroup[] = [
         action: "spark-rewards-email-verification",
         label: "Rewards Email Verification",
         description: "Member receives a verification link to confirm their email address",
-        locked: true,
-        lockedReason: "Required — members cannot verify their email address without it."
+        required: true,
+        requiredReason: "Required for normal operations — excluded from bulk disable, but can be turned off individually for testing.",
+        offWarning: "Required template is off — members won't receive email verification links. Turn back on after testing."
       }
     ]
   },
@@ -213,6 +229,10 @@ export const EMAIL_TRIGGER_ACTIONS: EmailTriggerAction[] = EMAIL_TRIGGER_GROUPS.
 
 export type EmailTriggersMap = Record<EmailTriggerAction, boolean>;
 
+export function isRequiredEmailTrigger(action: EmailTriggerAction): boolean {
+  return REQUIRED_EMAIL_TRIGGERS.has(action);
+}
+
 export function isLockedEmailTrigger(action: EmailTriggerAction): boolean {
   return LOCKED_EMAIL_TRIGGERS.has(action);
 }
@@ -260,13 +280,37 @@ export function countActiveEmailTriggers(
 }
 
 /**
- * Counts optional (non-locked) and required (locked) email triggers.
+ * Returns `true` when every email trigger is disabled.
+ */
+export function areAllEmailTriggersDisabled(
+  triggersMap: Partial<Record<string, unknown>> | null | undefined
+): boolean {
+  const { active } = countActiveEmailTriggers(triggersMap);
+  return active === 0;
+}
+
+/**
+ * Builds a full `EmailTriggersMap` with every non-locked trigger (including
+ * required templates) set to `enabled`.
+ */
+export function setAllEmailTriggers(enabled: boolean): EmailTriggersMap {
+  const result = {} as EmailTriggersMap;
+  for (const action of EMAIL_TRIGGER_ACTIONS) {
+    result[action] = LOCKED_EMAIL_TRIGGERS.has(action) ? true : enabled;
+  }
+  return result;
+}
+
+/**
+ * Counts optional (non-required) and required email triggers.
  */
 export function countOptionalEmailTriggers(
   triggersMap: Partial<Record<string, unknown>> | null | undefined
 ): { active: number; total: number; required: number } {
   const normalized = normalizeEmailTriggersMap(triggersMap);
-  const optionalActions = EMAIL_TRIGGER_ACTIONS.filter((action) => !LOCKED_EMAIL_TRIGGERS.has(action));
+  const optionalActions = EMAIL_TRIGGER_ACTIONS.filter(
+    (action) => !REQUIRED_EMAIL_TRIGGERS.has(action) && !LOCKED_EMAIL_TRIGGERS.has(action)
+  );
   const active = optionalActions.filter((action) => normalized[action]).length;
   return {
     active,
@@ -276,8 +320,8 @@ export function countOptionalEmailTriggers(
 }
 
 /**
- * Returns `true` when every optional (non-locked) email trigger is disabled.
- * Locked/required triggers always remain enabled and do not affect this check.
+ * Returns `true` when every optional (non-required) email trigger is disabled.
+ * Required triggers are excluded from the bulk toggle and do not affect this check.
  */
 export function areAllOptionalEmailTriggersDisabled(
   triggersMap: Partial<Record<string, unknown>> | null | undefined
@@ -287,13 +331,24 @@ export function areAllOptionalEmailTriggersDisabled(
 }
 
 /**
- * Builds a full `EmailTriggersMap` with all optional (non-locked) triggers set
- * to `enabled`, while keeping every locked/required trigger forced to `true`.
+ * Builds a full `EmailTriggersMap` with all optional (non-required) triggers set
+ * to `enabled`. Required triggers preserve their current state from `currentTriggers`
+ * (defaulting to `true`), and any hard-locked triggers stay `true`.
  */
-export function setAllOptionalEmailTriggers(enabled: boolean): EmailTriggersMap {
+export function setAllOptionalEmailTriggers(
+  enabled: boolean,
+  currentTriggers?: Partial<Record<string, unknown>> | null
+): EmailTriggersMap {
+  const current = normalizeEmailTriggersMap(currentTriggers);
   const result = {} as EmailTriggersMap;
   for (const action of EMAIL_TRIGGER_ACTIONS) {
-    result[action] = LOCKED_EMAIL_TRIGGERS.has(action) ? true : enabled;
+    if (LOCKED_EMAIL_TRIGGERS.has(action)) {
+      result[action] = true;
+    } else if (REQUIRED_EMAIL_TRIGGERS.has(action)) {
+      result[action] = current[action];
+    } else {
+      result[action] = enabled;
+    }
   }
   return result;
 }
