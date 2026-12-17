@@ -93,8 +93,8 @@ test.describe("Wave 3 · Spark Essentials Store Orders (PW-STR)", () => {
     await openAdmin(page, "/store");
 
     await test.step("PW-STR-09 · /store renders Orders and Inventory tabs cleanly", async () => {
-      const ordersTab = page.getByRole("button", { name: /orders/i }).first();
-      const inventoryTab = page.getByRole("button", { name: /inventory/i }).first();
+      const ordersTab = page.getByRole("tab", { name: /orders/i }).first();
+      const inventoryTab = page.getByRole("tab", { name: /inventory/i }).first();
       await expect(ordersTab).toBeVisible({ timeout: 20_000 });
       await expect(inventoryTab).toBeVisible({ timeout: 20_000 });
 

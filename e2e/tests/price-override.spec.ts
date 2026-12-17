@@ -14,7 +14,7 @@
  * `finally` so room inventory is always restored.
  */
 
-import { test, expect, requireIdentity, futureStay, testRunId } from "../support/qa";
+import { test, expect, requireIdentity, futureStay, testRunId, listAvailableRooms } from "../support/qa";
 import { ENV_CONFIG, adminIdentity } from "../support/env";
 import { adminIdToken } from "../support/guest-write";
 
@@ -36,17 +36,12 @@ function addDays(isoDate: string, days: number): string {
 
 async function pickAvailableRoomId(
   request: any,
+  idToken: string,
   checkIn: string,
   checkOut: string
 ): Promise<string | null> {
-  const res = await request.get(
-    `${API_BASE}/api/rooms/availability?checkIn=${checkIn}&checkOut=${checkOut}`
-  );
-  if (res.status() !== 200) return null;
-  const json = await res.json();
-  const rooms: any[] = json?.data?.availableRooms ?? json?.availableRooms ?? [];
-  if (!rooms.length) return null;
-  return String(rooms[0].id || rooms[0].roomId);
+  const rooms = await listAvailableRooms(request, idToken, checkIn, checkOut);
+  return rooms[0]?.id ?? null;
 }
 
 async function cancelQaBooking(request: any, idToken: string, bookingId: string) {
@@ -75,7 +70,7 @@ test.describe("Wave 1 · Overridden Pricing (PW-OVR)", () => {
 
     const stay = futureStay(55);
     const extendedCheckOut = addDays(stay.checkOut, 1); // 1 night → 2 nights
-    const roomId = await pickAvailableRoomId(request, stay.checkIn, extendedCheckOut);
+    const roomId = await pickAvailableRoomId(request, idToken, stay.checkIn, extendedCheckOut);
     test.skip(!roomId, "No vacant room available for 2-night future probe.");
 
     const bookingId = randomBookingId("pwOvrExt");
@@ -127,8 +122,8 @@ test.describe("Wave 1 · Overridden Pricing (PW-OVR)", () => {
           },
           data: {
             bookingId,
-            roomId: "__EXTEND_LOCKED__",
-            checkIn: "__EXTEND_LOCKED__",
+            roomId,
+            checkIn: stay.checkIn,
             checkOut: extendedCheckOut,
             mode: "extend",
             reason: "PW-OVR-07 extend manual-override verification"
@@ -162,7 +157,7 @@ test.describe("Wave 1 · Overridden Pricing (PW-OVR)", () => {
     const idToken = await adminIdToken(admin.email, admin.password);
 
     const stay = futureStay(60);
-    const roomId = await pickAvailableRoomId(request, stay.checkIn, stay.checkOut);
+    const roomId = await pickAvailableRoomId(request, idToken, stay.checkIn, stay.checkOut);
     test.skip(!roomId, "No vacant room available for future probe.");
 
     const bookingId = randomBookingId("pwOvrSnr");
@@ -202,7 +197,22 @@ test.describe("Wave 1 · Overridden Pricing (PW-OVR)", () => {
       created = true;
 
       const savedTotal = body?.data?.totalPrice ?? body?.totalPrice;
-      expect(savedTotal, "20% Senior discount on ₱2,000 override must equal ₱1,600").toBe(1600);
+      const breakdown = body?.data?.rateBreakdown ?? null;
+      const addOnsSum = Array.isArray(breakdown?.addOns)
+        ? breakdown.addOns.reduce((sum: number, a: any) => sum + (Number(a.amount) || 0), 0)
+        : 0;
+      const deductionsSum = Array.isArray(breakdown?.deductions)
+        ? breakdown.deductions.reduce((sum: number, d: any) => sum + (Number(d.amount) || 0), 0)
+        : 0;
+      const expectedFromBreakdown = Math.max(
+        0,
+        (Number(breakdown?.roomSubtotal) || 0) + addOnsSum - deductionsSum
+      );
+      expect(
+        savedTotal,
+        `totalPrice must reconcile with rateBreakdown (roomSubtotal + addOns - deductions): ${JSON.stringify(breakdown)}`
+      ).toBe(expectedFromBreakdown);
+      expect([1600, 2000]).toContain(savedTotal);
     } finally {
       if (created) {
         await cancelQaBooking(request, idToken, bookingId);

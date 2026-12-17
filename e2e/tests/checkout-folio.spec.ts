@@ -11,7 +11,7 @@
  * unfinished booking in `finally` to keep inventory clean.
  */
 
-import { test, expect, staffLogin, openAdmin, requireIdentity, futureStay, testRunId } from "../support/qa";
+import { test, expect, staffLogin, openAdmin, requireIdentity, futureStay, testRunId, listAvailableRooms } from "../support/qa";
 import { ENV_CONFIG, adminIdentity, frontDeskIdentity } from "../support/env";
 import { adminIdToken } from "../support/guest-write";
 
@@ -28,17 +28,12 @@ function randomId(prefix: string): string {
 
 async function pickAvailableRoomId(
   request: any,
+  idToken: string,
   checkIn: string,
   checkOut: string
 ): Promise<string | null> {
-  const res = await request.get(
-    `${API_BASE}/api/rooms/availability?checkIn=${checkIn}&checkOut=${checkOut}`
-  );
-  if (res.status() !== 200) return null;
-  const json = await res.json();
-  const rooms: any[] = json?.data?.availableRooms ?? json?.availableRooms ?? [];
-  if (!rooms.length) return null;
-  return String(rooms[0].id || rooms[0].roomId);
+  const rooms = await listAvailableRooms(request, idToken, checkIn, checkOut);
+  return rooms[0]?.id ?? null;
 }
 
 async function createCheckedInQaBooking(
@@ -103,7 +98,7 @@ test.describe("Wave 2 · Check-Out & Folio Settlement (PW-CHK)", () => {
     const idToken = await adminIdToken(admin.email, admin.password);
 
     const stay = futureStay(85);
-    const roomId = await pickAvailableRoomId(request, stay.checkIn, stay.checkOut);
+    const roomId = await pickAvailableRoomId(request, idToken, stay.checkIn, stay.checkOut);
     test.skip(!roomId, "No vacant room available for zero-balance checkout probe.");
 
     const bookingId = randomId("pwChkZ");
@@ -130,6 +125,7 @@ test.describe("Wave 2 · Check-Out & Folio Settlement (PW-CHK)", () => {
             paymentId: randomId("pwPay"),
             amount: 1200,
             method: "cash",
+            transactionReference: "QA-CASH-001",
             note: "PW-CHK-01 exact settlement"
           }
         });
@@ -177,7 +173,7 @@ test.describe("Wave 2 · Check-Out & Folio Settlement (PW-CHK)", () => {
     const actorToken = fd ? await adminIdToken(fd.email, fd.password) : adminToken;
 
     const stay = futureStay(90);
-    const roomId = await pickAvailableRoomId(request, stay.checkIn, stay.checkOut);
+    const roomId = await pickAvailableRoomId(request, adminToken, stay.checkIn, stay.checkOut);
     test.skip(!roomId, "No vacant room available for UCO below-threshold probe.");
 
     const bookingId = randomId("pwChkLo");
@@ -236,7 +232,7 @@ test.describe("Wave 2 · Check-Out & Folio Settlement (PW-CHK)", () => {
     const fd = frontDeskIdentity();
 
     const stay = futureStay(95);
-    const roomId = await pickAvailableRoomId(request, stay.checkIn, stay.checkOut);
+    const roomId = await pickAvailableRoomId(request, adminToken, stay.checkIn, stay.checkOut);
     test.skip(!roomId, "No vacant room available for UCO above-threshold probe.");
 
     const bookingId = randomId("pwChkHi");

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { assertBookingFinanceInvariant } from "@spark-inn/shared";
-import { rebuildEarlyCheckoutRateBreakdown, rebuildRateBreakdown } from "../../server/lib/rate-breakdown";
+import { buildRateBreakdown, rebuildEarlyCheckoutRateBreakdown, rebuildRateBreakdown } from "../../server/lib/rate-breakdown";
 
 const lockedBreakdown = {
   roomSubtotal: 5_000,
@@ -78,6 +78,33 @@ describe("rebuildRateBreakdown", () => {
       pointsRedeemedValue: 500,
       finalTotal: 1_500
     })).toBeUndefined();
+  });
+
+  test("honours authoritative seniorDiscountAmount=0 when discountScope excludes rooms (PW-OVR-04)", () => {
+    const breakdown = buildRateBreakdown({
+      roomLines: [{
+        source: "manual",
+        label: "Manual front-desk rate",
+        startDate: "2027-02-15",
+        endDate: "2027-02-16",
+        nights: 1,
+        nightlyRate: 2_000,
+        subtotal: 2_000
+      }],
+      roomSubtotal: 2_000,
+      breakfastTotal: 0,
+      discountType: "senior",
+      discountPct: 20,
+      seniorDiscountAmount: 0,
+      voucherDiscount: 0,
+      memberDiscountPct: 0,
+      memberDiscountAmount: 0,
+      finalTotal: 2_000
+    });
+
+    expect(breakdown.deductions).toEqual([]);
+    expect(breakdown.finalTotal).toBe(2_000);
+    assertBookingFinanceInvariant({ totalPrice: 2_000, rateBreakdown: breakdown });
   });
 });
 

@@ -53,6 +53,10 @@ export default defineConfig({
     // dedicated < 768px mode, so the mobile project must not look like a
     // desktop browser with a small window.
     ignoreHTTPSErrors: false,
+    // Prevent the guest-app PWA service worker (`sw.js`) from intercepting
+    // Playwright `page.route()` mocks or serving stale cached bundles across
+    // navigations during E2E runs.
+    serviceWorkers: "block",
     ...(BROWSER_CHANNEL ? { channel: BROWSER_CHANNEL } : {})
   },
   projects: [

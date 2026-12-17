@@ -1373,21 +1373,35 @@ export interface ReservationActualDateRange {
  * (the caller is responsible for the empty-list case —
  * a reservation always has at least 1 child in MRB-04+).
  */
+function toValidDateMs(value: unknown): number {
+  if (value instanceof Date) return value.getTime();
+  if (value && typeof value === "object" && typeof (value as { toDate?: unknown }).toDate === "function") {
+    return (value as { toDate: () => Date }).toDate().getTime();
+  }
+  if (value && typeof value === "object" && typeof (value as { seconds?: unknown }).seconds === "number") {
+    return (value as { seconds: number }).seconds * 1000;
+  }
+  if (typeof value === "string" || typeof value === "number") {
+    return new Date(value).getTime();
+  }
+  return Number.NaN;
+}
+
 export function computeReservationActualDateRange(
-  headerCheckIn: Date | string,
-  headerCheckOut: Date | string,
+  headerCheckIn: Date | string | { toDate?: () => Date; seconds?: number },
+  headerCheckOut: Date | string | { toDate?: () => Date; seconds?: number },
   children: ReadonlyArray<ReservationChildDateInput>
 ): ReservationActualDateRange | null {
   if (children.length === 0) return null;
-  const headerIn = new Date(headerCheckIn).getTime();
-  const headerOut = new Date(headerCheckOut).getTime();
+  const headerIn = toValidDateMs(headerCheckIn);
+  const headerOut = toValidDateMs(headerCheckOut);
   if (!Number.isFinite(headerIn) || !Number.isFinite(headerOut)) return null;
   let earliest = new Date(headerIn);
   let latest = new Date(headerOut);
   let isDivergent = false;
   for (const child of children) {
-    const childIn = new Date(child.checkIn).getTime();
-    const childOut = new Date(child.checkOut).getTime();
+    const childIn = toValidDateMs(child.checkIn);
+    const childOut = toValidDateMs(child.checkOut);
     if (!Number.isFinite(childIn) || !Number.isFinite(childOut)) continue;
     if (childIn < earliest.getTime()) earliest = new Date(childIn);
     if (childOut > latest.getTime()) latest = new Date(childOut);
