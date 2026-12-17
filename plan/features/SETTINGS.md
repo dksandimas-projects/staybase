@@ -89,7 +89,7 @@ Before OCT-M1 the hotel-wide switch was a bare `useState(true)` — no Firestore
 
 ### 6. Email & Notifications
 - From address & notification emails.
-- Preview catalog for all 22 transactional email templates.
+- Preview catalog and instant-save automatic sending switches for all 25 transactional email templates (`settings/emailTriggers.triggers`), including a **Disable all optional emails** master toggle that pauses/re-enables all 23 optional templates in one click while keeping the 2 required templates (`booking-confirmed`, `spark-rewards-email-verification`) locked ON.
 
 ### 7. Intercom Quick Requests & Operations
 - Configurable quick request items for in-room QR chat (`/intercom/{roomId}`).

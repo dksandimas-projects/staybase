@@ -3,10 +3,13 @@ import {
   EMAIL_TRIGGER_ACTIONS,
   EMAIL_TRIGGER_GROUPS,
   LOCKED_EMAIL_TRIGGERS,
+  areAllOptionalEmailTriggersDisabled,
   countActiveEmailTriggers,
+  countOptionalEmailTriggers,
   isEmailTriggerEnabled,
   isLockedEmailTrigger,
-  normalizeEmailTriggersMap
+  normalizeEmailTriggersMap,
+  setAllOptionalEmailTriggers
 } from "../utils/emailTriggers";
 
 describe("emailTriggers shared catalog & helpers", () => {
@@ -56,5 +59,26 @@ describe("emailTriggers shared catalog & helpers", () => {
     expect(normalized["staff-new-booking"]).toBe(false);
     expect(normalized["booking-confirmed"]).toBe(true);
     expect(countActiveEmailTriggers(normalized)).toEqual({ active: 23, total: 25 });
+  });
+
+  it("bulk-disables all optional triggers while keeping locked/required triggers enabled", () => {
+    const disabledMap = setAllOptionalEmailTriggers(false);
+    expect(areAllOptionalEmailTriggersDisabled(disabledMap)).toBe(true);
+    expect(countOptionalEmailTriggers(disabledMap)).toEqual({ active: 0, total: 23, required: 2 });
+    expect(countActiveEmailTriggers(disabledMap)).toEqual({ active: 2, total: 25 });
+    for (const action of EMAIL_TRIGGER_ACTIONS) {
+      expect(disabledMap[action]).toBe(LOCKED_EMAIL_TRIGGERS.has(action));
+    }
+  });
+
+  it("bulk-enables all optional triggers and detects partial/enabled states", () => {
+    const enabledMap = setAllOptionalEmailTriggers(true);
+    expect(areAllOptionalEmailTriggersDisabled(enabledMap)).toBe(false);
+    expect(countOptionalEmailTriggers(enabledMap)).toEqual({ active: 23, total: 23, required: 2 });
+    expect(countActiveEmailTriggers(enabledMap)).toEqual({ active: 25, total: 25 });
+
+    const oneEnabled = { ...setAllOptionalEmailTriggers(false), "booking-submitted": true };
+    expect(areAllOptionalEmailTriggersDisabled(oneEnabled)).toBe(false);
+    expect(countOptionalEmailTriggers(oneEnabled)).toEqual({ active: 1, total: 23, required: 2 });
   });
 });

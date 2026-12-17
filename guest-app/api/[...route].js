@@ -144094,7 +144094,7 @@ var VERSION2;
 var init_VERSION = __esm({
   "../shared/VERSION.ts"() {
     "use strict";
-    VERSION2 = "2.88.0";
+    VERSION2 = "2.89.0";
   }
 });
 
@@ -155016,6 +155016,27 @@ function countActiveEmailTriggers(triggersMap) {
   const active = EMAIL_TRIGGER_ACTIONS.filter((action) => normalized[action]).length;
   return { active, total };
 }
+function countOptionalEmailTriggers(triggersMap) {
+  const normalized = normalizeEmailTriggersMap(triggersMap);
+  const optionalActions = EMAIL_TRIGGER_ACTIONS.filter((action) => !LOCKED_EMAIL_TRIGGERS.has(action));
+  const active = optionalActions.filter((action) => normalized[action]).length;
+  return {
+    active,
+    total: optionalActions.length,
+    required: EMAIL_TRIGGER_ACTIONS.length - optionalActions.length
+  };
+}
+function areAllOptionalEmailTriggersDisabled(triggersMap) {
+  const { active } = countOptionalEmailTriggers(triggersMap);
+  return active === 0;
+}
+function setAllOptionalEmailTriggers(enabled) {
+  const result = {};
+  for (const action of EMAIL_TRIGGER_ACTIONS) {
+    result[action] = LOCKED_EMAIL_TRIGGERS.has(action) ? true : enabled;
+  }
+  return result;
+}
 var LOCKED_EMAIL_TRIGGERS, EMAIL_TRIGGER_GROUPS, EMAIL_TRIGGER_ACTIONS;
 var init_emailTriggers = __esm({
   "../shared/utils/emailTriggers.ts"() {
@@ -155424,6 +155445,7 @@ __export(shared_exports, {
   applyComplimentaryBreakfastQuota: () => applyComplimentaryBreakfastQuota,
   applyRoomTypeDefaults: () => applyRoomTypeDefaults,
   applyVoucherDiscount: () => applyVoucherDiscount,
+  areAllOptionalEmailTriggersDisabled: () => areAllOptionalEmailTriggersDisabled,
   assertBookingFinanceInvariant: () => assertBookingFinanceInvariant,
   assertBookingRevenueAllocationInvariant: () => assertBookingRevenueAllocationInvariant,
   assertRevenueFinanceInvariant: () => assertRevenueFinanceInvariant,
@@ -155487,6 +155509,7 @@ __export(shared_exports, {
   computeServerFolioTotals: () => computeServerFolioTotals,
   countActiveEmailTriggers: () => countActiveEmailTriggers,
   countExtraBedsInUse: () => countExtraBedsInUse,
+  countOptionalEmailTriggers: () => countOptionalEmailTriggers,
   countOtherAddOnDraftSelections: () => countOtherAddOnDraftSelections,
   createCancellationPolicySnapshot: () => createCancellationPolicySnapshot,
   createFailureBackoffState: () => createFailureBackoffState,
@@ -155653,6 +155676,7 @@ __export(shared_exports, {
   selectHomepageBannerPromotion: () => selectHomepageBannerPromotion,
   selectUpcomingAddOnPrepItems: () => selectUpcomingAddOnPrepItems,
   serviceDateFromSlotKey: () => serviceDateFromSlotKey,
+  setAllOptionalEmailTriggers: () => setAllOptionalEmailTriggers,
   shouldAutoCancelSelection: () => shouldAutoCancelSelection,
   slideInBottom: () => slideInBottom,
   slideInLeft: () => slideInLeft,

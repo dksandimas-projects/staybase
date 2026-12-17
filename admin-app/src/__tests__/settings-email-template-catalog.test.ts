@@ -35,6 +35,8 @@ describe("Settings email-template catalog", () => {
   it("groups the expanded catalog, keeps preview controls touch accessible, and wires toggles + locks", () => {
     expect(settingsSrc).toContain("EMAIL_TRIGGER_GROUPS");
     expect(settingsSrc).toContain("handleEmailTriggerToggle");
+    expect(settingsSrc).toContain("handleToggleAllOptionalEmails");
+    expect(settingsSrc).toContain("Disable all optional emails");
     expect(settingsSrc).toContain('role="switch"');
     expect(settingsSrc).toContain("Required");
     expect(settingsSrc).toContain('targetId: "emailTriggers"');
