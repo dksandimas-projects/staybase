@@ -129,7 +129,7 @@ describe("ETT-01 email trigger toggles", () => {
     expect(resend.emails.send).not.toHaveBeenCalled();
   });
 
-  test("never suppresses locked triggers even if stored as false", async () => {
+  test("suppresses required triggers when explicitly disabled (e.g. for testing)", async () => {
     mockEmailTriggersDoc = {
       exists: true,
       data: () => ({
@@ -146,7 +146,7 @@ describe("ETT-01 email trigger toggles", () => {
       email: "maria@example.test",
       verificationLink: "https://example.test/verify"
     });
-    expect(resend.emails.send).toHaveBeenCalledTimes(2);
+    expect(resend.emails.send).not.toHaveBeenCalled();
   });
 
   test("cron checkin-reminder skips cleanly when disabled", async () => {

@@ -129,13 +129,13 @@ import {
   // accept.
   buildAuditEntry,
   EMAIL_TRIGGER_GROUPS,
-  areAllOptionalEmailTriggersDisabled,
+  areAllEmailTriggersDisabled,
   countActiveEmailTriggers,
-  countOptionalEmailTriggers,
   isEmailTriggerEnabled,
   isLockedEmailTrigger,
+  isRequiredEmailTrigger,
   normalizeEmailTriggersMap,
-  setAllOptionalEmailTriggers,
+  setAllEmailTriggers,
   type EmailTriggerAction,
   type EmailTriggerCatalogItem,
   type EmailTriggersMap
@@ -5017,11 +5017,11 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
     setEmailTriggerToggleError(`Failed to save "${item.label}". The previous setting is still in effect.`);
   };
 
-  const handleToggleAllOptionalEmails = async (disableAll: boolean) => {
+  const handleToggleAllEmails = async (disableAll: boolean) => {
     if (savingEmailTrigger !== null) return;
     setEmailTriggerToggleError("");
     const previousMap = normalizeEmailTriggersMap(localEmailTriggers);
-    const nextMap = setAllOptionalEmailTriggers(!disableAll);
+    const nextMap = setAllEmailTriggers(!disableAll);
 
     const beforeDiff: Record<string, boolean> = {};
     const afterDiff: Record<string, boolean> = {};
@@ -5045,12 +5045,15 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
     setSavingEmailTrigger(null);
 
     if (saved) {
-      const { total: optionalTotal, required: requiredTotal } = countOptionalEmailTriggers(nextMap);
-      toast.success(
-        disableAll
-          ? `All ${optionalTotal} optional automatic emails disabled (${requiredTotal} required stay on)`
-          : `All ${optionalTotal} optional automatic emails enabled`
-      );
+      const { total } = countActiveEmailTriggers(nextMap);
+      if (disableAll) {
+        toast.warning(
+          `All ${total} automatic emails disabled`,
+          "Remember to turn them back on after testing."
+        );
+      } else {
+        toast.success(`All ${total} automatic emails enabled`);
+      }
       try {
         const entry = buildAuditEntry({
           action: "settings.update",
@@ -5077,8 +5080,8 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
     setLocalEmailTriggers(previousMap);
     setEmailTriggerToggleError(
       disableAll
-        ? "Failed to disable all optional emails. The previous settings are still in effect."
-        : "Failed to enable all optional emails. The previous settings are still in effect."
+        ? "Failed to disable all automatic emails. The previous settings are still in effect."
+        : "Failed to enable all automatic emails. The previous settings are still in effect."
     );
   };
 
@@ -9714,7 +9717,7 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                       <div>
                         <h4 className="text-[10px] font-bold uppercase tracking-wider text-gray-400">Transactional Email Triggers</h4>
                         <p className="mt-1 text-[10px] leading-relaxed text-gray-500">
-                          Changes take effect immediately when you flip a switch. Required templates stay on, and manual resends from a booking drawer still send even if automatic sending is off.
+                          Changes take effect immediately when you flip a switch. Manual resends from a booking drawer still send even if automatic sending is off.
                         </p>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
@@ -9736,57 +9739,57 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                   </p>
                 )}
                 {(() => {
-                  const allOptionalDisabled = areAllOptionalEmailTriggersDisabled(localEmailTriggers);
-                  const { active: optionalActive, total: optionalTotal, required: requiredTotal } = countOptionalEmailTriggers(localEmailTriggers);
+                  const allDisabled = areAllEmailTriggersDisabled(localEmailTriggers);
+                  const { active, total } = countActiveEmailTriggers(localEmailTriggers);
                   const isBulkSaving = savingEmailTrigger === "all";
                   return (
                     <div
                       className={`mb-5 flex flex-col gap-3 rounded-xl border p-4 shadow-sm transition sm:flex-row sm:items-center sm:justify-between ${
-                        allOptionalDisabled
+                        allDisabled
                           ? "border-amber-200 bg-amber-50/70"
                           : "border-gray-200 bg-white"
                       }`}
                     >
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <p className="text-xs font-bold text-gray-900">Disable all optional emails</p>
+                          <p className="text-xs font-bold text-gray-900">Disable all automatic emails</p>
                           <span
                             className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                              allOptionalDisabled
+                              allDisabled
                                 ? "bg-amber-100 text-amber-800"
                                 : "bg-gray-100 text-gray-600"
                             }`}
                           >
-                            {allOptionalDisabled
-                              ? `All ${optionalTotal} optional paused`
-                              : `${optionalActive} of ${optionalTotal} optional active`}
+                            {allDisabled
+                              ? `All ${total} paused`
+                              : `${active} of ${total} active`}
                           </span>
                         </div>
                         <p className="mt-1 max-w-2xl text-[10px] leading-relaxed text-gray-600">
-                          Turn on to pause automatic sending for all {optionalTotal} optional templates at once. The {requiredTotal} required templates (Booking Confirmed and Rewards Email Verification) always stay on, and manual resends from a booking drawer still work.
+                          Turn on to pause automatic sending for all {total} templates at once, including required templates (Booking Confirmed and Rewards Email Verification). Useful during testing — remember to turn back off for live operations. Manual resends from a booking drawer still work.
                         </p>
                       </div>
                       <button
                         type="button"
                         role="switch"
-                        aria-checked={allOptionalDisabled}
+                        aria-checked={allDisabled}
                         aria-label={
-                          allOptionalDisabled
-                            ? "Re-enable all optional automatic emails"
-                            : "Disable all optional automatic emails except required"
+                          allDisabled
+                            ? "Re-enable all automatic emails"
+                            : "Disable all automatic emails"
                         }
                         disabled={isBulkSaving || savingEmailTrigger !== null}
-                        onClick={() => void handleToggleAllOptionalEmails(!allOptionalDisabled)}
+                        onClick={() => void handleToggleAllEmails(!allDisabled)}
                         className="inline-flex h-11 w-12 shrink-0 items-center justify-center rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-60"
                       >
                         <span
                           className={`block h-6 w-11 rounded-full p-0.5 transition ${
-                            allOptionalDisabled ? "bg-primary" : "bg-gray-300"
+                            allDisabled ? "bg-primary" : "bg-gray-300"
                           }`}
                         >
                           <span
                             className={`block h-5 w-5 rounded-full bg-white shadow-sm transition ${
-                              allOptionalDisabled ? "translate-x-5" : "translate-x-0"
+                              allDisabled ? "translate-x-5" : "translate-x-0"
                             }`}
                           />
                         </span>
@@ -9807,6 +9810,7 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                         {group.triggers.map((trigger) => {
                           const enabled = isEmailTriggerEnabled(localEmailTriggers, trigger.action);
                           const locked = Boolean(trigger.locked || isLockedEmailTrigger(trigger.action));
+                          const required = Boolean(trigger.required || isRequiredEmailTrigger(trigger.action));
                           const isSaving = savingEmailTrigger === trigger.action;
 
                           return (
@@ -9817,9 +9821,21 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                               }`}
                             >
                               <div className="min-w-0 flex-1">
-                                <div className="flex items-center gap-2">
+                                <div className="flex flex-wrap items-center gap-1.5">
                                   <span className={`h-2 w-2 shrink-0 rounded-full ${enabled ? "bg-green-500" : "bg-gray-300"}`} />
                                   <span className="text-xs font-bold text-gray-800">{trigger.label}</span>
+                                  {required && (
+                                    <span
+                                      title={trigger.requiredReason || "Required email template"}
+                                      className={`inline-flex items-center rounded-full px-2 py-0.5 text-[9px] font-bold ${
+                                        enabled
+                                          ? "bg-gray-100 text-gray-600"
+                                          : "bg-amber-100 text-amber-800"
+                                      }`}
+                                    >
+                                      Required
+                                    </span>
+                                  )}
                                 </div>
                                 <p className="mt-1 text-[10px] leading-relaxed text-gray-500">{trigger.description}</p>
                                 {!enabled && trigger.offWarning && (

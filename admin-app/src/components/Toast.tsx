@@ -76,22 +76,27 @@ const variantStyles: Record<ToastVariant, { bg: string; border: string; icon: Lu
 function ToastView({ toast, onDismiss }: { toast: ToastItem; onDismiss: () => void }) {
   const style = variantStyles[toast.variant];
   const Icon = style.icon;
+  const hasMessage = Boolean(toast.message);
   return (
     <div
       role={toast.variant === "error" ? "alert" : "status"}
       aria-live={toast.variant === "error" ? "assertive" : "polite"}
-      className={`pointer-events-auto flex w-full max-w-sm items-start gap-3 rounded-card border ${style.border} ${style.bg} p-4 shadow-lg`}
+      className={`pointer-events-auto flex w-full max-w-sm gap-3 rounded-card border ${style.border} ${style.bg} ${
+        hasMessage ? "items-start py-3 pl-4 pr-2" : "items-center py-2 pl-4 pr-2"
+      } shadow-lg`}
     >
-      <Icon size={18} className={`mt-0.5 shrink-0 ${style.iconColor}`} aria-hidden="true" />
+      <Icon size={18} className={`${hasMessage ? "mt-0.5 " : ""}shrink-0 ${style.iconColor}`} aria-hidden="true" />
       <div className="min-w-0 flex-1">
-        <p className="text-sm font-semibold text-gray-900">{toast.title}</p>
-        {toast.message ? <p className="mt-1 text-xs leading-relaxed text-gray-700">{toast.message}</p> : null}
+        <p className="text-sm font-semibold leading-snug text-gray-900">{toast.title}</p>
+        {hasMessage ? <p className="mt-1 text-xs leading-relaxed text-gray-700">{toast.message}</p> : null}
       </div>
       <button
         type="button"
         onClick={onDismiss}
         aria-label="Dismiss notification"
-        className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-gray-500 hover:bg-white/60"
+        className={`flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-gray-500 hover:bg-white/60 ${
+          hasMessage ? "-my-2" : ""
+        }`}
       >
         <X size={16} aria-hidden="true" />
       </button>
