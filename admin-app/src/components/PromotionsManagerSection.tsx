@@ -542,8 +542,12 @@ export function PromotionsManagerSection() {
                 <input type="file" accept="image/*" onChange={handlePosterFile} className="hidden" disabled={isUploadingPoster} />
               </label>
               {form.posterImageUrl && (
-                <div className="flex items-center gap-2">
-                  <img src={form.posterImageUrl} alt="Promo poster" className="h-11 w-16 rounded object-cover border border-gray-200" />
+                <div className="flex items-center gap-2.5">
+                  <img
+                    src={form.posterImageUrl}
+                    alt="Promo poster"
+                    className="h-16 w-auto max-w-[120px] rounded-lg border border-gray-200 bg-gray-50 object-contain"
+                  />
                   <button
                     type="button"
                     onClick={() => setForm((prev) => ({ ...prev, posterImageUrl: "" }))}

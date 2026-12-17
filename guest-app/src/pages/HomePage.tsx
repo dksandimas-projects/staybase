@@ -1,4 +1,4 @@
-import { BedDouble, Car, ChevronDown, Coffee, Gift, MapPin, Minus, Palmtree, Plus, Search, Sparkles, Star, Users, Wifi } from "lucide-react";
+import { BedDouble, Car, ChevronDown, Coffee, Gift, MapPin, Maximize2, Minus, Palmtree, Plus, Search, Sparkles, Star, Users, Wifi, X } from "lucide-react";
 import { motion, useReducedMotion } from "framer-motion";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -77,6 +77,7 @@ export function HomePage() {
   // dismissal (mirrors the Navbar dropdown pattern at
   // `Navbar.tsx:65-75`).
   const [popoverOpen, setPopoverOpen] = useState(false);
+  const [posterLightboxOpen, setPosterLightboxOpen] = useState(false);
   const popoverRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -214,6 +215,15 @@ export function HomePage() {
         whileInView: "visible",
         viewport: { once: true, margin: "-80px" }
       };
+
+  useEffect(() => {
+    if (!posterLightboxOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setPosterLightboxOpen(false);
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [posterLightboxOpen]);
 
   return (
     <main className="min-h-screen bg-white font-body text-gray-900">
@@ -435,12 +445,23 @@ export function HomePage() {
           <div className="overflow-hidden rounded-card bg-white shadow-sm ring-1 ring-primary/20">
             <div className="grid lg:grid-cols-12">
               {bannerPromo.posterImageUrl && (
-                <div className="lg:col-span-5">
-                  <img
-                    src={bannerPromo.posterImageUrl}
-                    alt={bannerPromo.name}
-                    className="h-full min-h-[240px] max-h-[380px] w-full object-cover"
-                  />
+                <div className="flex items-center justify-center bg-gray-50/80 p-3 sm:p-4 lg:col-span-5">
+                  <button
+                    type="button"
+                    onClick={() => setPosterLightboxOpen(true)}
+                    aria-label={`View full ${bannerPromo.name} poster`}
+                    className="group relative block w-full overflow-hidden rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  >
+                    <img
+                      src={bannerPromo.posterImageUrl}
+                      alt={bannerPromo.name}
+                      className="mx-auto h-auto max-h-[540px] w-full object-contain transition duration-300 group-hover:scale-[1.01]"
+                    />
+                    <span className="pointer-events-none absolute bottom-2.5 right-2.5 inline-flex items-center gap-1 rounded-full bg-gray-950/75 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur-sm opacity-90 transition group-hover:opacity-100">
+                      <Maximize2 size={12} />
+                      View full poster
+                    </span>
+                  </button>
                 </div>
               )}
               <div className={`flex flex-col justify-center p-6 sm:p-8 space-y-4 ${bannerPromo.posterImageUrl ? "lg:col-span-7" : "lg:col-span-12"}`}>
@@ -509,6 +530,30 @@ export function HomePage() {
               </div>
             </div>
           </div>
+          {posterLightboxOpen && bannerPromo.posterImageUrl && (
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label={`${bannerPromo.name} poster`}
+              className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+              onClick={() => setPosterLightboxOpen(false)}
+            >
+              <button
+                type="button"
+                onClick={() => setPosterLightboxOpen(false)}
+                aria-label="Close poster preview"
+                className="fixed right-4 top-4 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full bg-white/15 text-white transition hover:bg-white/25 focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
+              >
+                <X size={22} />
+              </button>
+              <img
+                src={bannerPromo.posterImageUrl}
+                alt={bannerPromo.name}
+                onClick={(e) => e.stopPropagation()}
+                className="max-h-[90vh] max-w-[92vw] rounded-lg object-contain shadow-2xl"
+              />
+            </div>
+          )}
         </section>
       )}
 
