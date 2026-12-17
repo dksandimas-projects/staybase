@@ -15,6 +15,7 @@ import { toDateOrNull, getManilaDateInfo, generateLookupToken, RESERVATION_REF_R
 import { resolveHotelContact, interpolateHotelTimes, type HotelContact, type EmailTriggerAction } from "@spark-inn/shared";
 import { loadHotelContact, loadHotelTimes, loadEmailReplyTo } from "../lib/hotelContact";
 import { isEmailTriggerEnabledServer, type EmailTriggerGateOptions } from "../lib/emailTriggers";
+import { loadOutboundEmailsEnabled } from "../lib/outboundEmail-settings";
 import { resolveStaffDisplayName } from "../lib/staffNames";
 // Per BF-42 (booking-flow audit 2026-06-26): the
 // `getManilaDateInfo()` helper was duplicated in 5 server-side
@@ -1147,9 +1148,18 @@ async function sendEmail(
   // instead of being cleanly skipped. The `@example.invalid`
   // match is preserved for backward compat with any test fixtures
   // that pre-date the audit.
+  // QA / staging credit-saving switch: honours both Settings → Environment Testing
+  // (`settings/hotelConfig.outboundEmailsEnabled === false`) and the
+  // `DISABLE_OUTBOUND_EMAILS=true` env override. Skips Resend cleanly without
+  // writing to `failed_emails` DLQ and never logs recipient PII.
+  if (!(await loadOutboundEmailsEnabled())) {
+    console.log("Skipping outbound email send (outbound emails disabled).");
+    return;
+  }
+
   const trimmed = typeof to === "string" ? to.trim().toLowerCase() : "";
   if (trimmed.endsWith("@example.invalid") || trimmed.endsWith("@invalid")) {
-    console.log(`Skipping email send to placeholder address: ${to}`);
+    console.log("Skipping email send to placeholder address.");
     return;
   }
   // ETR-22.10: prepend the environment subject prefix when

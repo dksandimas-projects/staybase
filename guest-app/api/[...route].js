@@ -230898,6 +230898,54 @@ var init_emailTriggers2 = __esm({
   }
 });
 
+// server/lib/outboundEmail-settings.ts
+function logStateOnce(enabled) {
+  if (lastLoggedEnabled === enabled) return;
+  lastLoggedEnabled = enabled;
+  if (!enabled) {
+    console.warn(
+      "\u26A0\uFE0F Outbound emails are DISABLED (settings/hotelConfig.outboundEmailsEnabled === false). Resend calls will be skipped."
+    );
+  }
+}
+async function loadOutboundEmailsEnabled() {
+  if (process.env.DISABLE_OUTBOUND_EMAILS === "true") {
+    return false;
+  }
+  const now = Date.now();
+  if (cachedEnabled !== null && now - cachedAt3 < CACHE_TTL_MS3) {
+    return cachedEnabled;
+  }
+  let enabled = true;
+  try {
+    const snap = await adminDb.collection("settings").doc("hotelConfig").get();
+    if (snap.exists && snap.data()?.outboundEmailsEnabled === false) {
+      enabled = false;
+    }
+  } catch (err) {
+    console.error(
+      "Failed to read settings/hotelConfig.outboundEmailsEnabled; keeping outbound emails enabled:",
+      err
+    );
+    enabled = true;
+  }
+  cachedEnabled = enabled;
+  cachedAt3 = Date.now();
+  logStateOnce(enabled);
+  return enabled;
+}
+var CACHE_TTL_MS3, cachedEnabled, cachedAt3, lastLoggedEnabled;
+var init_outboundEmail_settings = __esm({
+  "server/lib/outboundEmail-settings.ts"() {
+    "use strict";
+    init_firebase_admin();
+    CACHE_TTL_MS3 = 1e4;
+    cachedEnabled = null;
+    cachedAt3 = 0;
+    lastLoggedEnabled = null;
+  }
+});
+
 // server/lib/staffNames.ts
 async function resolveStaffDisplayName(uid) {
   if (!uid) return "";
@@ -231738,9 +231786,13 @@ function emailLayout(options) {
 </html>`;
 }
 async function sendEmail(to3, subject, html, attachments, banner) {
+  if (!await loadOutboundEmailsEnabled()) {
+    console.log("Skipping outbound email send (outbound emails disabled).");
+    return;
+  }
   const trimmed = typeof to3 === "string" ? to3.trim().toLowerCase() : "";
   if (trimmed.endsWith("@example.invalid") || trimmed.endsWith("@invalid")) {
-    console.log(`Skipping email send to placeholder address: ${to3}`);
+    console.log("Skipping email send to placeholder address.");
     return;
   }
   const prefix = subjectPrefix({
@@ -233429,6 +233481,7 @@ var init_email = __esm({
     init_shared();
     init_hotelContact2();
     init_emailTriggers2();
+    init_outboundEmail_settings();
     init_staffNames2();
     init_notifications();
     init_email_banner();
@@ -253616,13 +253669,13 @@ var acknowledgeBodySchema = external_exports.object({
   // to be future-proof.
   auditId: external_exports.string().trim().min(8).max(80)
 }).passthrough();
-var CACHE_TTL_MS3 = 3e4;
+var CACHE_TTL_MS4 = 3e4;
 var CACHE_MAX_ENTRIES = 64;
 var responseCache = /* @__PURE__ */ new Map();
 function cacheGet(date) {
   const entry = responseCache.get(date);
   if (!entry) return null;
-  if (Date.now() - entry.cachedAt > CACHE_TTL_MS3) {
+  if (Date.now() - entry.cachedAt > CACHE_TTL_MS4) {
     responseCache.delete(date);
     return null;
   }

@@ -1,4 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
+import { ENV_CONFIG, qaEnv } from "./support/env";
 
 /**
  * AI-BROWSER-QA (2026-10-23) — Playwright configuration.
@@ -23,8 +24,9 @@ import { defineConfig, devices } from "@playwright/test";
  *    gitignored and never committed. See `e2e/support/env.ts`.
  */
 
-const GUEST_BASE_URL = process.env.QA_GUEST_BASE_URL || "https://www.sparkinnbohol.com";
-const ADMIN_BASE_URL = process.env.QA_ADMIN_BASE_URL || "https://admin.sparkinnbohol.com";
+const GUEST_BASE_URL = ENV_CONFIG.guestBaseUrl;
+const ADMIN_BASE_URL = ENV_CONFIG.adminBaseUrl;
+const BROWSER_CHANNEL = qaEnv("QA_BROWSER_CHANNEL");
 
 export default defineConfig({
   testDir: "./tests",
@@ -50,7 +52,8 @@ export default defineConfig({
     // serves a mobile layout to narrow viewports and the admin app has a
     // dedicated < 768px mode, so the mobile project must not look like a
     // desktop browser with a small window.
-    ignoreHTTPSErrors: false
+    ignoreHTTPSErrors: false,
+    ...(BROWSER_CHANNEL ? { channel: BROWSER_CHANNEL } : {})
   },
   projects: [
     {
