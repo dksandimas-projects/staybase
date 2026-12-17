@@ -498,10 +498,18 @@ Subcollection: `members/{memberId}/pointsHistory/{historyId}` — append-only le
 
 | Field | Type | Notes |
 |---|---|---|
-| `type` | string | `"booking_created"` \| `"payment_uploaded"` \| `"booking_confirmed"` \| `"check_in"` \| `"check_out"` \| `"store_order"` |
+| `type` | string | `"booking_created"` \| `"payment_uploaded"` \| `"booking_confirmed"` \| `"check_in"` \| `"check_out"` \| `"store_order"` \| `"addon-prep"` |
 | `title` / `body` / `link` | string | Notification content & admin drawer deep-link |
 | `readBy` | map | Map of `staffUid` → `timestamp` for per-staff read tracking |
 | `createdAt` | timestamp | Server timestamp; pruned after 30 days by cron |
+
+---
+
+### Post-Launch Collections (2026-12)
+- `promotions/{id}` (staff read, admin write; snapshot `bookings.appliedPromotion`) → `plan/features/PROMOTIONS.md`
+- `bookingEditRequests/{id}` (staff read, Admin SDK write; voided payments `voided*`) → `plan/project/PAID-FEATURES-PLAN-2026-12.md`
+- `settings/emailTriggers` (staff read, admin write) → `plan/features/EMAIL-PDF-STORAGE.md`
+- Booking/Settings extensions (`otherAddOnPrep`, online booking & cancel switches, `maxTotalGuests`, breakfast quota) → `plan/features/ADDON-PREP.md`, `plan/project/PAID-FEATURES-PLAN-2026-12.md`
 
 ---
 

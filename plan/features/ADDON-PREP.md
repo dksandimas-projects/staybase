@@ -14,7 +14,7 @@ Non-breakfast add-ons (`addOns/{addOnId}` — e.g., airport transfers, seaport t
 Today, `admin-app/src/pages/DashboardPage.tsx` only reads `booking.otherAddOnTotal` for payment-verification totals — Front Desk and Admin staff have no homepage surface showing which add-ons are coming up, whether the previous shift already arranged them, or when a guest adds/cancels an add-on at short notice.
 
 This feature adds a **generic, add-on-agnostic** advance prep workflow:
-1. An **Upcoming Add-Ons to Prepare** widget on the Admin Dashboard homepage (`/`) with multi-day lookahead, a 3-state prep workflow (`To Prepare` → `Arranged` → `Done`), and a generic staff logistics note.
+1. An **Upcoming Add-Ons to Prepare** queue inside the Admin Dashboard Right Column's tabbed **Desk Queue** (`/`) with multi-day lookahead, a 3-state prep workflow (`To Prepare` → `Arranged` → `Done`), and a generic staff logistics note (hidden when `settings/hotelConfig.otherAddOnsEnabled === false`).
 2. Real-time **Notification Center** alerts (`type: "addon-prep"`) when a guest books, edits, or cancels an add-on (including high-priority alerts when an already-arranged add-on is removed or its booking is cancelled).
 
 Because hotels on the white-label platform can define any add-on in Settings, the workflow intentionally avoids hardcoded service-specific fields (such as flight numbers or driver names) and works automatically for every item in `addOns/{addOnId}` with zero extra catalog setup.
@@ -97,7 +97,7 @@ Additive sibling map keyed by `selectionKey` (`yyyy-mm-dd-{addOnId}`), mirroring
 ## UI & UX Checklist
 
 ### Admin Dashboard Homepage (`DashboardPage.tsx`)
-- [x] New **Upcoming Add-Ons to Prepare** widget in the daily operations band (sibling to **Today's Breakfast Prep**)
+- [x] **Upcoming Add-Ons to Prepare** tab inside the Right Column's unified tabbed **Desk Queue** (`dashboard-desk-queue`, consolidated 2026-12-17 in `bd17d3c`/`66b2746`; tab hidden when `settings/hotelConfig.otherAddOnsEnabled === false` per `2333947`)
 - [x] Header shows pending-prep count badge (count of `pending` items in the active window) + filter pills: **Today**, **Next 3 Days** (default), **Next 7 Days**
 - [x] Rows grouped by urgency bucket: **Today** (amber accent), **Tomorrow**, **Upcoming** — sorted by service date ascending, then room number
 - [x] Each row shows: service date badge, add-on name + quantity (e.g., `Airport Transfer × 2`), room number, guest name, booking ref (clickable to open booking drawer), status selector/cycle (`To Prepare` / `Arranged` / `Done`), inline `prepNote` preview + quick edit popover/inline input, and `by {updatedByName}` attribution when touched

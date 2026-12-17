@@ -125,37 +125,37 @@ Per `plan/features/BREAKFAST.md`, breakfast is a per-guest, per-date meal select
 - **Zero new Vercel functions.** Active public promotions are projected inside the existing `GET /api/public/hotel-config` response (`PublicHotelConfig.activePromotions: PublicPromotion[]`) via `guest-app/server/lib/publicHotelConfig.ts`.
 - **Public projection allow-list.** Only promotions where `status === "active"` and server today is within `[bookingStartDate, bookingEndDate]` (and `applicationMode === "auto"`, plus an optional `?promo=<slug>` lookup in Phase 2) are projected. Draft, paused, expired, and internal metadata (`createdBy`, `usageCount`) never reach the browser.
 - **Firestore rules (`firebase/firestore.rules`).** Add explicit match block for `promotions/{promotionId}`: `allow read: if isStaff(); allow create, update, delete: if isAdmin();`. Anonymous clients never read `promotions` directly.
-- **Storage rules.** `promotions/{promoId}/{fileName}`: public read (rendered on homepage/booking), admin-only write, image MIME + 5 MB size cap (same upload → repoint → delete order as `breakfast-meals/`).
-- **Server-side authority.** `/api/bookings/create` and `/api/bookings/walkin` independently evaluate active promotions against Firestore `promotions` + server clock in `config.timezone`, ignoring any client-supplied promo rate or complimentary flag.
-- **Request fingerprint.** Include `promotionId` in `reservationFingerprint` so a retry with a changed promo state conflicts cleanly instead of replaying stale pricing.
+- **Storage rules.** `promotions/{promoId}/{fileName}`: public read (rendered on homepage/booking), admin-only write, strict raster MIME allowlist (`image/jpeg`, `image/png`, `image/webp` — blocks `image/svg+xml`, hardened in `4cc46e7`) + 5 MB size cap (same upload → repoint → delete order as `breakfast-meals/`).
+- **Server-side authority & counter symmetry.** `/api/bookings/create` and `/api/bookings/walkin` independently evaluate active promotions against Firestore `promotions` + server clock in `config.timezone`, ignoring any client-supplied promo rate or complimentary flag. Transactional `usageCount` increments on create/walk-in and decrements on reservation cancel and hold expiry (`readPromotionReleases` / `applyPromotionReleases` in `voucherRelease.ts`, `4cc46e7`).
+- **Request fingerprint.** Include `promotionId` and `promoSlug` in `reservationFingerprint` so a retry with a changed promo state conflicts cleanly instead of replaying stale pricing.
 - **Audit trail (`ATR`).** Admin CRUD writes `promotions.create` / `promotions.update` / `promotions.delete` entries to `auditLogs` (no PII).
 
 ---
 
 ## UI Checklists
 
-### Admin App (`/rates` → Promotions Tab)
-- [ ] Admin-only tab inside `admin-app/src/pages/RatesPage.tsx` (Front Desk cannot create/edit/delete; Front Desk can view active promos and select them in walk-in creation).
-- [ ] Promotions list table / mobile cards showing: name, booking window, stay window, pricing summary, perks badge (`Breakfast for 2`), derived status badge (`Draft` / `Scheduled` / `Active` / `Paused` / `Ended`), and quick Pause/Activate toggle.
-- [ ] Create / Edit drawer with sections:
-  - [ ] Campaign Details: name, auto-generated editable slug, tagline, badge label, terms text, optional poster image upload, `showOnHomepage` toggle.
-  - [ ] Date Windows: Booking Start/End dates + Stay Start/End dates (validated with `isValidIsoDate`).
-  - [ ] Pricing: mode selector (`Fixed rate per room type` / `Percent off` / `Amount off`); when fixed, dynamically renders one input per active room type from `settings/hotelConfig.roomTypes[]` (never hardcoded); optional extra bed rate override.
-  - [ ] Perks: `Included breakfast guests per room` stepper (`0`–`10`).
-  - [ ] Rules & Precedence (all per-promo toggles): `Allow voucher stacking` (default off), `Allow Spark Rewards member discount` (default off), `Available for walk-in / front desk bookings` (default on), `Override seasonal rates` (default on), `Reprice if rescheduled outside stay window` (default on).
-- [ ] Duplicate action (clones an existing campaign as a new `draft` for fast seasonal reuse).
-- [ ] Single confirmation step for delete (blocked or soft-archived if referenced by existing bookings; deleting never mutates historical booking snapshots).
-- [ ] Rate Calendar (`RatesPage.tsx`) indicates active promo-affected cells distinctly from seasonal overrides.
-- [ ] Walk-in booking modal (`BookingsPage.tsx`) includes an optional "Apply Promotion" selector listing currently active promotions where `allowWalkIn === true`, previewing promo rates + complimentary breakfast slots.
-- [ ] Booking drawer + receipts/emails display the applied promotion badge and savings summary.
+### Admin App (`/rates?tab=promos` → Promotions & Vouchers Tab)
+- [x] Admin-only tab inside `admin-app/src/pages/RatesPage.tsx` (organized under **Promotions & Vouchers**, `db6c8d3`; Front Desk cannot create/edit/delete; Front Desk can view active promos and select them in walk-in creation).
+- [x] Promotions list table / mobile cards showing: name, booking window, stay window, pricing summary, perks badge (`Breakfast for 2`), derived status badge (`Draft` / `Scheduled` / `Active` / `Paused` / `Ended`), and quick Pause/Activate toggle.
+- [x] Create / Edit drawer with sections:
+  - [x] Campaign Details: name, auto-generated editable slug, tagline, badge label, terms text, optional poster image upload (uncropped preview + lightbox, `2c7acd1`), `showOnHomepage` toggle.
+  - [x] Date Windows: Booking Start/End dates + Stay Start/End dates (validated with `isValidIsoDate` in `shared/schemas/promotion.ts`, `4cc46e7`).
+  - [x] Pricing: mode selector (`Fixed rate per room type` / `Percent off` / `Amount off`); when fixed, dynamically renders one input per active room type from `settings/hotelConfig.roomTypes[]` (never hardcoded); optional extra bed rate override.
+  - [x] Perks: `Included breakfast guests per room` stepper (`0`–`10`).
+  - [x] Rules & Precedence (all per-promo toggles): `Allow voucher stacking` (default off), `Allow Spark Rewards member discount` (default off), `Available for walk-in / front desk bookings` (default on), `Override seasonal rates` (default on), `Reprice if rescheduled outside stay window` (default on).
+- [x] Duplicate action (clones an existing campaign as a new `draft` for fast seasonal reuse).
+- [x] Single confirmation step for delete (blocked or soft-archived if referenced by existing bookings; deleting never mutates historical booking snapshots).
+- [x] Rate Calendar (`RatesPage.tsx`) indicates active promo-affected cells distinctly from seasonal overrides.
+- [x] Walk-in booking modal (`BookingsPage.tsx`) includes an optional "Apply Promotion" selector listing currently active promotions where `allowWalkIn === true`, previewing promo rates + complimentary breakfast slots.
+- [x] Booking drawer + receipts/emails display the applied promotion badge and savings summary (`4cc46e7`).
 
 ### Guest App (`guest-app/`)
-- [ ] **Homepage (`HomePage.tsx`):** Promotional banner section (hidden when no active promo has `showOnHomepage: true`) showing uploaded poster image (or branded promo card), booking deadline pill (*"Book until Dec 31, 2026"*), stay window, room rate highlights, terms note, and single primary CTA (`config.colors.primary`) linking to `/book`.
-- [ ] **Rooms Page (`RoomsPage.tsx`):** Active auto-applied promos display strikethrough regular rate beside promo rate, promo badge, and *"Breakfast for 2 included"* pill when `includedBreakfastGuestsPerRoom > 0`.
-- [ ] **Booking Step 1 (`BookingPage.tsx`):** Evaluates guest's selected dates against `activePromotions`; shows strikethrough regular rate + promo rate + promo badge on qualifying room cards; renders mixed-rate breakdown if stay crosses `stayEndDate`.
-- [ ] **Booking Step 2 (`BookingPage.tsx`):** Marks the first `N` breakfast slots per room per morning as **"Included in Promo (₱0)"** and remaining guest slots at regular meal price.
-- [ ] **Booking Step 3 (`BookingPage.tsx`):** Shows promo rate lines in breakdown; hides/disables non-stackable voucher input and member discount with plain-language explanation; displays Senior/PWD "best-of-two" comparison when Senior/PWD is selected.
-- [ ] **Booking Step 4 & `/my-booking`:** Displays applied promotion label from server-persisted breakdown and respects complimentary breakfast slots on `/my-booking/breakfast`.
+- [x] **Homepage (`HomePage.tsx`):** Promotional banner section (hidden when no active promo has `showOnHomepage: true`) showing uploaded poster image uncropped with full-size lightbox preview (`2c7acd1`), booking deadline pill (*"Book until Dec 31, 2026"*), stay window, room rate highlights, terms note, and single primary CTA (`config.colors.primary`) linking to `/book`.
+- [x] **Rooms Page (`RoomsPage.tsx`):** Active auto-applied promos display strikethrough regular rate beside promo rate, promo badge, and *"Breakfast for 2 included"* pill when `includedBreakfastGuestsPerRoom > 0`.
+- [x] **Booking Step 1 (`BookingPage.tsx`):** Evaluates guest's selected dates against `activePromotions`; shows strikethrough regular rate + promo rate + promo badge on qualifying room cards; renders mixed-rate breakdown if stay crosses `stayEndDate`.
+- [x] **Booking Step 2 (`BookingPage.tsx`):** Marks the first `N` breakfast slots per room per morning as **"Included in Promo (₱0)"** and remaining guest slots at regular meal price.
+- [x] **Booking Step 3 (`BookingPage.tsx`):** Shows promo rate lines in breakdown; hides/disables non-stackable voucher input and member discount with plain-language explanation; displays Senior/PWD "best-of-two" comparison when Senior/PWD is selected.
+- [x] **Booking Step 4 & `/my-booking`:** Displays applied promotion label from server-persisted breakdown and respects complimentary breakfast slots on `/my-booking/breakfast`.
 
 ---
 

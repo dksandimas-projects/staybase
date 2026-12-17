@@ -9,8 +9,8 @@ Admin-only configuration hub at `/settings`. Organized into tabs covering hotel 
 
 To eliminate ambiguity between auto-saving switches and explicit-save forms across the 20 settings tabs:
 
-- **Operational kill-switches & asset uploaders save immediately** and display a consistent `Saves immediately` (`LiveSaveBadge`) pill on their card/section header (Other Add-Ons, In-Room Store enable switch, Email triggers, Intercom Guest Chat & Voice Calls, Cancellation self-cancel switch, Online Booking Availability, Environment Bot Protection, Branding hero/logo uploads, and SEO OG image upload). Instant-save cards are kept **outside** any `<form>` that has a bottom Save button.
-- **Form / copy / numeric sections use `SaveActionFooter`** (minimum 44px touch height, saving/saved/error inline status, and an amber `Unsaved changes` indicator whenever a section is dirty).
+- **Operational kill-switches & asset uploaders save immediately** and display a consistent `Saves immediately` (`LiveSaveBadge`) pill on their card/section header (Other Add-Ons, In-Room Store enable switch, Email triggers, Intercom Guest Chat & Voice Calls, Cancellation self-cancel switch, Online Booking Availability, Environment Bot Protection, Branding hero/logo uploads, and SEO OG image upload). Instant-save cards are kept **outside** any `<form>` that has a bottom Save button and emit toast feedback (`Toast`) on save (`7c1b7ab`).
+- **Form / copy / numeric sections use `SaveActionFooter`** (minimum 44px touch height, saving/saved/error inline status, and an amber `Unsaved changes` indicator whenever a section — including form-bound toggles — is dirty).
 - **Tab-switch guard:** Switching tabs while a form section on the current tab has unsaved edits opens an in-app confirmation `Modal` (*Stay on tab* / *Leave without saving*) instead of silently leaving edits unsubmitted.
 - **Legal Content separation:** Terms of Service (`POST /api/admin/update-terms`, auto-bumping consent version) lives in its own `<form>` card with `Save Terms (bumps version)` via `SaveActionFooter`, separated from Privacy Policy & House Rules (`Save Privacy Policy & House Rules`).
 - **In-Room Store switch parity:** The *Activate In-room Mini Bar Web Catalog* switch persists immediately on click (optimistic update + revert + inline error on failure), matching Intercom and Other Add-Ons.
@@ -21,12 +21,12 @@ To eliminate ambiguity between auto-saving switches and explicit-save forms acro
 
 ### 0. Sidebar grouping (SET-SBG-01, 2026-10-12)
 
-The settings hub grew to **19 tabs** by v2.3.0 (Hotel Info + Payment Methods + Booking Sources + Discounts + Staff Accounts + Email & Notifications + Intercom + Website Content & Room Types + Loyalty Rewards + Breakfast & Dining + Other Add-Ons + In-Room Store + SEO & Search + Legal Content + Environment Testing + Booking Preferences + Branding + Booking & Holds). The 19 flat tabs exceed the scan-without-thinking threshold, so the desktop sidebar collapses them into **5 stakeholder-oriented groups**:
+The settings hub grew to **20 tabs** (adding a dedicated **Cancellation Policy** tab on 2026-12-12, `e570935`), collapsed in the desktop sidebar into **5 stakeholder-oriented groups**:
 
 | Group | Tabs | Why |
 |---|---|---|
 | **Property** | Hotel Settings, Room Types, Branding | Identity & inventory. "What you are" + "what you sell." Branding sits here because it's tied to the hotel identity, not marketing. |
-| **Bookings & Revenue** | Booking Preferences, Booking Sources, Booking & Holds, Payment Methods, Discounts | The booking engine end-to-end — rules → sources → holds → money in → discounts. The section hotel staff touch daily. |
+| **Bookings & Revenue** | Booking Preferences, Booking Sources, Booking & Holds, Cancellation Policy, Payment Methods, Discounts | The booking engine end-to-end — rules → sources → holds → cancellation → money in → discounts. The section hotel staff touch daily. |
 | **Guest Experience** | Loyalty Rewards, Breakfast & Dining, Other Add-Ons, In-Room Store, Intercom | What a guest *uses during their stay*. Distinct from "how they got here." |
 | **Marketing & Reach** | Website Content, SEO & Search, Email Config | What brings them in pre-stay — website copy, discoverability, transactional emails. |
 | **Admin** | Staff Accounts, Legal Content, Environment Testing | Back-of-house — who works here, compliance text, the staging/QA tool. |
@@ -83,7 +83,7 @@ Before OCT-M1 the hotel-wide switch was a bare `useState(true)` — no Firestore
 - **Tax (VAT) Toggle (VAT-01):** Admin-only single boolean that gates the 12% BIR VAT breakdown across every product surface (Reports + XLSX export, admin booking drawer, admin print-to-PDF receipt, guest `/book` live preview, guest confirmation + lookup). Persists to `settings/hotelConfig.vatConfig = { enabled: boolean }` (default `{ enabled: true }` — BIR-compliant state; byte-equivalent hydration for legacy settings via `normalizeVatConfig` in `AdminContext`'s `onSnapshot` merge). When OFF, the entire VAT block disappears (no zero-line state) — the operator's published rate is the guest's net amount. The toggle is a permanent control whose state depends on the hotel's VAT-registration status (Philippine threshold: ₱3M annual gross sales); it is NOT time-bound (no "first year" logic). Surfaced to the guest app via `usePublicSiteContent().vatConfig` so the live preview reads the same source of truth. Admin-only (same RA 9994-style guardrail as the discount-scope row); front-desk staff cannot reach the toggle. No new Vercel function. Full spec in `plan/docs/DECISIONS-FEATURES.md` (entry VAT-01).
 
 ### 5. Staff Accounts
-- Staff account management (name, email, role, date created).
+- Staff account management (name, email, role, date created); **Add Staff Account** opens in the shared `Modal` (`5c8a4dc`).
 - Account creation & updates via authenticated API routes (`/api/admin/create-staff`, `/api/admin/update-staff`).
 - Password reset and account disable/enable toggles.
 
@@ -112,7 +112,8 @@ The switches re-sync from the live `settings/hotelConfig` snapshot through a gua
 ### 8. Website Content & Room Types
 - Editable text for Homepage, About Us, Corporate Stays, and legal pages.
 - **House Rules** (Legal tab) — free prose the hotel writes, shown in the guest emails and on the printed registration form. It may quote the hotel's check-in / check-out times by the tokens `{{checkInTime}}` / `{{checkOutTime}}`; those are resolved against the LIVE `settings/hotelConfig` values (the same ones the booking Step 2 arrival-time dropdown uses) before they render, so the rules can never contradict the booking flow. The helper text under the field shows both tokens and their current values (HC-02, decision #329).
-- **Room Type Photos:** Managed under rates/room types with `imageUrls` (Maximum 10 photos per type).
+- **Room Types:** Add/Edit flows open in the shared `Modal` (`5c8a4dc`) grouped into Occupancy (including hard `maxTotalGuests` cap), Rates, and Breakfast (`includedBreakfastGuestsPerRoom` override; default quota `defaultIncludedBreakfastGuestsPerRoom` lives under Breakfast & Dining). Photos managed with `imageUrls` (max 10 per type).
+- **Online Booking Availability & Cancellation Policy (`f2cbf89`, `1865f2c`, `e570935`):** Separate instant-save toggles for Public (`/book`) and Corporate (`/corporate/book`) online booking (`onlineBookingEnabled`, `corporateBookingEnabled`) plus editable notice message (`onlineBookingDisabledMessage`); dedicated **Cancellation Policy** tab covers `penaltyMode` (`percentage` vs `nights`), cutoff days, penalty nights, and instant-save `guestCancellationEnabled`. See `plan/project/PAID-FEATURES-PLAN-2026-12.md`.
 
 ---
 
