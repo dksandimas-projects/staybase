@@ -119,4 +119,20 @@ describe("SettingsPage save & switch UX consistency", () => {
       expect(settingsSrc, `Expected bordered card on form for ${handler}`).toMatch(pattern);
     }
   });
+
+  it("fires a toast notification on every instant-save toggle and marks dirty on form-bound toggles", () => {
+    expect(settingsSrc).toContain('toast.success(next ? "Other Add-Ons enabled" : "Other Add-Ons disabled")');
+    expect(settingsSrc).toContain('toast.success("Bot protection enabled")');
+    expect(settingsSrc).toContain('toast.success("Bot protection disabled"');
+    expect(settingsSrc).toContain('next ? "Guest chat enabled" : "Guest chat disabled"');
+    expect(settingsSrc).toContain('next ? "Voice calls enabled" : "Voice calls disabled"');
+    expect(settingsSrc).toContain('toast.success(`${row.name || "Add-on"} ${next ? "enabled" : "disabled"}`)');
+    expect(settingsSrc).toContain('toast.success(`${target.label} ${next ? "enabled" : "disabled"} for Booking`)');
+    expect(settingsSrc).toContain('toast.success(`${target.label} ${next ? "shown on" : "hidden from"} ${surfaceLabel}`)');
+
+    // Form-bound toggles mark their parent form dirty so "Unsaved changes" appears immediately.
+    expect(settingsSrc).toMatch(/setSparkRewardsEnabled\(!sparkRewardsEnabled\);\s*markSectionDirty\("website"\);/);
+    expect(settingsSrc).toMatch(/setPointsEnabled\(!pointsEnabled\);\s*markSectionDirty\("rewards"\);/);
+    expect(settingsSrc).toMatch(/setBreakfastEnabled\(!breakfastEnabled\);\s*markSectionDirty\("breakfast"\);/);
+  });
 });

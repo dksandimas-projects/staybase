@@ -1644,7 +1644,14 @@ function PaymentMethodsTabBody({
   const handleToggle = (method: string) => {
     const target = paymentMethods.find((p) => p.method === method);
     if (!target) return;
-    void onUpdate(method, { isEnabled: !target.isEnabled });
+    const next = !target.isEnabled;
+    void onUpdate(method, { isEnabled: next })
+      .then(() => {
+        toast.success(`${target.label} ${next ? "enabled" : "disabled"} for Booking`);
+      })
+      .catch((err) => {
+        toast.error("Could not update payment method", err instanceof Error ? err.message : "Please try again.");
+      });
   };
 
   // Per #111 (per-method surface toggles): each method owns
@@ -1662,7 +1669,14 @@ function PaymentMethodsTabBody({
     if (!target) return;
     const current = (target as unknown as Record<string, unknown>)[surface];
     const next = current === false ? true : false;
-    void onUpdate(method, { [surface]: next } as Partial<PaymentMethodConfig>);
+    const surfaceLabel = surface === "showInStore" ? "Store" : "Corporate";
+    void onUpdate(method, { [surface]: next } as Partial<PaymentMethodConfig>)
+      .then(() => {
+        toast.success(`${target.label} ${next ? "shown on" : "hidden from"} ${surfaceLabel}`);
+      })
+      .catch((err) => {
+        toast.error("Could not update payment method", err instanceof Error ? err.message : "Please try again.");
+      });
   };
 
   const surfaceOptions = [
@@ -3350,12 +3364,14 @@ export function SettingsPage() {
         before,
         after
       });
+      toast.success(`${row.name || "Add-on"} ${next ? "enabled" : "disabled"}`);
     } catch (err) {
       // Revert on failure so the UI doesn't drift
       // from the source of truth.
       setAddOnsCatalog((p) =>
         p.map((a) => (a.id === row.id ? before : a))
       );
+      toast.error("Could not update add-on", "The previous status is still in effect.");
       // eslint-disable-next-line no-console
       console.warn("toggle add-on enabled failed", err);
     }
@@ -4282,6 +4298,7 @@ export function SettingsPage() {
       }
       setBotProtectionMode("disabled");
       setBotProtectionAudit({ by, at, reason });
+      toast.success("Bot protection disabled", "Turn it back on as soon as testing finishes.");
       return;
     }
 
@@ -4302,6 +4319,7 @@ export function SettingsPage() {
     setBotProtectionMode("turnstile");
     setBotProtectionAudit({ by: "", at: "", reason: "" });
     setBotProtectionReason("");
+    toast.success("Bot protection enabled");
   };
 
   // Who turned the gate off? The audit field stores the admin's uid;
@@ -4924,6 +4942,13 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
     else setIntercomCallsEnabled(next);
 
     const saved = await updateSettings("hotelConfig", { [field]: next });
+    if (saved) {
+      toast.success(
+        switchName === "chat"
+          ? next ? "Guest chat enabled" : "Guest chat disabled"
+          : next ? "Voice calls enabled" : "Voice calls disabled"
+      );
+    }
     if (saved) return;
 
     // The write failed — put the switch back where it was so the UI
@@ -6618,7 +6643,10 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                 <label className="flex items-center gap-3 cursor-pointer text-xs font-bold text-gray-800">
                   <button
                     type="button"
-                    onClick={() => setSparkRewardsEnabled(!sparkRewardsEnabled)}
+                    onClick={() => {
+                      setSparkRewardsEnabled(!sparkRewardsEnabled);
+                      markSectionDirty("website");
+                    }}
                     className={`h-6 w-11 rounded-full p-0.5 transition shrink-0 ${
                       sparkRewardsEnabled ? "bg-primary" : "bg-gray-200"
                     }`}
@@ -6959,7 +6987,10 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                 <label className="flex items-center gap-3 cursor-pointer text-xs font-bold text-gray-800">
                   <button
                     type="button"
-                    onClick={() => setPointsEnabled(!pointsEnabled)}
+                    onClick={() => {
+                      setPointsEnabled(!pointsEnabled);
+                      markSectionDirty("rewards");
+                    }}
                     aria-label="Toggle Spark Rewards program"
                     className={`h-6 w-11 rounded-full p-0.5 transition shrink-0 ${
                       pointsEnabled ? "bg-primary" : "bg-gray-200"
@@ -7191,7 +7222,10 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                   <label className="flex items-start gap-3 cursor-pointer text-xs font-bold text-gray-800">
                     <button
                       type="button"
-                      onClick={() => setMemberDiscountEnabled(!memberDiscountEnabled)}
+                      onClick={() => {
+                      setMemberDiscountEnabled(!memberDiscountEnabled);
+                      markSectionDirty("rewards");
+                    }}
                       aria-label="Toggle global member discount"
                       className={`mt-0.5 h-6 w-11 rounded-full p-0.5 transition shrink-0 ${
                         memberDiscountEnabled ? "bg-primary" : "bg-gray-200"
@@ -7212,7 +7246,10 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                   <label className="flex items-start gap-3 cursor-pointer text-xs font-bold text-gray-800">
                     <button
                       type="button"
-                      onClick={() => setAllowMemberPointsRedemption(!allowMemberPointsRedemption)}
+                      onClick={() => {
+                      setAllowMemberPointsRedemption(!allowMemberPointsRedemption);
+                      markSectionDirty("rewards");
+                    }}
                       aria-label="Toggle member self-service points redemption at checkout"
                       className={`mt-0.5 h-6 w-11 rounded-full p-0.5 transition shrink-0 ${
                         allowMemberPointsRedemption ? "bg-primary" : "bg-gray-200"
@@ -7233,7 +7270,10 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                   <label className="flex items-start gap-3 cursor-pointer text-xs font-bold text-gray-800">
                     <button
                       type="button"
-                      onClick={() => setEarlyCheckInEnabled(!earlyCheckInEnabled)}
+                      onClick={() => {
+                      setEarlyCheckInEnabled(!earlyCheckInEnabled);
+                      markSectionDirty("rewards");
+                    }}
                       aria-label="Toggle Spark Rewards early check-in requests"
                       className={`mt-0.5 h-6 w-11 rounded-full p-0.5 transition shrink-0 ${
                         earlyCheckInEnabled ? "bg-primary" : "bg-gray-200"
@@ -7363,7 +7403,11 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                 <label className="flex items-center gap-3 cursor-pointer text-xs font-bold text-gray-800">
                   <button
                     type="button"
-                    onClick={() => { setBreakfastEdited(true); setBreakfastEnabled(!breakfastEnabled); }}
+                    onClick={() => {
+                      setBreakfastEdited(true);
+                      setBreakfastEnabled(!breakfastEnabled);
+                      markSectionDirty("breakfast");
+                    }}
                     className={`h-6 w-11 rounded-full p-0.5 transition shrink-0 ${
                       breakfastEnabled ? "bg-primary" : "bg-gray-200"
                     }`}
@@ -7428,7 +7472,11 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                 <label className="flex items-center gap-3 text-xs font-semibold text-gray-700 cursor-pointer">
                   <button
                     type="button"
-                    onClick={() => { setBreakfastEdited(true); setBreakfastFrontDeskOverrideEnabled(!breakfastFrontDeskOverrideEnabled); }}
+                    onClick={() => {
+                      setBreakfastEdited(true);
+                      setBreakfastFrontDeskOverrideEnabled(!breakfastFrontDeskOverrideEnabled);
+                      markSectionDirty("breakfast");
+                    }}
                     disabled={!breakfastEnabled}
                     className={`relative inline-flex h-6 w-11 items-center rounded-full transition disabled:opacity-50 disabled:cursor-not-allowed ${
                       breakfastFrontDeskOverrideEnabled ? "bg-primary" : "bg-gray-300"
@@ -7456,7 +7504,11 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                 <label className="flex items-center gap-3 text-xs font-semibold text-gray-700 cursor-pointer">
                   <button
                     type="button"
-                    onClick={() => { setBreakfastEdited(true); setBreakfastCutoffsEnabled(!breakfastCutoffsEnabled); }}
+                    onClick={() => {
+                      setBreakfastEdited(true);
+                      setBreakfastCutoffsEnabled(!breakfastCutoffsEnabled);
+                      markSectionDirty("breakfast");
+                    }}
                     disabled={!breakfastEnabled}
                     data-testid="breakfast-cutoffs-enabled-toggle"
                     className={`relative inline-flex h-6 w-11 items-center rounded-full transition disabled:opacity-50 disabled:cursor-not-allowed ${
@@ -7861,12 +7913,14 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                         void updateSettings("hotelConfig", {
                           otherAddOnsEnabled: next
                         }).then((ok) => {
-                          if (!ok) {
-                            setAddOnsEnabled(!next);
-                            setAddOnSaveError(
-                              "Failed to save the add-ons switch. The previous setting is still in effect."
-                            );
+                          if (ok) {
+                            toast.success(next ? "Other Add-Ons enabled" : "Other Add-Ons disabled");
+                            return;
                           }
+                          setAddOnsEnabled(!next);
+                          setAddOnSaveError(
+                            "Failed to save the add-ons switch. The previous setting is still in effect."
+                          );
                         });
                       }}
                       data-testid="addons-enabled-toggle"
