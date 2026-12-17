@@ -23,7 +23,9 @@ import {
   readVoucherReleases,
   applyVoucherReleases,
   readCorporateCodeReleases,
-  applyCorporateCodeReleases
+  applyCorporateCodeReleases,
+  readPromotionReleases,
+  applyPromotionReleases
 } from "../lib/voucherRelease";
 import {
   isBookingOccupyingRoom,
@@ -190,6 +192,17 @@ export async function handleHoldExpiryCron(
             }
           ]);
 
+          // Release promotional campaign usageCount once per expired reservation
+          // (keyed on lead room position 1, mirroring the +1 per reservation increment).
+          const expiredPromoId =
+            Number(freshData.reservationPosition || 1) === 1
+              ? String((freshData as any).appliedPromotion?.promotionId || "").trim()
+              : "";
+          const promotionRelease = await readPromotionReleases(
+            transaction,
+            expiredPromoId ? [{ promotionId: expiredPromoId, count: 1, now }] : []
+          );
+
           // Pre-read member doc before writes (FOL-03) if points were redeemed on this hold
           const redeemedPoints = Number(freshData.pointsRedeemed || 0);
           const memberIdForRefund = String(freshData.memberId || "").trim();
@@ -235,6 +248,7 @@ export async function handleHoldExpiryCron(
           // write in this transaction now follows every read (FOL-03).
           applyVoucherReleases(transaction, voucherRelease);
           applyCorporateCodeReleases(transaction, corporateRelease);
+          applyPromotionReleases(transaction, promotionRelease);
 
           return {
             bookingId: doc.id,

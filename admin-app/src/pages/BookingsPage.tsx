@@ -28,6 +28,7 @@ import {
   calculateSeasonalAwareRoomBreakdown,
   getDateKeyInTimezone,
   isPromotionActiveForBookingDate,
+  isPromotionUsageAvailable,
   calculateVoucherDiscount,
   calculatePercentDiscount,
   calculateVoucherBase,
@@ -2064,7 +2065,8 @@ export function BookingsPage() {
         (p) =>
           p.status === "active" &&
           p.allowWalkIn &&
-          isPromotionActiveForBookingDate(p, walkinTodayIso)
+          isPromotionActiveForBookingDate(p, walkinTodayIso) &&
+          isPromotionUsageAvailable(p)
       ),
     [promotions, walkinTodayIso]
   );

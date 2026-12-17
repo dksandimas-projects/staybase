@@ -112,9 +112,13 @@ export function RoomsPage() {
       const rate = resolvePromoNightlyRate(promo, roomType, baseRate);
       if (rate === null) continue;
       if (!best || rate < best.rate) {
+        const baseBadge = promo.badgeLabel || "Promo Rate";
         best = {
           rate,
-          badge: promo.badgeLabel || "Promo Rate",
+          badge:
+            promo.minNights && promo.minNights > 1
+              ? `${baseBadge} · Min. ${promo.minNights} nights`
+              : baseBadge,
           breakfast: promo.includedBreakfastGuestsPerRoom || 0,
         };
       }
@@ -181,7 +185,9 @@ export function RoomsPage() {
                   type={type}
                   promoRate={bestPromo?.rate ?? null}
                   promoBadge={bestPromo?.badge ?? null}
-                  includedBreakfastGuests={bestPromo?.breakfast ?? null}
+                  includedBreakfastGuests={
+                    bestPromo && bestPromo.breakfast > 0 ? bestPromo.breakfast : null
+                  }
                   onDetails={() => setSelectedTypeValue(type.value)}
                 />
               );

@@ -47,6 +47,7 @@ import {
   normalizeBreakfastConfig,
   recomputeBreakfastTotal,
   resolveIncludedBreakfastQuota,
+  resolvePromotionIncludedBreakfastQuota,
   // Per OCT-H1 (2026-10-20, decision #282): reads the
   // breakfast portion back out of the stored rate breakdown so
   // the balance can subtract the breakfast that is already
@@ -505,11 +506,9 @@ export async function handleGetBreakfastManage(req: VercelRequest, res: VercelRe
     if (quotaBookings.length === 0) quotaBookings.push(booking);
     includedBreakfastQuota = quotaBookings.reduce((sum, b) => {
       const promoQuota = b?.appliedPromotion?.includedBreakfastGuestsPerRoom;
-      if (typeof promoQuota === "number" && Number.isFinite(promoQuota) && promoQuota >= 0) {
-        return sum + Math.floor(promoQuota);
-      }
       const matchedRt = roomTypesArr.find((rt: any) => rt?.value === b?.roomType);
-      return sum + resolveIncludedBreakfastQuota(
+      return sum + resolvePromotionIncludedBreakfastQuota(
+        promoQuota,
         matchedRt?.includedBreakfastGuestsPerRoom,
         breakfastConfig.defaultIncludedBreakfastGuestsPerRoom
       );
@@ -960,13 +959,11 @@ export async function handleUpdateBreakfast(req: VercelRequest, res: VercelRespo
       // recomputing `breakfastTotal`.
       const roomIncludedQuota = quotaBookingsInTx.reduce((sum, b) => {
         const promoQuotaForUpdate = b?.appliedPromotion?.includedBreakfastGuestsPerRoom;
-        if (typeof promoQuotaForUpdate === "number" && Number.isFinite(promoQuotaForUpdate) && promoQuotaForUpdate >= 0) {
-          return sum + Math.floor(promoQuotaForUpdate);
-        }
         const matchedRoomTypeForQuota = roomTypesForQuota.find(
           (rt: any) => rt?.value === b?.roomType
         );
-        return sum + resolveIncludedBreakfastQuota(
+        return sum + resolvePromotionIncludedBreakfastQuota(
+          promoQuotaForUpdate,
           matchedRoomTypeForQuota?.includedBreakfastGuestsPerRoom,
           breakfastConfig.defaultIncludedBreakfastGuestsPerRoom
         );

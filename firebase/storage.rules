@@ -142,14 +142,14 @@ service firebase.storage {
 
     // Per PRM-03 (2026-12): Promotional campaign poster images.
     // Public read (rendered on homepage/booking); admin-only write/delete,
-    // image MIME + 5 MB size cap.
+    // strict raster image MIME allowlist + 5 MB size cap (blocks image/svg+xml).
     match /promotions/{promoId}/{fileName} {
       allow read: if true;
       allow write: if isAdmin() && (
         request.resource == null
         || (
           request.resource.size <= 5 * 1024 * 1024
-          && request.resource.contentType.matches('image/.*')
+          && request.resource.contentType in ["image/jpeg", "image/png", "image/webp"]
         )
       );
     }

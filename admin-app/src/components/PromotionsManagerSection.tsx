@@ -3,6 +3,7 @@ import { Copy, Edit2, Image as ImageIcon, Link2, Pause, Play, Plus, Sparkles, Ta
 import {
   getDateKeyInTimezone,
   getDerivedPromotionStatus,
+  isPromotionUsageAvailable,
   slugifyPromotionName,
   type Promotion,
   type PromotionPricingType,
@@ -352,9 +353,15 @@ export function PromotionsManagerSection() {
                       )}
                     </td>
                     <td className="px-4 py-3">
-                      <span className={`inline-flex rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${STATUS_BADGE[derived] || STATUS_BADGE.draft}`}>
-                        {derived}
-                      </span>
+                      {derived === "active" && !isPromotionUsageAvailable(promo) ? (
+                        <span className="inline-flex rounded-full bg-rose-100 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-rose-800">
+                          Cap Reached
+                        </span>
+                      ) : (
+                        <span className={`inline-flex rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${STATUS_BADGE[derived] || STATUS_BADGE.draft}`}>
+                          {derived}
+                        </span>
+                      )}
                     </td>
                     <td className="px-4 py-3 text-right">
                       <div className="inline-flex items-center gap-1">
@@ -370,7 +377,11 @@ export function PromotionsManagerSection() {
                           <button
                             type="button"
                             onClick={() => {
-                              const url = `https://www.sparkinnbohol.com/book?promo=${encodeURIComponent(promo.slug)}`;
+                              const host = String(config.domain || "").replace(/^https?:\/\//i, "").replace(/\/+$/, "");
+                              const origin = host
+                                ? `https://${host.startsWith("www.") ? host : `www.${host}`}`
+                                : window.location.origin;
+                              const url = `${origin}/book?promo=${encodeURIComponent(promo.slug)}`;
                               void navigator.clipboard?.writeText(url);
                               toast.success("Promo link copied", url);
                             }}

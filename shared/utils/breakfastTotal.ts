@@ -115,6 +115,28 @@ export function resolveIncludedBreakfastQuota(
   return normalizeIncludedBreakfastGuestsPerRoom(hotelDefault);
 }
 
+/**
+ * Resolve the effective complimentary breakfast guest quota per room per
+ * morning when a promotional campaign is active on the room stay.
+ *
+ * A promotion with `includedBreakfastGuestsPerRoom: 0` (e.g. a room-rate-only
+ * flash sale) must NOT strip the room type's or hotel's existing included
+ * breakfast entitlement — so the effective quota is the higher of the promo
+ * perk and the room's base quota.
+ */
+export function resolvePromotionIncludedBreakfastQuota(
+  promoQuota: unknown,
+  roomTypeOverride: unknown,
+  hotelDefault: unknown
+): number {
+  const baseQuota = resolveIncludedBreakfastQuota(roomTypeOverride, hotelDefault);
+  const promoNum =
+    typeof promoQuota === "number" && Number.isFinite(promoQuota) && promoQuota > 0
+      ? Math.floor(promoQuota)
+      : 0;
+  return Math.max(baseQuota, promoNum);
+}
+
 function slotSortRank(slotKey: string): [number, number, string] {
   const match = /^\d{4}-\d{2}-\d{2}-(.*)$/.exec(slotKey);
   const slotId = match ? match[1] : slotKey;

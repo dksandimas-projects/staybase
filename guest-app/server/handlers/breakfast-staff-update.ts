@@ -51,6 +51,7 @@ import {
   MIN_BREAKFAST_OVERRIDE_REASON_LENGTH,
   recomputeBreakfastTotal,
   resolveIncludedBreakfastQuota,
+  resolvePromotionIncludedBreakfastQuota,
   sumBreakfastRateLines,
   computeBreakfastAdjustedTotalPrice,
   type BreakfastMeal,
@@ -610,13 +611,11 @@ export async function handleStaffUpdateBreakfast(
       // recomputing `breakfastTotal`.
       const staffRoomIncludedQuota = staffQuotaBookingsInTx.reduce((sum, b) => {
         const staffPromoQuota = b?.appliedPromotion?.includedBreakfastGuestsPerRoom;
-        if (typeof staffPromoQuota === "number" && Number.isFinite(staffPromoQuota) && staffPromoQuota >= 0) {
-          return sum + Math.floor(staffPromoQuota);
-        }
         const matchedRtForQuota = roomTypesForQuota.find(
           (rt: any) => rt?.value === b?.roomType
         );
-        return sum + resolveIncludedBreakfastQuota(
+        return sum + resolvePromotionIncludedBreakfastQuota(
+          staffPromoQuota,
           matchedRtForQuota?.includedBreakfastGuestsPerRoom,
           (breakfastConfigAny as any)?.defaultIncludedBreakfastGuestsPerRoom
         );

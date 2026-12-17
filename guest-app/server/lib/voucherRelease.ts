@@ -204,3 +204,71 @@ export function applyCorporateCodeReleases(
     transaction.update(write.ref, write.data);
   }
 }
+
+// ─────────────────────────────────────────────────────────────────────
+// The promotional-campaign twin (PRM-11 audit fix)
+//
+// A promotional booking increments `promotions/{id}.usageCount` by 1
+// per reservation. Cancelling all promo rooms of a reservation or
+// expiring an unpaid hold releases that 1 use back (floored at 0) so
+// abandoned holds and cancellations cannot permanently exhaust a cap.
+// ─────────────────────────────────────────────────────────────────────
+
+export interface PromotionReleaseRequest {
+  /** The promotion document ID. Empty / falsy means "nothing to release". */
+  promotionId: string;
+  /** How many uses to release. */
+  count: number;
+  /** The timestamp stamped on the released document. */
+  now: Date;
+}
+
+export interface PromotionRelease {
+  /** The document references to update, with the decremented usageCount. */
+  writes: Array<{ ref: any; data: { usageCount: number; updatedAt: Date } }>;
+}
+
+export async function readPromotionReleases(
+  transaction: Transaction,
+  requests: PromotionReleaseRequest[]
+): Promise<PromotionRelease> {
+  const writes: PromotionRelease["writes"] = [];
+
+  const byId = new Map<string, { count: number; now: Date }>();
+  for (const request of requests) {
+    const promotionId = String(request.promotionId || "").trim();
+    const count = Number(request.count);
+    if (!promotionId || !Number.isFinite(count) || count <= 0) continue;
+    const existing = byId.get(promotionId);
+    if (existing) {
+      existing.count += count;
+    } else {
+      byId.set(promotionId, { count, now: request.now });
+    }
+  }
+
+  for (const [promotionId, { count, now }] of byId.entries()) {
+    const ref = adminDb.collection("promotions").doc(promotionId);
+    const doc = await transaction.get(ref);
+    if (!doc.exists) continue;
+    const data = doc.data() || {};
+    writes.push({
+      ref,
+      data: {
+        usageCount: Math.max((Number(data.usageCount) || 0) - count, 0),
+        updatedAt: now
+      }
+    });
+  }
+
+  return { writes };
+}
+
+export function applyPromotionReleases(
+  transaction: Transaction,
+  release: PromotionRelease
+): void {
+  for (const write of release.writes) {
+    transaction.update(write.ref, write.data);
+  }
+}

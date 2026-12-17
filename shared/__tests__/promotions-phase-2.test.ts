@@ -7,8 +7,11 @@ import { describe, expect, it } from "vitest";
 import {
   calculateSeasonalAwareRoomBreakdown,
   computePromotionRevenueAttribution,
+  computeRequestFingerprint,
   isPromotionUsageAvailable,
   normalizePromotion,
+  resolvePromotionIncludedBreakfastQuota,
+  selectHomepageBannerPromotion,
   toPublicPromotion,
   PromotionWriteSchema,
   type Promotion
@@ -273,5 +276,104 @@ describe("PRM-12 — computePromotionRevenueAttribution", () => {
     expect(summary.avgSavingsPerBooking).toBe(2000);
     expect(summary.rows).toHaveLength(1);
     expect(summary.rows[0].bookingCount).toBe(2);
+  });
+});
+
+describe("Promotions Audit Regression Tests", () => {
+  it("rejects impossible calendar dates in PromotionWriteSchema", () => {
+    const badBookingDate = PromotionWriteSchema.safeParse({
+      name: "Bad Date",
+      slug: "bad-date",
+      bookingStartDate: "2026-02-01",
+      bookingEndDate: "2026-02-31",
+      stayStartDate: "2026-02-01",
+      stayEndDate: "2026-03-01",
+      pricingType: "fixed_rate",
+      rateByRoomType: { deluxe: 2000 }
+    });
+    expect(badBookingDate.success).toBe(false);
+
+    const badBlackout = PromotionWriteSchema.safeParse({
+      name: "Bad Blackout",
+      slug: "bad-blackout",
+      bookingStartDate: "2026-12-01",
+      bookingEndDate: "2026-12-31",
+      stayStartDate: "2026-12-01",
+      stayEndDate: "2027-01-31",
+      pricingType: "fixed_rate",
+      rateByRoomType: { deluxe: 2000 },
+      blackoutDates: ["2026-13-01"]
+    });
+    expect(badBlackout.success).toBe(false);
+  });
+
+  it("excludes cap-exhausted promos in selectHomepageBannerPromotion", () => {
+    const exhausted = makePromo({ id: "p-full", showOnHomepage: true, usageCap: 5, usageCount: 5, priority: 100 });
+    const available = makePromo({ id: "p-open", showOnHomepage: true, usageCap: 5, usageCount: 4, priority: 1 });
+    const winner = selectHomepageBannerPromotion([exhausted, available], "2026-12-15");
+    expect(winner?.id).toBe("p-open");
+  });
+
+  it("resolvePromotionIncludedBreakfastQuota preserves base quota when promo quota is 0", () => {
+    expect(resolvePromotionIncludedBreakfastQuota(0, null, 2)).toBe(2);
+    expect(resolvePromotionIncludedBreakfastQuota(0, 3, 1)).toBe(3);
+    expect(resolvePromotionIncludedBreakfastQuota(2, null, 0)).toBe(2);
+    expect(resolvePromotionIncludedBreakfastQuota(4, 2, 1)).toBe(4);
+    expect(resolvePromotionIncludedBreakfastQuota(0, 0, 0)).toBe(0);
+  });
+
+  it("differentiates request fingerprints by promoSlug", () => {
+    const base = {
+      reservationId: "res-1",
+      roomLines: [{ type: "deluxe", quantity: 1, adults: 2, children: 0, extraBeds: 0 }],
+      checkIn: "2026-12-20",
+      checkOut: "2026-12-22",
+      leadGuestName: "Jane Doe",
+      leadGuestEmail: "jane@example.com",
+      leadGuestPhone: "09171234567",
+      source: "online",
+      isCorporate: false,
+      corporateCode: "",
+      companyName: "",
+      voucherCode: "",
+      memberDiscountPct: 0,
+      discountScope: {
+        senior: { room: true, breakfast: true, extraBed: true },
+        voucher: { room: true, breakfast: true, extraBed: true },
+        member: { room: true, breakfast: true, extraBed: true }
+      },
+      termsVersion: "v1",
+      privacyVersion: "v1"
+    };
+    const fpNone = computeRequestFingerprint(base);
+    const fpSlugA = computeRequestFingerprint({ ...base, promoSlug: "vip-ad" });
+    const fpSlugB = computeRequestFingerprint({ ...base, promoSlug: "other-ad" });
+    expect(fpSlugA).not.toBe(fpNone);
+    expect(fpSlugA).not.toBe(fpSlugB);
+  });
+
+  it("tracks all matchedPromotions across multi-promo stays", () => {
+    const promoA = makePromo({
+      id: "promo-a",
+      stayStartDate: "2026-12-20",
+      stayEndDate: "2026-12-20",
+      rateByRoomType: { deluxe: 1800 }
+    });
+    const promoB = makePromo({
+      id: "promo-b",
+      stayStartDate: "2026-12-21",
+      stayEndDate: "2026-12-22",
+      rateByRoomType: { deluxe: 1900 }
+    });
+    const bd = calculateSeasonalAwareRoomBreakdown({
+      checkIn: "2026-12-20T00:00:00Z",
+      checkOut: "2026-12-23T00:00:00Z",
+      roomType: "deluxe",
+      baseRate: 3000,
+      promotions: [promoA, promoB],
+      todayIso: "2026-12-16"
+    });
+    expect(bd.matchedPromotions.map((p) => p.id).sort()).toEqual(["promo-a", "promo-b"]);
+    expect(bd.winningPromotion?.id).toBe("promo-b"); // won 2 nights vs 1
   });
 });

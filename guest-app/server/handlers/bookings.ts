@@ -39,6 +39,7 @@ import {
 // path + the breakfast path + any future refund path
 // share one code path.
 import { markRefundPaid } from "../lib/refunds";
+import { readPromotionReleases, applyPromotionReleases } from "../lib/voucherRelease";
 import {
   buildAppliedPromotionSnapshot,
   calculateSeasonalAwareRoomBreakdown,
@@ -52,6 +53,7 @@ import {
   isPromotionUsageAvailable,
   normalizeDiscountScope,
   normalizePromotion,
+  resolvePromotionIncludedBreakfastQuota,
   toPublicPromotion,
   type AppliedPromotionSnapshot,
   type Promotion,
@@ -2317,6 +2319,7 @@ export async function handleCreateBooking(req: any, res: any) {
       : "",
     voucherCode: String(voucherCode || "").trim().toUpperCase(),
     promotionId: String((body as any).promotionId || "").trim() || undefined,
+    promoSlug: String((body as any).promoSlug || "").trim().toLowerCase() || undefined,
     memberDiscountPct: 0,  // public path has no member discount; MRB-06's signed-in path resolves this from the verified email token
     discountScope: normalizeDiscountScope(null),  // server-resolved DSC-01 scope lands in MRB-04
     termsVersion: DEFAULT_TERMS_VERSION,
@@ -3012,7 +3015,11 @@ export async function handleCreateBooking(req: any, res: any) {
             }).winningPromotion
           : null;
         if (promoForQuota) {
-          return sum + Math.max(0, Number(promoForQuota.includedBreakfastGuestsPerRoom) || 0);
+          return sum + resolvePromotionIncludedBreakfastQuota(
+            promoForQuota.includedBreakfastGuestsPerRoom,
+            matchedRt?.includedBreakfastGuestsPerRoom,
+            (breakfastConfig as any).defaultIncludedBreakfastGuestsPerRoom
+          );
         }
         return sum + resolveIncludedBreakfastQuota(
           matchedRt?.includedBreakfastGuestsPerRoom,
@@ -4112,18 +4119,29 @@ export async function handleCreateBooking(req: any, res: any) {
         transaction.update(voucherUsageUpdate.ref, voucherUsageUpdate.data);
       }
       // Per PRM-11 (Promotions Phase 2): transactionally increment `usageCount`
-      // on the applied promotion (safe against concurrency because `promoSnap`
+      // on every applied promotion (safe against concurrency because `promoSnap`
       // was read inside this same transaction).
       if (appliedPromotionSnapshot?.promotionId) {
-        const appliedPromoDoc = activeAutoPromos.find(
-          (p) => p.id === appliedPromotionSnapshot!.promotionId
-        );
-        if (appliedPromoDoc) {
-          const nextUsageCount = Math.max(0, Math.floor(Number(appliedPromoDoc.usageCount || 0))) + 1;
-          transaction.update(
-            adminDb.collection("promotions").doc(appliedPromoDoc.id),
-            { usageCount: nextUsageCount, updatedAt: now }
-          );
+        const appliedPromoIds = new Set<string>([appliedPromotionSnapshot.promotionId]);
+        for (const stay of roomStayPricing) {
+          const matchedList = (stay.roomBreakdown as any)?.matchedPromotions as PromotionLike[] | undefined;
+          if (Array.isArray(matchedList)) {
+            for (const m of matchedList) {
+              if (m?.id) appliedPromoIds.add(m.id);
+            }
+          } else if (stay.winningPromotion?.id) {
+            appliedPromoIds.add(stay.winningPromotion.id);
+          }
+        }
+        for (const promoIdToInc of appliedPromoIds) {
+          const appliedPromoDoc = activeAutoPromos.find((p) => p.id === promoIdToInc);
+          if (appliedPromoDoc) {
+            const nextUsageCount = Math.max(0, Math.floor(Number(appliedPromoDoc.usageCount || 0))) + 1;
+            transaction.update(
+              adminDb.collection("promotions").doc(appliedPromoDoc.id),
+              { usageCount: nextUsageCount, updatedAt: now }
+            );
+          }
         }
       }
       // Per MRB-06 Phase 2 follow-up (2026-08-02, per decision #159):
@@ -4866,8 +4884,13 @@ export async function handleCreateBooking(req: any, res: any) {
             voucherDiscount: pricingForRoom.voucherDiscount,
             ...(appliedPromotionSnapshot && roomStayPricing[bookingIdx]?.winningPromotion
               ? {
-                  appliedPromotion: appliedPromotionSnapshot,
-                  regularRoomSubtotal: roomStayPricing[bookingIdx]?.regularRoomTotal ?? regularRoomSubtotal
+                  appliedPromotion: buildAppliedPromotionSnapshot({
+                    promo: roomStayPricing[bookingIdx].winningPromotion!,
+                    regularRoomSubtotal: roomStayPricing[bookingIdx].regularRoomTotal,
+                    promoRoomSubtotal: roomStayPricing[bookingIdx].roomTotal,
+                    seniorBestOfTwoWinner
+                  }),
+                  regularRoomSubtotal: roomStayPricing[bookingIdx].regularRoomTotal
                 }
               : {}),
             // Per BR-08 (decision #238, 2026-10-14 — close-out):
@@ -6175,7 +6198,11 @@ export async function handleCreateWalkin(req: any, res: any) {
             }).winningPromotion
           : null;
         if (promoForWalkinQuota) {
-          return sum + Math.max(0, Number(promoForWalkinQuota.includedBreakfastGuestsPerRoom) || 0);
+          return sum + resolvePromotionIncludedBreakfastQuota(
+            promoForWalkinQuota.includedBreakfastGuestsPerRoom,
+            matchedRt?.includedBreakfastGuestsPerRoom,
+            (breakfastConfig as any).defaultIncludedBreakfastGuestsPerRoom
+          );
         }
         return sum + resolveIncludedBreakfastQuota(
           matchedRt?.includedBreakfastGuestsPerRoom,
@@ -7203,8 +7230,8 @@ export async function handleCreateWalkin(req: any, res: any) {
       }
       if (voucherUsageUpdate) transaction.update(voucherUsageUpdate.ref, voucherUsageUpdate.data);
       // Per PRM-11 (Promotions Phase 2): transactionally increment `usageCount`
-      // on the applied walk-in promotion.
-      if (selectedWalkinPromo && walkinAnyPromoMatched && !walkinSeniorBeatPromo) {
+      // on the applied walk-in promotion (skipped when staff overrode total price).
+      if (selectedWalkinPromo && walkinAnyPromoMatched && !walkinSeniorBeatPromo && !hasManualOverride) {
         const nextWalkinPromoUsage =
           Math.max(0, Math.floor(Number(selectedWalkinPromo.usageCount || 0))) + 1;
         transaction.update(
@@ -7256,9 +7283,16 @@ export async function handleCreateWalkin(req: any, res: any) {
           totalPrice: lineFinancials.totalPrice,
           originalTotalPrice: lineFinancials.pricingSubtotal,
           rateBreakdown: lineFinancials.rateBreakdown,
-          ...(selectedWalkinPromo && lineMatchedPromo && !walkinSeniorBeatPromo
+          ...(selectedWalkinPromo && lineMatchedPromo && !walkinSeniorBeatPromo && !hasManualOverride
             ? {
-                appliedPromotion: _walkinAppliedPromo,
+                appliedPromotion: buildAppliedPromotionSnapshot({
+                  promo: selectedWalkinPromo,
+                  regularRoomSubtotal:
+                    walkinRoomStayPricing[lineIdx].roomBreakdown.regularRoomSubtotal ??
+                    walkinRoomStayPricing[lineIdx].roomTotal,
+                  promoRoomSubtotal: walkinRoomStayPricing[lineIdx].roomTotal,
+                  seniorBestOfTwoWinner: null
+                }),
                 regularRoomSubtotal:
                   walkinRoomStayPricing[lineIdx].roomBreakdown.regularRoomSubtotal ??
                   walkinRoomStayPricing[lineIdx].roomTotal
@@ -9531,13 +9565,23 @@ export async function handleCancelBooking(req: any, res: any) {
         // deduped + scaled.
         const voucherCounts = new Map<string, number>();
         const corporateCounts = new Map<string, number>();
+        const cancelledPromoIds = new Set<string>();
+        const survivingPromoIds = new Set<string>();
         for (const child of children) {
-          if (!cancellableIds.has(child.id)) continue;
-          const v = String(child.data.voucherCode || "").trim().toUpperCase();
-          if (v) voucherCounts.set(v, (voucherCounts.get(v) || 0) + 1);
-          const cp = String(child.data.corporateCode || "").trim().toUpperCase();
-          if (cp) corporateCounts.set(cp, (corporateCounts.get(cp) || 0) + 1);
+          const childPromoId = String((child.data as any).appliedPromotion?.promotionId || "").trim();
+          if (cancellableIds.has(child.id)) {
+            const v = String(child.data.voucherCode || "").trim().toUpperCase();
+            if (v) voucherCounts.set(v, (voucherCounts.get(v) || 0) + 1);
+            const cp = String(child.data.corporateCode || "").trim().toUpperCase();
+            if (cp) corporateCounts.set(cp, (corporateCounts.get(cp) || 0) + 1);
+            if (childPromoId) cancelledPromoIds.add(childPromoId);
+          } else if (String(child.data.status || "") !== "cancelled" && childPromoId) {
+            survivingPromoIds.add(childPromoId);
+          }
         }
+        const promotionReleaseRequests = Array.from(cancelledPromoIds)
+          .filter((promoId) => !survivingPromoIds.has(promoId))
+          .map((promotionId) => ({ promotionId, count: 1, now }));
 
         // ── The cancellation READ phase (per FOL-03) ──────────────
         //
@@ -9562,6 +9606,10 @@ export async function handleCancelBooking(req: any, res: any) {
         for (const code of corporateCounts.keys()) {
           corporateDocs.set(code, await transaction.get(adminDb.collection("corporateCodes").doc(code)));
         }
+        const reservationPromotionRelease = await readPromotionReleases(
+          transaction,
+          promotionReleaseRequests
+        );
         const clawbackMemberDocs = new Map<string, any>();
         for (const child of children) {
           if (!cancellableIds.has(child.id)) continue;
@@ -9762,6 +9810,7 @@ export async function handleCancelBooking(req: any, res: any) {
             });
           }
         }
+        applyPromotionReleases(transaction, reservationPromotionRelease);
 
         // Per OCT-H8 (2026-10-20, decision #288): the add-on
         // re-dating for each cancelled child.
@@ -9902,6 +9951,14 @@ export async function handleCancelBooking(req: any, res: any) {
           }
         }
       }
+      const singleCancelledPromoId =
+        Number((freshBooking as any).reservationRoomCount || 1) <= 1
+          ? String((freshBooking as any).appliedPromotion?.promotionId || "").trim()
+          : "";
+      const singlePromotionRelease = await readPromotionReleases(
+        transaction,
+        singleCancelledPromoId ? [{ promotionId: singleCancelledPromoId, count: 1, now }] : []
+      );
 
       // ── The loyalty-clawback READ (per FOL-03) ───────────────
       //
@@ -10313,6 +10370,7 @@ export async function handleCancelBooking(req: any, res: any) {
           updatedAt: now
         });
       }
+      applyPromotionReleases(transaction, singlePromotionRelease);
     });
     }
 
@@ -15630,6 +15688,9 @@ export async function handleRescheduleBooking(req: any, res: any) {
             bookingEndDate: "9999-12-31",
             stayStartDate: preserveOutside ? "0000-01-01" : bookingAppliedPromo.stayStartDate,
             stayEndDate: preserveOutside ? "9999-12-31" : bookingAppliedPromo.stayEndDate,
+            // Never strip a guest's already-booked promo rate because the campaign
+            // later reached its usageCap (Locked Business Rule #4).
+            usageCap: null,
           });
         } else {
           const fallbackPromoLine = Array.isArray(booking.rateBreakdown?.roomLines)
@@ -15987,6 +16048,15 @@ export async function handleRescheduleBooking(req: any, res: any) {
         hasAnyOtherAddOns: redatedOtherAddOns.total > 0,
         ...(bookingAppliedPromo && !rescheduleWinningPromo && manualNightlyRate === null
           ? { appliedPromotion: null, regularRoomSubtotal: null }
+          : rescheduleWinningPromo && bookingAppliedPromo
+          ? {
+              regularRoomSubtotal: (roomBreakdown as any).regularRoomSubtotal ?? roomTotal,
+              appliedPromotion: {
+                ...bookingAppliedPromo,
+                regularRoomSubtotal: Math.round(((roomBreakdown as any).regularRoomSubtotal ?? roomTotal) * 100) / 100,
+                promoRoomSubtotal: Math.round(roomTotal * 100) / 100,
+              },
+            }
           : rescheduleWinningPromo
           ? { regularRoomSubtotal: (roomBreakdown as any).regularRoomSubtotal ?? roomTotal }
           : {}),

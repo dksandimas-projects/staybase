@@ -58,14 +58,30 @@ export function PriceBreakdown({ breakdown, total }: { breakdown?: BookingRateBr
     vatRate: vatEnabled ? 0.12 : 0
   });
 
+  const hasPromoLine = breakdown.roomLines.some((line) => line.source === "promo");
+
   return (
     <div className="rounded-lg border border-gray-200 bg-gray-50 p-4 text-sm">
-      <h3 className="font-semibold text-gray-950">Price breakdown</h3>
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="font-semibold text-gray-950">Price breakdown</h3>
+        {hasPromoLine && (
+          <span className="inline-flex items-center rounded-full bg-primary/10 px-2.5 py-0.5 text-[11px] font-semibold text-primary-dark">
+            Promo Applied
+          </span>
+        )}
+      </div>
       <div className="mt-3 space-y-2">
         {breakdown.roomLines.map((line, index) => (
           <div key={`${line.source}-${line.startDate}-${index}`} className="flex items-start justify-between gap-4">
             <div>
-              <p className="font-medium text-gray-800">{line.label}</p>
+              <p className="font-medium text-gray-800 flex flex-wrap items-center gap-1.5">
+                <span>{line.label}</span>
+                {line.source === "promo" && (
+                  <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary-dark">
+                    Promo Rate
+                  </span>
+                )}
+              </p>
               <p className="text-xs text-gray-500">
                 {line.nights} {line.nights === 1 ? "night" : "nights"} x {formatPrice(line.nightlyRate)}
                 {line.startDate ? ` · ${formatDateRange(line.startDate, line.endDate)}` : ""}
