@@ -519,6 +519,21 @@ export function HomePage() {
                     })}
                   </div>
                 )}
+                {(bannerPromo.pricingType === "percent_off" || bannerPromo.pricingType === "amount_off") &&
+                  Number(bannerPromo.discountValue || 0) > 0 && (
+                    <div className="inline-flex flex-wrap items-center gap-2 rounded-lg border border-primary/20 bg-primary/5 px-3.5 py-2.5 text-sm font-bold text-primary-dark">
+                      <span>
+                        {bannerPromo.pricingType === "percent_off"
+                          ? `${bannerPromo.discountValue}% OFF nightly room rates`
+                          : `${config.currencySymbol}${Number(bannerPromo.discountValue).toLocaleString()} OFF per night`}
+                      </span>
+                      {bannerPromo.minNights && bannerPromo.minNights > 1 && (
+                        <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-semibold text-gray-700 ring-1 ring-gray-200">
+                          Min. {bannerPromo.minNights} nights
+                        </span>
+                      )}
+                    </div>
+                  )}
                 {bannerPromo.termsText && (
                   <p className="text-xs text-gray-500">{bannerPromo.termsText}</p>
                 )}

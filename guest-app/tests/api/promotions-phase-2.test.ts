@@ -58,4 +58,30 @@ describe("PRM-11 — transactional usageCap & usageCount in bookings.ts", () => 
     expect(bookingsSrc).toMatch(/adminDb\.collection\("promotions"\)\.doc\(appliedPromoDoc\.id\)/);
     expect(bookingsSrc).toMatch(/adminDb\.collection\("promotions"\)\.doc\(selectedWalkinPromo\.id\)/);
   });
+
+  it("releases promotion usageCount on cancellation and hold expiry, and preserves locked rate on reschedule", () => {
+    const voucherReleaseSrc = readFileSync(
+      resolve(__dirname, "../../server/lib/voucherRelease.ts"),
+      "utf8"
+    );
+    const holdExpirySrc = readFileSync(
+      resolve(__dirname, "../../server/handlers/hold-expiry.ts"),
+      "utf8"
+    );
+    const storageRulesSrc = readFileSync(
+      resolve(__dirname, "../../../firebase/storage.rules"),
+      "utf8"
+    );
+
+    expect(voucherReleaseSrc).toMatch(/export async function readPromotionReleases/);
+    expect(voucherReleaseSrc).toMatch(/export function applyPromotionReleases/);
+    expect(holdExpirySrc).toMatch(/readPromotionReleases/);
+    expect(holdExpirySrc).toMatch(/applyPromotionReleases/);
+    expect(bookingsSrc).toMatch(/readPromotionReleases/);
+    expect(bookingsSrc).toMatch(/applyPromotionReleases/);
+    // Reschedule clears usageCap so locked promo rate is preserved within stay window
+    expect(bookingsSrc).toMatch(/usageCap:\s*null/);
+    // Storage rules restrict promo posters to raster image MIME allowlist
+    expect(storageRulesSrc).not.toMatch(/contentType\.matches\('image\/\.\*'\)/);
+  });
 });

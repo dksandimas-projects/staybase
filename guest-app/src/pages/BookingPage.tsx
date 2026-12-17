@@ -34,6 +34,7 @@ import {
   calculateBookingTotal,
   calculateSeasonalAwareRoomBreakdown,
   evaluateSeniorVsPromoBestOfTwo,
+  resolvePromotionIncludedBreakfastQuota,
   type PublicPromotion,
   calculateSeasonalAwareRoomTotal,
   calculateVatBreakdown,
@@ -1351,7 +1352,11 @@ export function BookingPage() {
     if (type && activePromotions.length > 0) {
       const bd = calculateTypeRoomBreakdown(type, checkIn, checkOut, seasonalRateOverrides, activePromotions, bookingTodayIso, promoSlug);
       if (bd.winningPromotion) {
-        return sum + Math.max(0, Number(bd.winningPromotion.includedBreakfastGuestsPerRoom) || 0);
+        return sum + resolvePromotionIncludedBreakfastQuota(
+          bd.winningPromotion.includedBreakfastGuestsPerRoom,
+          type.includedBreakfastGuestsPerRoom,
+          hotelDefaultBreakfastQuota
+        );
       }
     }
     return sum + resolveIncludedBreakfastQuota(type?.includedBreakfastGuestsPerRoom, hotelDefaultBreakfastQuota);

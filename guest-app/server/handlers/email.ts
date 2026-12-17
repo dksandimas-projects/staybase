@@ -297,6 +297,16 @@ function generateReceiptPdf(booking: any): Buffer {
       });
     }
   }
+  if (booking.appliedPromotion && typeof booking.appliedPromotion === "object") {
+    const promo = booking.appliedPromotion;
+    const regularSub = Number(promo.regularRoomSubtotal || 0);
+    const promoSub = Number(promo.promoRoomSubtotal ?? promo.regularRoomSubtotal ?? 0);
+    const promoSavings = Math.max(0, Math.round((regularSub - promoSub) * 100) / 100);
+    text("Promotion Applied", String(promo.name || "Promotional Rate"), { gap: 5 });
+    if (promoSavings > 0) {
+      text("Promo Savings", `Save ${fmtMoney(promoSavings)}`, { gap: 5 });
+    }
+  }
 
   top += 2;
   ensureSpace(12);
@@ -618,6 +628,29 @@ export function buildReservationEmailView(reservation: any, children: any[]): an
     numNights: Number(reservation.numNights ?? first.numNights ?? 0),
     totalPrice: aggregateTotal,
     rateBreakdown: aggregateRateBreakdown,
+    ...(() => {
+      const promoChildren = children.filter(
+        (c: any) => c && c.status !== "cancelled" && c.appliedPromotion && typeof c.appliedPromotion === "object"
+      );
+      if (promoChildren.length === 0) return {};
+      const leadPromo = promoChildren[0].appliedPromotion;
+      const regularSum = promoChildren.reduce(
+        (sum: number, c: any) => sum + Math.max(0, Number(c.appliedPromotion?.regularRoomSubtotal) || 0),
+        0
+      );
+      const promoSum = promoChildren.reduce(
+        (sum: number, c: any) =>
+          sum + Math.max(0, Number(c.appliedPromotion?.promoRoomSubtotal ?? c.appliedPromotion?.regularRoomSubtotal) || 0),
+        0
+      );
+      return {
+        appliedPromotion: {
+          ...leadPromo,
+          regularRoomSubtotal: Math.round(regularSum * 100) / 100,
+          promoRoomSubtotal: Math.round(promoSum * 100) / 100
+        }
+      };
+    })(),
     // Per MRB-09: the new top-level reservation
     // fields. Templates + subject-line pickers
     // check `isReservation || rooms.length > 1`
@@ -852,7 +885,27 @@ function rateBreakdownRows(booking: any) {
   const deductionRows = Array.isArray(breakdown.deductions)
     ? breakdown.deductions.map((line: any) => row(line.label || "Discount", `-${formatMoney(line.amount)}`)).join("")
     : "";
+  const promoObj = booking.appliedPromotion && typeof booking.appliedPromotion === "object" ? booking.appliedPromotion : null;
+  const promoSavings = promoObj
+    ? Math.max(
+        0,
+        Math.round(
+          (Number(promoObj.regularRoomSubtotal || 0) -
+            Number(promoObj.promoRoomSubtotal ?? promoObj.regularRoomSubtotal ?? 0)) *
+            100
+        ) / 100
+      )
+    : 0;
+  const promoRow = promoObj
+    ? row(
+        "Promotion Applied",
+        promoSavings > 0
+          ? `${String(promoObj.name || "Promotional Rate")} (Save ${formatMoney(promoSavings)})`
+          : String(promoObj.name || "Promotional Rate")
+      )
+    : "";
   return `
+    ${promoRow}
     ${roomRows}
     ${addOnRows}
     ${deductionRows}

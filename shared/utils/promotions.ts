@@ -279,7 +279,8 @@ export function selectHomepageBannerPromotion<T extends PromotionLike>(
     (p) =>
       p.showOnHomepage &&
       p.applicationMode === "auto" &&
-      isPromotionActiveForBookingDate(p, todayIso)
+      isPromotionActiveForBookingDate(p, todayIso) &&
+      isPromotionUsageAvailable(p)
   );
   if (eligible.length === 0) return null;
   return eligible.sort((a, b) => {

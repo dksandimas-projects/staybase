@@ -74,6 +74,11 @@ export function calculateSeasonalAwareRoomTotal(input: {
   baseRate: number;
   weekendRate?: number;
   seasonalRateOverrides?: SeasonalRateOverride[];
+  promotions?: PromotionLike[];
+  todayIso?: string;
+  selectedPromotionId?: string | null;
+  includeLinkOnly?: boolean;
+  promoSlug?: string | null;
 }) {
   return calculateSeasonalAwareRoomBreakdown(input).roomSubtotal;
 }
@@ -96,6 +101,7 @@ export function calculateSeasonalAwareRoomBreakdown(input: {
   roomLines: BookingRateLine[];
   regularRoomSubtotal: number;
   winningPromotion: PromotionLike | null;
+  matchedPromotions: PromotionLike[];
 } {
   const baseRate = Math.max(0, Number(input.baseRate) || 0);
   const weekendRate = Math.max(0, Number(input.weekendRate) || 0);
@@ -108,6 +114,7 @@ export function calculateSeasonalAwareRoomBreakdown(input: {
   const lines: BookingRateLine[] = [];
   let regularRoomSubtotal = 0;
   let winningPromotion: PromotionLike | null = null;
+  const matchedPromoById = new Map<string, { promo: PromotionLike; nights: number }>();
 
   for (const night of stayNights) {
     const date = dateKey(night);
@@ -158,6 +165,12 @@ export function calculateSeasonalAwareRoomBreakdown(input: {
           return b.promo.id.localeCompare(a.promo.id);
         });
         chosenPromo = candidates[0];
+        const prevMatch = matchedPromoById.get(chosenPromo.promo.id);
+        if (prevMatch) {
+          prevMatch.nights += 1;
+        } else {
+          matchedPromoById.set(chosenPromo.promo.id, { promo: chosenPromo.promo, nights: 1 });
+        }
         if (!winningPromotion) {
           winningPromotion = chosenPromo.promo;
         }
@@ -186,10 +199,17 @@ export function calculateSeasonalAwareRoomBreakdown(input: {
     }
   }
 
+  const matchedEntries = Array.from(matchedPromoById.values());
+  if (matchedEntries.length > 1) {
+    matchedEntries.sort((a, b) => b.nights - a.nights);
+    winningPromotion = matchedEntries[0].promo;
+  }
+
   return {
     roomSubtotal: lines.reduce((total, line) => total + line.subtotal, 0),
     roomLines: lines,
     regularRoomSubtotal,
     winningPromotion,
+    matchedPromotions: matchedEntries.map((entry) => entry.promo),
   };
 }

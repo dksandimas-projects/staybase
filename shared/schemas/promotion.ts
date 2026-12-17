@@ -1,6 +1,8 @@
 import { z } from "zod";
+import { isValidIsoDate } from "../utils/stayRange";
 
-const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const isoDateField = (label: string) =>
+  z.string().refine((val) => isValidIsoDate(val), { message: `Invalid ${label}` });
 
 export const PromotionStatusSchema = z.enum(["draft", "active", "paused"]);
 export const PromotionPricingTypeSchema = z.enum(["fixed_rate", "percent_off", "amount_off"]);
@@ -22,10 +24,10 @@ export const PromotionWriteSchema = z
     status: PromotionStatusSchema.default("draft"),
     showOnHomepage: z.boolean().default(false),
     applicationMode: PromotionApplicationModeSchema.default("auto"),
-    bookingStartDate: z.string().regex(ISO_DATE_RE, "Invalid booking start date"),
-    bookingEndDate: z.string().regex(ISO_DATE_RE, "Invalid booking end date"),
-    stayStartDate: z.string().regex(ISO_DATE_RE, "Invalid stay start date"),
-    stayEndDate: z.string().regex(ISO_DATE_RE, "Invalid stay end date"),
+    bookingStartDate: isoDateField("booking start date"),
+    bookingEndDate: isoDateField("booking end date"),
+    stayStartDate: isoDateField("stay start date"),
+    stayEndDate: isoDateField("stay end date"),
     pricingType: PromotionPricingTypeSchema,
     rateByRoomType: z.record(z.string(), z.coerce.number().finite().min(0)).default({}),
     discountValue: z.coerce.number().finite().min(0).optional(),
@@ -46,7 +48,7 @@ export const PromotionWriteSchema = z
       .optional()
       .default([]),
     blackoutDates: z
-      .array(z.string().regex(ISO_DATE_RE, "Invalid blackout date"))
+      .array(isoDateField("blackout date"))
       .max(365)
       .optional()
       .default([]),

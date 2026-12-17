@@ -5,6 +5,8 @@ import {
   calculateSeasonalAwareRoomBreakdown,
   getDateKeyInTimezone,
   getSeasonalRateForNight,
+  isPromotionActiveForBookingDate,
+  isPromotionUsageAvailable,
   isWeekendNight
 } from "@spark-inn/shared";
 import { PromotionsManagerSection } from "../components/PromotionsManagerSection";
@@ -1074,7 +1076,11 @@ export function RatesPage() {
 
   const activeSeasonalCount = seasonalRateOverrides.filter((o) => o.isActive).length;
   const activePromosAndVouchersCount =
-    promotions.filter((p) => p.status === "active").length + vouchers.filter((v) => v.isActive).length;
+    promotions.filter(
+      (p) =>
+        isPromotionActiveForBookingDate(p, rateCalendarTodayIso) &&
+        isPromotionUsageAvailable(p)
+    ).length + vouchers.filter((v) => v.isActive).length;
   const activeCorporateCount = corporateCodes.filter((c) => c.isActive).length;
 
   const rateTabs: Array<{
