@@ -46,7 +46,7 @@ See `plan/features/AUTH-ROLES.md` for full implementation details.
 ## Layout
 
 All authenticated pages share a persistent layout:
-- **Sidebar** (`Sidebar.tsx`) — always `#111827` dark background, `primary` active state, displays `spark inn v{VERSION}` at the bottom
+- **Sidebar** (`Sidebar.tsx`) — always `#111827` dark background, `primary` active state, grouped into **Operations**, **Property**, and **Business** sections, displays `spark inn v{VERSION}` at the bottom
 - **Main content area** — `gray-50` background
 - Sidebar is responsive — three modes per `plan/features/ADMIN-MOBILE.md §Sidebar`:
   - **Mobile (< 768px):** hidden by default, slides in from the left as a drawer with a backdrop when the hamburger button in the header is tapped. Body scroll locked. ESC closes. Route change auto-closes.
@@ -133,6 +133,10 @@ Fade strength is also standardized: `bg-gray-950/60 backdrop-blur-sm` for Modal,
 | `corporateInquiries` | `onSnapshot` + `addDoc` + `updateDoc` | Inquiry pipeline |
 | `corporateCodes` | `addDoc` + `updateDoc` | Access code management |
 | `vouchers` | `addDoc` + `updateDoc` + `onSnapshot` | Voucher management |
+| `promotions` | `onSnapshot` + `addDoc` + `updateDoc` + `deleteDoc` | Promotional campaigns (`/rates?tab=promos`, admin write, staff read) |
+| `bookingEditRequests` | `onSnapshot` | Pending booking edit / rate override / payment correction requests (writes via `/api/bookings/edit-request*`) |
+| `notifications` | `onSnapshot` + `updateDoc` | Notification Center bell feed (per-staff `readBy` mark-read) |
+| `addOns` | `onSnapshot` + `addDoc` + `updateDoc` | Other add-ons catalog |
 | `intercoms` | `onSnapshot` + `addDoc` + `updateDoc` | Chat inbox |
 | `calls` | `onSnapshot` + `updateDoc` | Incoming WebRTC voice call signaling |
 | `storeItems` | `onSnapshot` + `addDoc` + `updateDoc` | Store catalog management |
@@ -142,6 +146,7 @@ Fade strength is also standardized: `bg-gray-950/60 backdrop-blur-sm` for Modal,
 | `settings/rewardsConfig` | `getDoc` + `setDoc` | Spark Rewards settings tab |
 | `settings/breakfastConfig` | `getDoc` + `setDoc` | Breakfast settings tab |
 | `settings/storeConfig` | `getDoc` + `setDoc` | Store settings tab |
+| `settings/emailTriggers` | `onSnapshot` + `setDoc` | Per-template automatic email trigger switches & master disable-all toggle |
 | `guests/{uid}` | `onSnapshot` + `updateDoc` | Audio routing subscription (call + ringtone output device preferences) |
 
 ---

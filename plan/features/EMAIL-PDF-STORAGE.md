@@ -40,8 +40,6 @@ All email sent through Vercel API routes via Resend. Outbound `From` defaults to
 | Voucher issued *(per `DECISIONS-FEATURES.md #104` — implemented in Phase 11.6 Batch 10)* | `/api/email/voucher-issued` | Guest | When admin creates a voucher with a non-empty `guestEmail` |
 | Store order delivered | `/api/email/store-order-delivered` | Guest | When the desk marks the order as delivered. **Fires exactly once per delivery** (CNE-01 — the template + the route existed since W4.4 but no code path ever sent it). |
 | Store order cancelled | `/api/email/store-order-cancelled` | Guest | When the order is cancelled (guest or staff) — carries the payment guidance |
-| Store order delivered | `/api/email/store-order-delivered` | Guest | When staff marks the order as delivered |
-| Store order cancelled | `/api/email/store-order-cancelled` | Guest | When order is cancelled (by guest or staff) |
 | New online booking | `/api/email/staff-new-booking` | Staff (`settings/hotelConfig.staffEmail`) | When a new online booking is created |
 | New payment proof | `/api/email/staff-new-payment` | Staff (`settings/hotelConfig.staffEmail`) | When guest uploads GCash/bank payment proof |
 
@@ -366,8 +364,9 @@ Receipts and booking emails render the stored adult/child split when present and
 
 - **Storage:** `settings/emailTriggers` (`{ triggers: Record<EmailTriggerAction, boolean>, updatedAt, updatedBy }`). Staff-read, admin-write in `firebase/firestore.rules` (inherits the default `settings/{documentId}` staff-read / admin-write rule; not publicly readable).
 - **Fail-open semantics:** Missing document, missing key, or a Firestore read error on the server resolves to `true` (send proceeds). Only an explicit `false` suppresses an automatic send.
-- **Locked (always ON) triggers:** `booking-confirmed` (carries the confirmation + receipt PDF per decision #82) and `spark-rewards-email-verification` (required for member sign-up). Their cards render a lock badge instead of a toggle, and the server never suppresses them even if `false` is written directly to Firestore.
-- **Warning triggers:** `booking-cancelled`, `booking-cancelled-reservation`, and `payment-rejected` can be toggled off, with an inline warning reminding staff to notify guests by phone/chat.
+- **All 25 triggers toggleable + Master Kill-Switch (updated 2026-12-17, `c4e2233` / `c1ed9f4`):** Every automatic email template — including `booking-confirmed` (carries confirmation + receipt PDF per decision #82) and `spark-rewards-email-verification` (required for member sign-up) — can now be toggled individually or paused/re-enabled all at once via the **Disable all automatic emails** master toggle in Settings → Email Config. Required templates retain their `Required` badge and show an amber warning when turned off as a reminder to re-enable after testing.
+- **Warning triggers:** `booking-cancelled`, `booking-cancelled-reservation`, and `payment-rejected` also display an inline warning when toggled off reminding staff to notify guests by phone/chat.
+- **Promotion breakdown line (`4cc46e7`):** Booking emails render an `"Promotion Applied"` row with savings when `booking.appliedPromotion` is present.
 - **Manual staff resend bypass:** When staff click a template button in the booking drawer's Resend Transactional Email panel (`POST /api/email/<action>` with staff auth), the email still sends even if its automatic trigger is switched off. The button surfaces a subtle indicator when automatic sending is off for that template.
 - **Catalog parity:** All 25 server email triggers live in a single shared catalog (`shared/utils/emailTriggers.ts`) consumed by Settings → Email, the server trigger gate, and the preview handler (`handleEmailPreview`).
 - **Audit trail:** Every toggle flip writes a `settings.update` row to `auditLogs` via `buildAuditEntry`.
