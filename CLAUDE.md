@@ -215,7 +215,14 @@ Merge `dev → main` only at milestones: staging demo, production launch.
 2. **Load read bundle** — identify your task type in the Read Bundles table above and load only those MDs. Do not load all MDs.
 3. **Read GOTCHAS.md** — always, every task. Check for rules that apply to this specific feature area before writing any code.
 4. **Build** — implement against the feature MD checklist. Apply `plan/docs/FRONTEND.md §UX Philosophy` to every UI screen.
-5. **Update MDs** — if you made any decision that changes or extends an MD (schema field, new edge case, new rule), update the relevant MD before closing the task. Never drift from the docs.
+5. **Pre-merge lifecycle audit & behavioral tests** — before committing/merging any feature touching bookings, pricing, quotas, or counters, verify all 6 boundaries and cover them with behavioral tests (use `guest-app/tests/api/_helpers/inMemoryFirestore.ts`, not source-regex only):
+   - *Counter symmetry:* every increment (`usageCount`, points, holds) decrements on reservation cancel, single cancel, and hold expiry.
+   - *Multi-room (N>1):* child docs store per-room amounts (never reservation-wide totals); `/reports` never N×-inflates.
+   - *All mutation paths:* public create, walk-in (including manual price override), reschedule (in- & out-of-window), and Senior/PWD combinations.
+   - *Non-destructive defaults:* a `0`/empty config on a new feature never strips an existing entitlement (e.g., default included breakfast).
+   - *Downstream & security parity:* emails, PDFs, Step 4, `/my-booking`, `reservationFingerprint`, `isValidIsoDate`, `config.domain`, strict Storage/Firestore MIME & role rules.
+   - *FOL-03 transaction order:* every `transaction.get` completes before the first write.
+6. **Update MDs** — if you made any decision that changes or extends an MD (schema field, new edge case, new rule), update the relevant MD before closing the task. Never drift from the docs.
 
 Do not skip steps 2–3 even if the task seems simple — they exist to prevent the most common and most expensive agent mistakes.
 
