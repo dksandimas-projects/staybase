@@ -45,7 +45,7 @@ describe("Dashboard feature-toggle visibility gates", () => {
     expect(dashboardSrc).toContain('setSelectedDeskTab("early-checkin")');
   });
 
-  it("gates remaining Store surfaces (KPI card, low-stock rail, Recent Store Orders tab) on storeConfig.isEnabled", () => {
+  it("gates remaining Store surfaces (KPI card, Low Stock tab, Recent Store Orders tab) on storeConfig.isEnabled", () => {
     expect(dashboardSrc).toContain(
       "storeConfig?.isEnabled !== false || activeStoreOrders.length > 0 || monthlyStoreRevenue > 0"
     );
@@ -58,7 +58,9 @@ describe("Dashboard feature-toggle visibility gates", () => {
     expect(dashboardSrc).toMatch(
       /\{showStoreSalesCard && \([\s\S]*?data-testid="dashboard-store-sales-card"/
     );
-    expect(dashboardSrc).toMatch(/\{showLowStockRail && \(\(\) => \{/);
+    expect(dashboardSrc).toMatch(
+      /activeStoreTab === "low-stock" && showLowStockTab \? \([\s\S]*?data-testid="dashboard-low-stock-panel"/
+    );
     expect(dashboardSrc).toMatch(
       /\{showRecentStoreTab && \([\s\S]*?data-testid="dashboard-recent-store-tab"/
     );

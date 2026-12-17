@@ -213,10 +213,13 @@ export function DashboardPage() {
   const [imagePreview, setImagePreview] = useState<{ title: string; url: string } | null>(null);
   const [clockTick, setClockTick] = useState(() => Date.now());
   const [showRevenue, setShowRevenue] = useState(false);
+  const [openKpiHelp, setOpenKpiHelp] = useState<"occupancy" | "bookings" | "revenue" | null>(null);
   const [corporateHelpOpen, setCorporateHelpOpen] = useState(false);
   const [recentActivityTab, setRecentActivityTab] = useState<"bookings" | "store">("bookings");
   type DeskQueueTab = "overdue" | "chats" | "addons" | "early-checkin" | "refunds" | "corporate";
   const [selectedDeskTab, setSelectedDeskTab] = useState<DeskQueueTab | null>(null);
+  type StoreWidgetTab = "orders" | "low-stock";
+  const [selectedStoreTab, setSelectedStoreTab] = useState<StoreWidgetTab | null>(null);
   const [showCreateStoreOrderModal, setShowCreateStoreOrderModal] = useState(false);
   const [quickAdvancingOrderId, setQuickAdvancingOrderId] = useState<string | null>(null);
   const [storePaymentModal, setStorePaymentModal] = useState<{
@@ -1016,7 +1019,21 @@ export function DashboardPage() {
   const showBreakfastPrepWidget = breakfastConfig?.isEnabled !== false || todaysBreakfastItems.length > 0;
   const showGuestChatsWidget = hotelConfig?.intercomChatEnabled !== false || activeIntercomThreads.length > 0;
   const showStoreSalesCard = storeConfig?.isEnabled !== false || activeStoreOrders.length > 0 || monthlyStoreRevenue > 0;
-  const showLowStockRail = storeConfig?.isEnabled !== false && lowStockStoreItems.length > 0;
+  const showStoreWidget = storeConfig?.isEnabled !== false || activeStoreOrders.length > 0;
+  const showLowStockTab = storeConfig?.isEnabled !== false && lowStockStoreItems.length > 0;
+  const hasOutOfStockStoreItems = useMemo(
+    () => lowStockStoreItems.some((item) => Number(item.stock ?? 0) <= 0),
+    [lowStockStoreItems]
+  );
+  const defaultStoreTab: StoreWidgetTab = activeStoreOrders.length > 0
+    ? "orders"
+    : showLowStockTab
+      ? "low-stock"
+      : "orders";
+  const activeStoreTab: StoreWidgetTab =
+    selectedStoreTab && (selectedStoreTab === "orders" || showLowStockTab)
+      ? selectedStoreTab
+      : defaultStoreTab;
   const showRecentStoreTab = storeConfig?.isEnabled !== false || recentStoreOrders.length > 0;
   const effectiveRecentActivityTab = showRecentStoreTab ? recentActivityTab : "bookings";
 
@@ -1583,76 +1600,7 @@ export function DashboardPage() {
           noise). */}
       <FailedEmailsBanner />
 
-      {/* Band 1: Compact 4-column KPI Strip */}
-      <div
-        className={showStoreSalesCard ? "grid gap-2.5 sm:grid-cols-2 xl:grid-cols-4" : "grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3"}
-        data-testid="dashboard-kpi-strip"
-      >
-        <StatsCard
-          variant="compact"
-          label="Occupancy"
-          value={`${occupancyPercentage}%`}
-          context={`${occupiedRoomsCount} of ${totalRoomsCount} rooms occupied`}
-          icon={<BedDouble size={16} />}
-          tone={occupiedRoomsCount > 0 ? "primary" : "neutral"}
-          helpText={occupancyHelpText}
-        />
-        <StatsCard
-          variant="compact"
-          label="Bookings"
-          value={String(monthlyBookingsCount)}
-          context={
-            monthlyBookingsFixtures > 0
-              ? `${monthKey} check-in activity — ${monthlyBookingsFixtures} QA test fixture${monthlyBookingsFixtures === 1 ? "" : "s"} excluded`
-              : `${monthKey} check-in activity`
-          }
-          icon={<CalendarDays size={16} />}
-          tone={monthlyBookingsCount > 0 ? "info" : "neutral"}
-          helpText={bookingsHelpText}
-        />
-        <StatsCard
-          variant="compact"
-          label="Revenue"
-          value={showRevenue ? formatPrice(monthlyRevenue) : `${config.currencySymbol}•••••`}
-          context={
-            monthlyRevenueFixtures > 0
-              ? `Real guest bookings this month — ${formatPrice(monthlyRevenueFixtures)} is QA test data`
-              : "Booking value this month"
-          }
-          icon={<PhilippinePeso size={16} />}
-          tone={monthlyRevenue > 0 ? "success" : "neutral"}
-          helpText={revenueHelpText}
-          headerAction={
-            <button
-              type="button"
-              onClick={() => setShowRevenue((current) => !current)}
-              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary-light text-primary transition hover:bg-primary/10 focus:outline-none focus:ring-2 focus:ring-primary/40"
-              aria-label={showRevenue ? "Hide dashboard revenue" : "Show dashboard revenue"}
-              title={showRevenue ? "Hide revenue" : "Show revenue"}
-            >
-              {showRevenue ? <EyeOff size={15} /> : <Eye size={15} />}
-            </button>
-          }
-        />
-        {showStoreSalesCard && (
-          <StatsCard
-            variant="compact"
-            label={`${config.storeName || "Store"} Sales`}
-            value={showRevenue ? formatPrice(monthlyStoreRevenue) : `${config.currencySymbol}•••••`}
-            context={
-              activeStoreOrdersRealCount > 0
-                ? `${activeStoreOrdersRealCount} active order${activeStoreOrdersRealCount === 1 ? "" : "s"} · ${monthKey}`
-                : `Delivered this month (${monthKey})`
-            }
-            onClick={() => navigate("/store")}
-            icon={<ShoppingBag size={16} />}
-            tone={activeStoreOrdersRealCount > 0 ? "warning" : monthlyStoreRevenue > 0 ? "success" : "neutral"}
-            data-testid="dashboard-store-sales-card"
-          />
-        )}
-      </div>
-
-      {/* Operational workflow bands: Today's Shift Ops (Band 2) + Needs Action Now (Band 3) */}
+      {/* Operational workflow bands: Today's Shift Ops (Band 1) + Continuous 2-Column Workspace (Band 2) */}
       <div className="space-y-4">
         {/* Band 2: Today's Shift Ops (Arrivals, Departures, Breakfast Prep) */}
         <section
@@ -2032,19 +1980,19 @@ export function DashboardPage() {
             </div>
           </div>
 
-          {/* Active Store Orders Widget (Left Stack) */}
-          {(storeConfig?.isEnabled !== false || activeStoreOrders.length > 0) && (
-            <div
+          {/* Tabbed Store Widget: Active Orders & Low Stock Alerts (Left Stack) */}
+          {showStoreWidget && (
+            <section
               data-testid="dashboard-store-orders-widget"
               className="rounded-card bg-white p-4 shadow-sm ring-1 ring-gray-200"
             >
-              <div className={`flex flex-wrap items-center justify-between gap-2 ${activeStoreOrders.length > 0 ? "mb-2.5" : ""}`}>
+              <div className={`flex flex-wrap items-center justify-between gap-2 ${showLowStockTab || activeStoreOrders.length > 0 ? "mb-2.5" : ""}`}>
                 <h2 className="flex items-center gap-2 text-base font-heading lowercase tracking-tight text-gray-950">
                   <ShoppingBag size={16} className="text-primary" />
-                  {`${(config.storeName || "store").toLowerCase()} orders`}
+                  {(config.storeName || "store").toLowerCase()}
                 </h2>
                 <div className="flex items-center gap-2">
-                  {activeStoreOrders.length > 3 && (
+                  {activeStoreTab === "orders" && activeStoreOrders.length > 3 && (
                     <button
                       type="button"
                       onClick={() => navigate("/store")}
@@ -2053,17 +2001,19 @@ export function DashboardPage() {
                       View all ({activeStoreOrders.length})
                     </button>
                   )}
-                  <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
-                    activeStoreOrdersRealCount > 0
-                      ? "bg-primary-light text-primary-dark"
-                      : "bg-gray-100 text-gray-500"
-                  }`}>
-                    {activeStoreOrdersRealCount} active
-                    {activeStoreOrdersFixtureCount > 0 ? ` (+${activeStoreOrdersFixtureCount} QA)` : ""}
-                  </span>
+                  {!showLowStockTab && (
+                    <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                      activeStoreOrdersRealCount > 0
+                        ? "bg-primary-light text-primary-dark"
+                        : "bg-gray-100 text-gray-500"
+                    }`}>
+                      {activeStoreOrdersRealCount} active
+                      {activeStoreOrdersFixtureCount > 0 ? ` (+${activeStoreOrdersFixtureCount} QA)` : ""}
+                    </span>
+                  )}
                   <button
                     type="button"
-                    onClick={() => navigate("/store")}
+                    onClick={() => navigate(activeStoreTab === "low-stock" ? "/store?tab=inventory" : "/store")}
                     className="inline-flex min-h-[28px] items-center gap-1 rounded-md border border-gray-200 bg-white px-2 text-[10px] font-bold text-gray-700 transition hover:bg-gray-50"
                   >
                     Manage
@@ -2072,7 +2022,111 @@ export function DashboardPage() {
                 </div>
               </div>
 
-              {activeStoreOrders.length > 0 ? (
+              {showLowStockTab && (
+                <div
+                  className="mb-3 flex flex-wrap gap-1.5"
+                  role="tablist"
+                  aria-label="Store sections"
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeStoreTab === "orders"}
+                    data-testid="dashboard-store-tab-orders"
+                    onClick={() => setSelectedStoreTab("orders")}
+                    className={`inline-flex min-h-[44px] sm:min-h-[34px] items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-bold transition focus:outline-none focus:ring-2 focus:ring-primary/40 ${
+                      activeStoreTab === "orders"
+                        ? "bg-gray-900 text-white shadow-sm"
+                        : activeStoreOrdersRealCount > 0
+                          ? "bg-primary-light/70 text-primary-dark ring-1 ring-primary/20 hover:bg-primary-light"
+                          : "bg-gray-100 text-gray-700 hover:bg-gray-200/70"
+                    }`}
+                  >
+                    <span>Orders</span>
+                    <span className={`inline-flex min-w-[18px] items-center justify-center rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none ${
+                      activeStoreTab === "orders"
+                        ? "bg-white/20 text-white"
+                        : activeStoreOrdersRealCount > 0
+                          ? "bg-primary text-white"
+                          : "bg-gray-200 text-gray-700"
+                    }`}>
+                      {activeStoreOrdersRealCount}
+                      {activeStoreOrdersFixtureCount > 0 ? `+${activeStoreOrdersFixtureCount}` : ""}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeStoreTab === "low-stock"}
+                    data-testid="dashboard-store-tab-low-stock"
+                    onClick={() => setSelectedStoreTab("low-stock")}
+                    className={`inline-flex min-h-[44px] sm:min-h-[34px] items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-bold transition focus:outline-none focus:ring-2 focus:ring-primary/40 ${
+                      hasOutOfStockStoreItems
+                        ? activeStoreTab === "low-stock"
+                          ? "bg-red-600 text-white shadow-sm ring-1 ring-red-600"
+                          : "bg-red-50 text-red-800 ring-1 ring-red-200 hover:bg-red-100"
+                        : activeStoreTab === "low-stock"
+                          ? "bg-gray-900 text-white shadow-sm"
+                          : "bg-amber-50 text-amber-900 ring-1 ring-amber-200 hover:bg-amber-100"
+                    }`}
+                  >
+                    {hasOutOfStockStoreItems && (
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full motion-safe:animate-pulse ${
+                          activeStoreTab === "low-stock" ? "bg-white" : "bg-red-600"
+                        }`}
+                        aria-hidden="true"
+                      />
+                    )}
+                    <Package size={13} aria-hidden="true" />
+                    <span>Low Stock</span>
+                    <span className={`inline-flex min-w-[18px] items-center justify-center rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none ${
+                      hasOutOfStockStoreItems
+                        ? activeStoreTab === "low-stock"
+                          ? "bg-white/20 text-white"
+                          : "bg-red-600 text-white"
+                        : activeStoreTab === "low-stock"
+                          ? "bg-amber-400 text-gray-950"
+                          : "bg-amber-500 text-white"
+                    }`}>
+                      {lowStockStoreItems.length}
+                    </span>
+                  </button>
+                </div>
+              )}
+
+              {activeStoreTab === "low-stock" && showLowStockTab ? (
+                <div data-testid="dashboard-low-stock-panel">
+                  <div className="space-y-1.5">
+                    {lowStockStoreItems.slice(0, 5).map((item) => {
+                      const isOut = Number(item.stock ?? 0) <= 0;
+                      return (
+                        <div
+                          key={item.id}
+                          className="flex items-center justify-between gap-2 rounded-lg border border-gray-200 bg-gray-50/70 px-3 py-2 text-xs"
+                        >
+                          <span className="truncate font-semibold text-gray-900">{item.name}</span>
+                          <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                            isOut ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-800"
+                          }`}>
+                            {isOut ? "Out" : `${item.stock} left`}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => navigate("/store?tab=inventory")}
+                    className="mt-2.5 inline-flex items-center gap-1 text-[11px] font-bold text-primary-dark hover:underline"
+                  >
+                    Manage Store Inventory
+                    {lowStockStoreItems.length > 5 ? ` (${lowStockStoreItems.length} alerts)` : ""}
+                    <ArrowRight size={11} />
+                  </button>
+                </div>
+              ) : activeStoreOrders.length > 0 ? (
                 <div className="space-y-2">
                   {activeStoreOrders.slice(0, 3).map((order) => {
                     const nextAction = getNextStoreOrderAction(order.status);
@@ -2147,8 +2201,144 @@ export function DashboardPage() {
                   No active store orders right now.
                 </p>
               )}
-            </div>
+            </section>
           )}
+
+          {/* Interactive Room Grid (Left Stack — continuous with Action Hub so the right rail has no dead whitespace) */}
+          <div className="rounded-card bg-white p-5 shadow-sm ring-1 ring-gray-200 space-y-5">
+            <div className="flex justify-between items-center">
+              <h2 className="text-lg font-heading text-gray-950 lowercase tracking-tight">Room Grid</h2>
+              <div className="flex items-center gap-1 text-[10px] text-gray-400 font-semibold uppercase tracking-wider">
+                <RefreshCw size={12} className="animate-spin" />
+                Auto-updating
+              </div>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3 2xl:grid-cols-4">
+              {rooms.map((room) => {
+                const isDirty = room.housekeepingStatus === "dirty";
+                const isInProgress = room.housekeepingStatus === "in-progress";
+                const isOccupied = room.status === "occupied";
+                const isBlocked = room.status === "blocked";
+
+                // Find active guest details
+                const activeBooking = bookings.find(
+                  b => b.roomNumber === room.roomNumber && b.status === "checked-in"
+                );
+                const isOverdue = Boolean(activeBooking && overdueCheckoutIds.has(activeBooking.id));
+
+                return (
+                  <div
+                    key={room.id}
+                    className={`rounded-card border p-3.5 flex flex-col justify-between gap-2.5 shadow-sm transition hover:shadow-md ${
+                      isOverdue
+                        ? "border-red-300 bg-red-50/40 ring-1 ring-red-200/70"
+                        : isOccupied
+                          ? "border-primary/40 bg-primary-light/25"
+                          : isBlocked
+                            ? "border-gray-300 bg-gray-50/90"
+                            : "border-gray-200 bg-white"
+                    }`}
+                  >
+                    <div className="flex justify-between items-start gap-2">
+                      <div className="min-w-0">
+                        <h3 className="text-sm font-bold text-gray-900 leading-snug">Room {room.roomNumber}</h3>
+                        <p className="text-[10px] text-gray-500 font-medium mt-0.5 truncate">
+                          {roomTypesLabels[room.type] || room.type}
+                        </p>
+                      </div>
+
+                      <div className="flex flex-col items-end gap-1 shrink-0">
+                        <StatusBadge
+                          label={isOverdue ? "overdue" : room.status.replace("-", " ")}
+                          status={isOverdue ? "occupied" : room.status}
+                          className="px-2 py-0.5 text-[10px]"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Live Status Details */}
+                    <div className="text-xs">
+                      {isOccupied && activeBooking ? (
+                        <button
+                          type="button"
+                          onClick={() => openBooking(activeBooking.id)}
+                          className={`w-full rounded-lg border px-2.5 py-2 text-left transition ${
+                            isOverdue
+                              ? "border-red-200 bg-white/90 hover:bg-white"
+                              : "border-primary/20 bg-white/85 hover:bg-white"
+                          }`}
+                        >
+                          <p className="font-bold text-gray-900 text-xs truncate">{activeBooking.guestName}</p>
+                          <p className={`mt-0.5 text-[10px] font-semibold ${isOverdue ? "text-red-700" : "text-gray-500"}`}>
+                            {isOverdue ? `Overdue · out ${activeBooking.checkOut}` : `Out ${activeBooking.checkOut}`}
+                          </p>
+                        </button>
+                      ) : isBlocked ? (
+                        <div className="rounded-lg border border-gray-200 bg-white/80 px-2.5 py-2 text-[10px] text-gray-700 font-semibold">
+                          <p className="truncate">{room.blockReason || "Maintenance"}</p>
+                        </div>
+                      ) : (
+                        <p className="px-0.5 py-1 text-[11px] font-medium text-gray-500">
+                          Vacant · Ready
+                        </p>
+                      )}
+                    </div>
+
+                    {/* Housekeeping action toggle button */}
+                    <div className="flex items-center justify-between gap-2 border-t border-gray-100 pt-2.5">
+                      <span className="text-[11px] font-semibold text-gray-500">Housekeeping</span>
+
+                      <div className="flex flex-col items-end gap-0.5">
+                        <button
+                          type="button"
+                          onClick={() => toggleHousekeepingStatus(room.id)}
+                          className={`min-h-[30px] px-2.5 inline-flex items-center gap-1 rounded-lg text-[11px] font-bold transition shadow-sm active:scale-95 ${
+                            isDirty
+                              ? "bg-red-50 text-red-700 hover:bg-red-100 border border-red-200"
+                              : isInProgress
+                                ? "bg-yellow-50 text-yellow-700 hover:bg-yellow-100 border border-yellow-200"
+                              : "bg-green-50 text-green-700 hover:bg-green-100 border border-green-200"
+                          }`}
+                          title="Click to cycle housekeeping status"
+                        >
+                          {isDirty ? (
+                            <>
+                              <AlertTriangle size={11} />
+                              Dirty
+                            </>
+                          ) : isInProgress ? (
+                            <>
+                              <RefreshCw size={11} />
+                              In Progress
+                            </>
+                          ) : (
+                            <>
+                              <Check size={11} />
+                              Clean
+                            </>
+                          )}
+                        </button>
+                        {/* Per ATR-05 (2026-11-20): the housekeeping chip
+                            says WHO last set the status. Before ATR-03 a
+                            room carried no trace of that at all, so the
+                            desk could not tell whether "Clean" meant
+                            "cleaned by Juan" or "never touched".
+                            The `*ByName` companion is the display name at
+                            write time; it renders NOTHING on a legacy
+                            room. */}
+                        {room.housekeepingUpdatedByName && (
+                          <span className="text-[9px] font-medium text-gray-400">
+                            by {room.housekeepingUpdatedByName}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
           </div>
 
           {/* Right Stack: Tabbed Desk Queue (Overdue, Chats, Add-On Prep, Early Check-In, Refunds & Corporate) */}
@@ -2589,232 +2779,234 @@ export function DashboardPage() {
                 }}
               />
             )}
-          </div>
-        </section>
-      </div>
 
-      {/* Band 4: Live Room Grid + Stacked Right Rail */}
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px] items-start">
-        {/* Left: Interactive Room Grid */}
-        <div className="rounded-card bg-white p-5 shadow-sm ring-1 ring-gray-200 space-y-5">
-          <div className="flex justify-between items-center">
-            <h2 className="text-lg font-heading text-gray-950 lowercase tracking-tight">Room Grid</h2>
-            <div className="flex items-center gap-1 text-[10px] text-gray-400 font-semibold uppercase tracking-wider">
-              <RefreshCw size={12} className="animate-spin" />
-              Auto-updating
-            </div>
-          </div>
-
-          <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4">
-            {rooms.map((room) => {
-              const isDirty = room.housekeepingStatus === "dirty";
-              const isInProgress = room.housekeepingStatus === "in-progress";
-              const isOccupied = room.status === "occupied";
-              const isBlocked = room.status === "blocked";
-
-              // Find active guest details
-              const activeBooking = bookings.find(
-                b => b.roomNumber === room.roomNumber && b.status === "checked-in"
-              );
-              const isOverdue = Boolean(activeBooking && overdueCheckoutIds.has(activeBooking.id));
-
-              return (
-                <div
-                  key={room.id}
-                  className={`rounded-card border p-3.5 flex flex-col justify-between gap-2.5 shadow-sm transition hover:shadow-md ${
-                    isOverdue
-                      ? "border-red-300 bg-red-50/40 ring-1 ring-red-200/70"
-                      : isOccupied
-                        ? "border-primary/40 bg-primary-light/25"
-                        : isBlocked
-                          ? "border-gray-300 bg-gray-50/90"
-                          : "border-gray-200 bg-white"
-                  }`}
-                >
-                  <div className="flex justify-between items-start gap-2">
-                    <div className="min-w-0">
-                      <h3 className="text-sm font-bold text-gray-900 leading-snug">Room {room.roomNumber}</h3>
-                      <p className="text-[10px] text-gray-500 font-medium mt-0.5 truncate">
-                        {roomTypesLabels[room.type] || room.type}
-                      </p>
-                    </div>
-
-                    <div className="flex flex-col items-end gap-1 shrink-0">
-                      <StatusBadge
-                        label={isOverdue ? "overdue" : room.status.replace("-", " ")}
-                        status={isOverdue ? "occupied" : room.status}
-                        className="px-2 py-0.5 text-[10px]"
-                      />
-                    </div>
-                  </div>
-
-                  {/* Live Status Details */}
-                  <div className="text-xs">
-                    {isOccupied && activeBooking ? (
-                      <button
-                        type="button"
-                        onClick={() => openBooking(activeBooking.id)}
-                        className={`w-full rounded-lg border px-2.5 py-2 text-left transition ${
-                          isOverdue
-                            ? "border-red-200 bg-white/90 hover:bg-white"
-                            : "border-primary/20 bg-white/85 hover:bg-white"
-                        }`}
-                      >
-                        <p className="font-bold text-gray-900 text-xs truncate">{activeBooking.guestName}</p>
-                        <p className={`mt-0.5 text-[10px] font-semibold ${isOverdue ? "text-red-700" : "text-gray-500"}`}>
-                          {isOverdue ? `Overdue · out ${activeBooking.checkOut}` : `Out ${activeBooking.checkOut}`}
-                        </p>
-                      </button>
-                    ) : isBlocked ? (
-                      <div className="rounded-lg border border-gray-200 bg-white/80 px-2.5 py-2 text-[10px] text-gray-700 font-semibold">
-                        <p className="truncate">{room.blockReason || "Maintenance"}</p>
-                      </div>
-                    ) : (
-                      <p className="px-0.5 py-1 text-[11px] font-medium text-gray-500">
-                        Vacant · Ready
-                      </p>
-                    )}
-                  </div>
-
-                  {/* Housekeeping action toggle button */}
-                  <div className="flex items-center justify-between gap-2 border-t border-gray-100 pt-2.5">
-                    <span className="text-[11px] font-semibold text-gray-500">Housekeeping</span>
-
-                    <div className="flex flex-col items-end gap-0.5">
-                      <button
-                        type="button"
-                        onClick={() => toggleHousekeepingStatus(room.id)}
-                        className={`min-h-[30px] px-2.5 inline-flex items-center gap-1 rounded-lg text-[11px] font-bold transition shadow-sm active:scale-95 ${
-                          isDirty
-                            ? "bg-red-50 text-red-700 hover:bg-red-100 border border-red-200"
-                            : isInProgress
-                              ? "bg-yellow-50 text-yellow-700 hover:bg-yellow-100 border border-yellow-200"
-                            : "bg-green-50 text-green-700 hover:bg-green-100 border border-green-200"
-                        }`}
-                        title="Click to cycle housekeeping status"
-                      >
-                        {isDirty ? (
-                          <>
-                            <AlertTriangle size={11} />
-                            Dirty
-                          </>
-                        ) : isInProgress ? (
-                          <>
-                            <RefreshCw size={11} />
-                            In Progress
-                          </>
-                        ) : (
-                          <>
-                            <Check size={11} />
-                            Clean
-                          </>
-                        )}
-                      </button>
-                      {/* Per ATR-05 (2026-11-20): the housekeeping chip
-                          says WHO last set the status. Before ATR-03 a
-                          room carried no trace of that at all, so the
-                          desk could not tell whether "Clean" meant
-                          "cleaned by Juan" or "never touched".
-                          The `*ByName` companion is the display name at
-                          write time; it renders NOTHING on a legacy
-                          room. */}
-                      {room.housekeepingUpdatedByName && (
-                        <span className="text-[9px] font-medium text-gray-400">
-                          by {room.housekeepingUpdatedByName}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Right Rail: Weekly Occupancy + Low Stock Alerts */}
-        <div className="space-y-4 min-w-0">
-          <div className="rounded-card bg-white p-5 shadow-sm ring-1 ring-gray-200 flex flex-col justify-between">
-            <div>
-              <h2 className="text-base font-heading text-gray-950 lowercase tracking-tight mb-3">weekly occupancy</h2>
-              <div className="h-56 w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={chartData} margin={{ top: 10, right: 10, left: -14, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                    <XAxis dataKey="day" tick={{ fontSize: 10, fill: "rgb(107 114 128)" }} axisLine={false} tickLine={false} />
-                    <YAxis
-                      tick={{ fontSize: 10, fill: "rgb(107 114 128)" }}
-                      tickFormatter={(value: number) => `${value}%`}
-                      axisLine={false}
-                      tickLine={false}
-                    />
-                    <Tooltip
-                      formatter={(value: number) => [`${value}%`, "Occupancy"]}
-                      contentStyle={{ background: config.colors.sidebar, border: "0", borderRadius: "8px", color: "white", fontSize: "11px" }}
-                      itemStyle={{ color: "white" }}
-                      labelStyle={{ display: "none" }}
-                    />
-                    <Bar dataKey="rate" fill={config.colors.primary} radius={[4, 4, 0, 0]} barSize={24} />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            </div>
-
-            <div className="border-t border-gray-100 pt-3 mt-3 flex items-start gap-2">
-              <ShieldCheck className="text-primary shrink-0 mt-0.5" size={15} />
-              <p className="text-[10px] text-gray-500 leading-relaxed font-semibold">
-                Weekly occupancy uses confirmed, in-house, and completed stays only, so abandoned pending bookings do not inflate the trend.
-              </p>
-            </div>
-          </div>
-
-          {showLowStockRail && (() => {
-            const hasOutOfStock = lowStockStoreItems.some((item) => Number(item.stock ?? 0) <= 0);
-            return (
-              <section
-                data-testid="dashboard-low-stock-rail"
-                className="rounded-card bg-white p-4 shadow-sm ring-1 ring-gray-200"
-              >
-                <div className="mb-2.5 flex items-center justify-between gap-2">
-                  <h2 className="flex items-center gap-2 text-base font-heading text-gray-950 lowercase tracking-tight">
-                    <Package size={16} className={hasOutOfStock ? "text-red-600" : "text-amber-600"} />
-                    low stock items
-                  </h2>
-                  <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
-                    hasOutOfStock ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-800"
-                  }`}>
-                    {lowStockStoreItems.length} alert{lowStockStoreItems.length === 1 ? "" : "s"}
-                  </span>
-                </div>
-                <div className="space-y-1.5">
-                  {lowStockStoreItems.slice(0, 5).map((item) => {
-                    const isOut = Number(item.stock ?? 0) <= 0;
-                    return (
-                      <div
-                        key={item.id}
-                        className="flex items-center justify-between gap-2 rounded-lg border border-gray-200 bg-gray-50/70 px-3 py-2 text-xs"
-                      >
-                        <span className="truncate font-semibold text-gray-900">{item.name}</span>
-                        <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
-                          isOut ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-800"
-                        }`}>
-                          {isOut ? "Out" : `${item.stock} left`}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
+            {/* Unified 2x2 KPI Summary Widget (Right Stack, below Desk Queue) */}
+            <section
+              data-testid="dashboard-kpi-strip"
+              className="rounded-card bg-white p-4 shadow-sm ring-1 ring-gray-200"
+            >
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <h2 className="text-base font-heading text-gray-950 lowercase tracking-tight">
+                  at a glance
+                </h2>
                 <button
                   type="button"
-                  onClick={() => navigate("/store?tab=inventory")}
-                  className="mt-2.5 inline-flex items-center gap-1 text-[11px] font-bold text-primary-dark hover:underline"
+                  onClick={() => setShowRevenue((current) => !current)}
+                  className="inline-flex min-h-[30px] items-center gap-1.5 rounded-lg border border-gray-200 bg-gray-50 px-2.5 text-[11px] font-bold text-gray-700 transition hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-primary/40"
+                  aria-label={showRevenue ? "Hide dashboard revenue" : "Show dashboard revenue"}
+                  title={showRevenue ? "Hide revenue" : "Show revenue"}
                 >
-                  Manage Store Inventory
-                  <ArrowRight size={11} />
+                  {showRevenue ? <EyeOff size={13} className="text-gray-500" /> : <Eye size={13} className="text-primary" />}
+                  {showRevenue ? `Hide ${config.currencySymbol}` : `Show ${config.currencySymbol}`}
                 </button>
-              </section>
-            );
-          })()}
-        </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-px overflow-hidden rounded-lg bg-gray-200/80 ring-1 ring-gray-200/80">
+                {/* Occupancy */}
+                <article className="relative bg-white p-3">
+                  <div className="flex items-center justify-between gap-1">
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-primary-light text-primary">
+                        <BedDouble size={13} />
+                      </span>
+                      <p className="truncate text-[11px] font-semibold text-gray-600">Occupancy</p>
+                    </div>
+                    <span className="relative inline-flex shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setOpenKpiHelp((cur) => (cur === "occupancy" ? null : "occupancy"))}
+                        onBlur={() => setOpenKpiHelp(null)}
+                        aria-expanded={openKpiHelp === "occupancy"}
+                        aria-label="About Occupancy"
+                        className="inline-flex h-4 w-4 items-center justify-center rounded-full border border-gray-200 text-[9px] font-bold text-gray-400 hover:bg-gray-50 hover:text-gray-600 focus:outline-none focus:ring-2 focus:ring-primary/40"
+                      >
+                        i
+                      </button>
+                      {openKpiHelp === "occupancy" && (
+                        <span
+                          role="tooltip"
+                          className="absolute right-0 top-6 z-20 w-56 rounded-lg bg-gray-950 px-3 py-2 text-[11px] font-medium leading-relaxed text-white shadow-lg"
+                        >
+                          {occupancyHelpText}
+                        </span>
+                      )}
+                    </span>
+                  </div>
+                  <p className="mt-2 text-xl font-bold tabular-nums tracking-tight text-gray-950">
+                    {occupancyPercentage}%
+                  </p>
+                  <p className="mt-0.5 truncate text-[10px] font-medium text-gray-500">
+                    {occupiedRoomsCount} of {totalRoomsCount} rooms occupied
+                  </p>
+                </article>
+
+                {/* Bookings */}
+                <article className="relative bg-white p-3">
+                  <div className="flex items-center justify-between gap-1">
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-blue-50 text-blue-600">
+                        <CalendarDays size={13} />
+                      </span>
+                      <p className="truncate text-[11px] font-semibold text-gray-600">Bookings</p>
+                    </div>
+                    <span className="relative inline-flex shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setOpenKpiHelp((cur) => (cur === "bookings" ? null : "bookings"))}
+                        onBlur={() => setOpenKpiHelp(null)}
+                        aria-expanded={openKpiHelp === "bookings"}
+                        aria-label="About Bookings"
+                        className="inline-flex h-4 w-4 items-center justify-center rounded-full border border-gray-200 text-[9px] font-bold text-gray-400 hover:bg-gray-50 hover:text-gray-600 focus:outline-none focus:ring-2 focus:ring-primary/40"
+                      >
+                        i
+                      </button>
+                      {openKpiHelp === "bookings" && (
+                        <span
+                          role="tooltip"
+                          className="absolute right-0 top-6 z-20 w-56 rounded-lg bg-gray-950 px-3 py-2 text-[11px] font-medium leading-relaxed text-white shadow-lg"
+                        >
+                          {bookingsHelpText}
+                        </span>
+                      )}
+                    </span>
+                  </div>
+                  <p className="mt-2 text-xl font-bold tabular-nums tracking-tight text-gray-950">
+                    {monthlyBookingsCount}
+                  </p>
+                  <p
+                    className="mt-0.5 truncate text-[10px] font-medium text-gray-500"
+                    title={
+                      monthlyBookingsFixtures > 0
+                        ? `${monthKey} check-in activity — ${monthlyBookingsFixtures} QA test fixture${monthlyBookingsFixtures === 1 ? "" : "s"} excluded`
+                        : `${monthKey} check-in activity`
+                    }
+                  >
+                    {monthlyBookingsFixtures > 0
+                      ? `${monthKey} · ${monthlyBookingsFixtures} QA excl.`
+                      : `${monthKey} check-in activity`}
+                  </p>
+                </article>
+
+                {/* Revenue */}
+                <article className={`relative bg-white p-3 ${showStoreSalesCard ? "" : "col-span-2"}`}>
+                  <div className="flex items-center justify-between gap-1">
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-emerald-50 text-emerald-700">
+                        <PhilippinePeso size={13} />
+                      </span>
+                      <p className="truncate text-[11px] font-semibold text-gray-600">Revenue</p>
+                    </div>
+                    <span className="relative inline-flex shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setOpenKpiHelp((cur) => (cur === "revenue" ? null : "revenue"))}
+                        onBlur={() => setOpenKpiHelp(null)}
+                        aria-expanded={openKpiHelp === "revenue"}
+                        aria-label="About Revenue"
+                        className="inline-flex h-4 w-4 items-center justify-center rounded-full border border-gray-200 text-[9px] font-bold text-gray-400 hover:bg-gray-50 hover:text-gray-600 focus:outline-none focus:ring-2 focus:ring-primary/40"
+                      >
+                        i
+                      </button>
+                      {openKpiHelp === "revenue" && (
+                        <span
+                          role="tooltip"
+                          className="absolute right-0 top-6 z-20 w-56 rounded-lg bg-gray-950 px-3 py-2 text-[11px] font-medium leading-relaxed text-white shadow-lg"
+                        >
+                          {revenueHelpText}
+                        </span>
+                      )}
+                    </span>
+                  </div>
+                  <p
+                    className="mt-2 truncate text-xl font-bold tabular-nums tracking-tight text-gray-950"
+                    aria-label={showRevenue ? undefined : "Revenue hidden"}
+                  >
+                    {showRevenue ? formatPrice(monthlyRevenue) : `${config.currencySymbol}•••••`}
+                  </p>
+                  <p
+                    className="mt-0.5 truncate text-[10px] font-medium text-gray-500"
+                    title={
+                      monthlyRevenueFixtures > 0
+                        ? `Real guest bookings this month — ${formatPrice(monthlyRevenueFixtures)} is QA test data`
+                        : "Booking value this month"
+                    }
+                  >
+                    {monthlyRevenueFixtures > 0
+                      ? `This month · QA excl.`
+                      : "Booking value this month"}
+                  </p>
+                </article>
+
+                {/* Store Sales */}
+                {showStoreSalesCard && (
+                  <button
+                    type="button"
+                    onClick={() => navigate("/store")}
+                    data-testid="dashboard-store-sales-card"
+                    className="group bg-white p-3 text-left transition hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-primary/40"
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-amber-50 text-amber-700">
+                          <ShoppingBag size={13} />
+                        </span>
+                        <p className="truncate text-[11px] font-semibold text-gray-600">
+                          {`${config.storeName || "Store"} Sales`}
+                        </p>
+                      </div>
+                      <ArrowRight size={11} className="shrink-0 text-gray-300 transition group-hover:translate-x-0.5 group-hover:text-primary" />
+                    </div>
+                    <p
+                      className="mt-2 truncate text-xl font-bold tabular-nums tracking-tight text-gray-950"
+                      aria-label={showRevenue ? undefined : `${config.storeName || "Store"} Sales hidden`}
+                    >
+                      {showRevenue ? formatPrice(monthlyStoreRevenue) : `${config.currencySymbol}•••••`}
+                    </p>
+                    <p className="mt-0.5 truncate text-[10px] font-medium text-gray-500">
+                      {activeStoreOrdersRealCount > 0
+                        ? `${activeStoreOrdersRealCount} active order${activeStoreOrdersRealCount === 1 ? "" : "s"} · ${monthKey}`
+                        : `Delivered · ${monthKey}`}
+                    </p>
+                  </button>
+                )}
+              </div>
+            </section>
+
+            <div className="rounded-card bg-white p-5 shadow-sm ring-1 ring-gray-200 flex flex-col justify-between">
+              <div>
+                <h2 className="text-base font-heading text-gray-950 lowercase tracking-tight mb-3">weekly occupancy</h2>
+                <div className="h-56 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={chartData} margin={{ top: 10, right: 10, left: -14, bottom: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                      <XAxis dataKey="day" tick={{ fontSize: 10, fill: "rgb(107 114 128)" }} axisLine={false} tickLine={false} />
+                      <YAxis
+                        tick={{ fontSize: 10, fill: "rgb(107 114 128)" }}
+                        tickFormatter={(value: number) => `${value}%`}
+                        axisLine={false}
+                        tickLine={false}
+                      />
+                      <Tooltip
+                        formatter={(value: number) => [`${value}%`, "Occupancy"]}
+                        contentStyle={{ background: config.colors.sidebar, border: "0", borderRadius: "8px", color: "white", fontSize: "11px" }}
+                        itemStyle={{ color: "white" }}
+                        labelStyle={{ display: "none" }}
+                      />
+                      <Bar dataKey="rate" fill={config.colors.primary} radius={[4, 4, 0, 0]} barSize={24} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+
+              <div className="border-t border-gray-100 pt-3 mt-3 flex items-start gap-2">
+                <ShieldCheck className="text-primary shrink-0 mt-0.5" size={15} />
+                <p className="text-[10px] text-gray-500 leading-relaxed font-semibold">
+                  Weekly occupancy uses confirmed, in-house, and completed stays only, so abandoned pending bookings do not inflate the trend.
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
       </div>
 
       {/* Band 5: Recent Activity (Bookings | Store Orders) */}
