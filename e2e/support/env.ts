@@ -13,24 +13,29 @@ import { resolve } from "node:path";
  * not masquerade as a pass.
  */
 
-const LOCAL_ENV_FILE = resolve(__dirname, "../.qa.env.local");
+const LOCAL_ENV_FILES = [
+  resolve(__dirname, "../.qa.env.local"),
+  resolve(__dirname, "../.env.local")
+];
 
 function loadLocalEnv(): Record<string, string> {
-  if (!existsSync(LOCAL_ENV_FILE)) return {};
   const out: Record<string, string> = {};
-  for (const raw of readFileSync(LOCAL_ENV_FILE, "utf8").split("\n")) {
-    const line = raw.trim();
-    if (!line || line.startsWith("#")) continue;
-    const eq = line.indexOf("=");
-    if (eq === -1) continue;
-    let value = line.slice(eq + 1).trim();
-    if (
-      (value.startsWith('"') && value.endsWith('"')) ||
-      (value.startsWith("'") && value.endsWith("'"))
-    ) {
-      value = value.slice(1, -1);
+  for (const file of LOCAL_ENV_FILES) {
+    if (!existsSync(file)) continue;
+    for (const raw of readFileSync(file, "utf8").split("\n")) {
+      const line = raw.trim();
+      if (!line || line.startsWith("#")) continue;
+      const eq = line.indexOf("=");
+      if (eq === -1) continue;
+      let value = line.slice(eq + 1).trim();
+      if (
+        (value.startsWith('"') && value.endsWith('"')) ||
+        (value.startsWith("'") && value.endsWith("'"))
+      ) {
+        value = value.slice(1, -1);
+      }
+      out[line.slice(0, eq).trim()] = value;
     }
-    out[line.slice(0, eq).trim()] = value;
   }
   return out;
 }
