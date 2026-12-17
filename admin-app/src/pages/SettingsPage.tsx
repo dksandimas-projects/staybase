@@ -182,7 +182,7 @@ import { ListEditor, type ListEditorItem } from "../components/ListEditor";
 import { TypePicker } from "../components/TypePicker";
 
 type TabId = "hotel" | "payment" | "sources" | "roomtypes" | "preferences" | "branding" | "website" | "seo" | "rewards" | "breakfast" | "addons" | "store" | "email" | "intercom" | "legal" | "staff" | "environment" | "discounts" | "holds" | "cancellation";
-type SettingsSaveKey = "hotel" | "branding" | "website" | "seo" | "rewards" | "breakfast" | "store" | "intercom" | "legal" | "discounts" | "holds" | "vat" | "cancellation";
+type SettingsSaveKey = "hotel" | "branding" | "website" | "seo" | "rewards" | "breakfast" | "store" | "intercom" | "legal" | "terms" | "discounts" | "holds" | "bookingNotice" | "vat" | "cancellation";
 type SettingsSaveStatus = "idle" | "saving" | "saved" | "error";
 
 const VALID_TAB_IDS: TabId[] = [
@@ -284,6 +284,18 @@ function paymentMethodIcon(method: string) {
       return CreditCard;
   }
 }
+function LiveSaveBadge({ label = "Saves immediately" }: { label?: string }) {
+  return (
+    <span
+      data-testid="live-save-badge"
+      className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-700"
+    >
+      <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
+      {label}
+    </span>
+  );
+}
+
 function SaveActionButton({
   label,
   status,
@@ -335,12 +347,14 @@ function SaveActionFooter({
   // validation also blocks submit, but a clean
   // `disabled` prop is the explicit UX signal that
   // mirrors the other "Save" CTAs in the page).
-  disabled
+  disabled,
+  isDirty = false
 }: {
   label: string;
   status: SettingsSaveStatus;
   onClick?: () => void;
   disabled?: boolean;
+  isDirty?: boolean;
 }) {
   const message =
     status === "saved"
@@ -352,7 +366,7 @@ function SaveActionFooter({
           : "";
 
   return (
-    <div className="pt-2 border-t border-gray-150 flex flex-col items-end gap-2 sm:flex-row sm:justify-end sm:items-center">
+    <div className="pt-2 flex flex-col items-end gap-2 sm:flex-row sm:justify-end sm:items-center">
       {message ? (
         <span
           role={status === "error" ? "alert" : "status"}
@@ -361,6 +375,15 @@ function SaveActionFooter({
           }`}
         >
           {message}
+        </span>
+      ) : isDirty ? (
+        <span
+          data-testid="unsaved-changes-indicator"
+          role="status"
+          className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[10px] font-semibold text-amber-800"
+        >
+          <span className="h-1.5 w-1.5 rounded-full bg-amber-500" aria-hidden="true" />
+          Unsaved changes
         </span>
       ) : null}
       {onClick ? (
@@ -2315,7 +2338,34 @@ export function SettingsPage() {
   const toast = useToast();
   const { isMobile } = useBreakpoint();
   const [saveStatuses, setSaveStatuses] = useState<Partial<Record<SettingsSaveKey, SettingsSaveStatus>>>({});
+  const [dirtySections, setDirtySections] = useState<Partial<Record<SettingsSaveKey, boolean>>>({});
+  const [pendingTabSwitch, setPendingTabSwitch] = useState<TabId | null>(null);
   const saveStatusTimersRef = useRef<Partial<Record<SettingsSaveKey, ReturnType<typeof setTimeout>>>>({});
+
+  const TAB_SAVE_KEYS: Partial<Record<TabId, SettingsSaveKey[]>> = {
+    hotel: ["hotel"],
+    branding: ["branding"],
+    website: ["website"],
+    seo: ["seo"],
+    rewards: ["rewards"],
+    breakfast: ["breakfast"],
+    store: ["store"],
+    intercom: ["intercom"],
+    legal: ["terms", "legal"],
+    cancellation: ["cancellation"],
+    discounts: ["discounts", "vat"],
+    holds: ["bookingNotice", "holds"]
+  };
+
+  const markSectionDirty = useCallback((key: SettingsSaveKey) => {
+    setDirtySections((prev) => (prev[key] ? prev : { ...prev, [key]: true }));
+  }, []);
+
+  const clearSectionDirty = useCallback((key: SettingsSaveKey) => {
+    setDirtySections((prev) => (prev[key] ? { ...prev, [key]: false } : prev));
+  }, []);
+
+  const isSectionDirty = (key: SettingsSaveKey): boolean => Boolean(dirtySections[key]);
 
   useEffect(() => {
     return () => {
@@ -2340,6 +2390,7 @@ export function SettingsPage() {
     try {
       const success = await action();
       if (success) {
+        clearSectionDirty(key);
         setSaveStatuses((prev) => ({ ...prev, [key]: "saved" }));
         toast.success(toastTitle, successMessage);
         saveStatusTimersRef.current[key] = setTimeout(() => {
@@ -2365,7 +2416,18 @@ export function SettingsPage() {
   const activeTab: TabId = (VALID_TAB_IDS as string[]).includes(tabParam || "")
     ? (tabParam as TabId)
     : "hotel";
-  const setActiveTab = (next: TabId) => {
+  const commitTabSwitch = (next: TabId) => {
+    const departingKeys = TAB_SAVE_KEYS[activeTab] ?? [];
+    if (departingKeys.length > 0) {
+      setDirtySections((prev) => {
+        const updated = { ...prev };
+        departingKeys.forEach((k) => {
+          updated[k] = false;
+        });
+        return updated;
+      });
+    }
+    setPendingTabSwitch(null);
     const params = new URLSearchParams(searchParams);
     if (next === "hotel") {
       params.delete("tab");
@@ -2373,6 +2435,16 @@ export function SettingsPage() {
       params.set("tab", next);
     }
     setSearchParams(params, { replace: true });
+  };
+
+  const setActiveTab = (next: TabId) => {
+    if (next === activeTab) return;
+    const activeKeys = TAB_SAVE_KEYS[activeTab] ?? [];
+    if (activeKeys.some((k) => dirtySections[k])) {
+      setPendingTabSwitch(next);
+      return;
+    }
+    commitTabSwitch(next);
   };
 
   const [activeFromEmail, setActiveFromEmail] = useState<string>("");
@@ -3312,6 +3384,7 @@ export function SettingsPage() {
 
   // 5. Store Config states
   const [storeEnabled, setStoreEnabled] = useState(storeConfig.isEnabled);
+  const [storeSwitchError, setStoreSwitchError] = useState("");
   const [lowStockThreshold, setLowStockThreshold] = useState(String(storeConfig.lowStockThreshold));
   // Per RTS-05 (2026-08-01): the room-type delete now uses a proper
   // Modal + ConfirmForm (matching the RoomsPage delete flow) instead
@@ -4796,9 +4869,21 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
     }));
   };
 
+  const handleStoreEnabledToggle = async (next: boolean) => {
+    setStoreSwitchError("");
+    const previous = storeEnabled;
+    setStoreEnabled(next);
+    const saved = await updateSettings("storeConfig", { isEnabled: next });
+    if (saved) {
+      toast.success(next ? "In-room store enabled" : "In-room store disabled");
+      return;
+    }
+    setStoreEnabled(previous);
+    setStoreSwitchError("Failed to save the in-room store switch. The previous setting is still in effect.");
+  };
+
   const handleSaveStore = async () => {
     await runSettingsSave("store", "Store settings saved", () => updateSettings("storeConfig", {
-      isEnabled: storeEnabled,
       lowStockThreshold: parseInt(lowStockThreshold) || 3
     }));
   };
@@ -4946,12 +5031,13 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
     setSavingOnlineBookingMessage(true);
     try {
       const normalized = normalizeOnlineBookingDisabledMessage(onlineBookingDisabledMessage);
-      const saved = await updateSettings("hotelConfig", {
-        onlineBookingDisabledMessage: normalized
-      });
+      const saved = await runSettingsSave(
+        "bookingNotice",
+        "Booking maintenance notice saved",
+        () => updateSettings("hotelConfig", { onlineBookingDisabledMessage: normalized })
+      );
       if (saved) {
         setOnlineBookingDisabledMessage(normalized);
-        toast.success("Booking maintenance notice saved");
       } else {
         setOnlineBookingSwitchesError("Failed to save the disabled notice message.");
       }
@@ -5031,30 +5117,36 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
   // version for the booking audit trail. Front-desk callers
   // get a 403 from the server.
   const handleSaveTerms = async () => {
-    const token = await auth.currentUser?.getIdToken(true);
-    const res = await fetch(`${getApiBaseUrl().replace(/\/$/, "")}/api/admin/update-terms`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Authorization": token ? `Bearer ${token}` : ""
+    await runSettingsSave(
+      "terms",
+      "Terms of Service saved",
+      async () => {
+        const token = await auth.currentUser?.getIdToken(true);
+        const res = await fetch(`${getApiBaseUrl().replace(/\/$/, "")}/api/admin/update-terms`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Authorization": token ? `Bearer ${token}` : ""
+          },
+          body: JSON.stringify({ termsBody })
+        });
+        const data = await res.json().catch(() => null);
+        if (!res.ok || !data?.success) {
+          throw new Error(data?.error || "Could not save terms. Please try again.");
+        }
+        // The server returns the new version + last-updated;
+        // mirror them in local state so the user sees the
+        // post-save values without a Firestore round-trip.
+        setTermsVersion(data.data.termsVersion);
+        setTermsLastUpdated(data.data.termsLastUpdated);
+        setTermsSavedAt({
+          version: data.data.termsVersion,
+          lastUpdated: data.data.termsLastUpdated
+        });
+        return true;
       },
-      body: JSON.stringify({ termsBody })
-    });
-    const data = await res.json().catch(() => null);
-    if (!res.ok || !data?.success) {
-      toast.error("Could not save terms", data?.error || "Please try again.");
-      return;
-    }
-    // The server returns the new version + last-updated;
-    // mirror them in local state so the user sees the
-    // post-save values without a Firestore round-trip.
-    setTermsVersion(data.data.termsVersion);
-    setTermsLastUpdated(data.data.termsLastUpdated);
-    setTermsSavedAt({
-      version: data.data.termsVersion,
-      lastUpdated: data.data.termsLastUpdated
-    });
-    toast.success(`Terms saved (version ${data.data.termsVersion})`);
+      "Terms updated and version bumped for new bookings."
+    );
   };
 
   const handleCreateStaffSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -5664,7 +5756,11 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
         <div className="rounded-card bg-white p-6 shadow-sm ring-1 ring-gray-200 min-h-[400px] sm:p-7">
           {/* TAB 1: HOTEL METADATA CONFIG */}
           {activeTab === "hotel" && (
-            <form onSubmit={handleSaveHotel} className="space-y-6 text-xs">
+            <form
+              onSubmit={handleSaveHotel}
+              onChange={() => markSectionDirty("hotel")}
+              className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm space-y-6 text-xs"
+            >
               <div>
                 <h3 className="text-base font-heading text-gray-950 lowercase tracking-tight">Hotel Metadata Profile</h3>
                 <p className="text-[10px] text-gray-500 mt-0.5">Control operational descriptors, contact links, and standard reception parameters.</p>
@@ -5812,7 +5908,11 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                 </div>
               </div>
 
-              <SaveActionFooter label="Save Hotel Profile" status={getSaveStatus("hotel")} />
+              <SaveActionFooter
+                label="Save Hotel Profile"
+                status={getSaveStatus("hotel")}
+                isDirty={isSectionDirty("hotel")}
+              />
             </form>
           )}
 
@@ -5875,7 +5975,7 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
               Website Content tab (next) only owns non-hero copy:
               amenities, services, featured rooms, spark rewards. */}
           {activeTab === "branding" && (
-            <form onSubmit={handleSaveBranding} className="space-y-8 text-xs">
+            <div className="space-y-8 text-xs">
               <div>
                 <h3 className="text-base font-heading text-gray-950 lowercase tracking-tight">Branding &amp; Heroes</h3>
                 <p className="text-[10px] text-gray-500 mt-0.5">
@@ -5883,9 +5983,12 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                 </p>
               </div>
 
-              {/* Hero Photos */}
+              {/* Hero Photos — uploads/resets persist immediately */}
               <div className="space-y-5">
-                <h4 className="text-[10px] text-gray-400 font-bold uppercase tracking-wider border-b border-gray-100 pb-1.5">Hero Photos</h4>
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 pb-1.5">
+                  <h4 className="text-[10px] text-gray-400 font-bold uppercase tracking-wider">Hero Photos</h4>
+                  <LiveSaveBadge label="Uploads save immediately" />
+                </div>
 
                 <BrandingAssetRow
                   label="Homepage hero photo"
@@ -5940,8 +6043,12 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                 />
               </div>
 
-              {/* Hero Copy */}
-              <div className="space-y-5">
+              {/* Hero Copy — explicit form save */}
+              <form
+                onSubmit={handleSaveBranding}
+                onChange={() => markSectionDirty("branding")}
+                className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm space-y-5"
+              >
                 <h4 className="text-[10px] text-gray-400 font-bold uppercase tracking-wider border-b border-gray-100 pb-1.5">Hero Copy</h4>
 
                 <WebsiteContentSection
@@ -6232,11 +6339,20 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                     </label>
                   </div>
                 </WebsiteContentSection>
-              </div>
 
-              {/* Logo Overrides */}
+                <SaveActionFooter
+                  label="Save Hero Copy"
+                  status={getSaveStatus("branding")}
+                  isDirty={isSectionDirty("branding")}
+                />
+              </form>
+
+              {/* Logo Overrides — uploads/resets persist immediately */}
               <div className="space-y-5">
-                <h4 className="text-[10px] text-gray-400 font-bold uppercase tracking-wider border-b border-gray-100 pb-1.5">Logo Overrides</h4>
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 pb-1.5">
+                  <h4 className="text-[10px] text-gray-400 font-bold uppercase tracking-wider">Logo Overrides</h4>
+                  <LiveSaveBadge label="Uploads save immediately" />
+                </div>
                 <p className="text-[10px] text-gray-500">
                   Uploads here override the deploy-time logos in <code>hotel.config.ts</code>. The Navbar uses the <em>on-dark</em> variant when transparent over a hero and the regular variant when scrolled. If you only upload one variant it&apos;s mirrored across both states.
                 </p>
@@ -6299,9 +6415,7 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                   loading={websiteContentLoading}
                 />
               </div>
-
-              <SaveActionFooter label="Save Hero Copy" status={getSaveStatus("branding")} />
-            </form>
+            </div>
           )}
 
           {/* TAB 3: WEBSITE CONTENT — list-shaped homepage content
@@ -6310,7 +6424,11 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
               tab. All sub-objects persist to settings/websiteContent
               via the single "Save Content" button. */}
           {activeTab === "website" && (
-            <form onSubmit={handleSaveWebsiteContent} className="space-y-8 text-xs">
+            <form
+              onSubmit={handleSaveWebsiteContent}
+              onChange={() => markSectionDirty("website")}
+              className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm space-y-8 text-xs"
+            >
               {/* Section Headers editor */}
               <WebsiteContentSection
                 title="Homepage Section Headers"
@@ -6702,13 +6820,21 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                 </div>
               </WebsiteContentSection>
 
-              <SaveActionFooter label="Save Content" status={getSaveStatus("website")} />
+              <SaveActionFooter
+                label="Save Content"
+                status={getSaveStatus("website")}
+                isDirty={isSectionDirty("website")}
+              />
             </form>
           )}
 
           {activeTab === "seo" && (
             isAdmin ? (
-              <form onSubmit={handleSaveSeoDraft} className="space-y-6 text-xs">
+              <form
+                onSubmit={handleSaveSeoDraft}
+                onChange={() => markSectionDirty("seo")}
+                className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm space-y-6 text-xs"
+              >
                 <div>
                   <h3 className="text-base font-heading text-gray-950 lowercase tracking-tight">SEO &amp; Search</h3>
                   <p className="mt-1 text-[11px] leading-relaxed text-gray-500">
@@ -6746,16 +6872,22 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                     </label>
                   </div>
 
-                  <BrandingAssetRow
-                    label="Social preview image"
-                    helper="Shown when the website is shared. Upload a 1200×630 PNG, JPEG, or WebP image; larger files are compressed automatically."
-                    value={seoOgImage}
-                    fallback={DEFAULT_OG_IMAGE_URL}
-                    fallbackLabel="Default social image"
-                    previewClassName="object-cover"
-                    onUpload={handleUploadSeoImage}
-                    onReset={handleResetSeoImage}
-                  />
+                  <div className="space-y-2 pt-2 border-t border-gray-200/70">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400">Social Preview Image</span>
+                      <LiveSaveBadge label="Image saves to draft immediately" />
+                    </div>
+                    <BrandingAssetRow
+                      label="Social preview image"
+                      helper="Shown when the website is shared. Upload a 1200×630 PNG, JPEG, or WebP image; larger files are compressed automatically."
+                      value={seoOgImage}
+                      fallback={DEFAULT_OG_IMAGE_URL}
+                      fallbackLabel="Default social image"
+                      previewClassName="object-cover"
+                      onUpload={handleUploadSeoImage}
+                      onReset={handleResetSeoImage}
+                    />
+                  </div>
                 </div>
 
                 <div className="rounded-xl border border-blue-200 bg-blue-50 p-5 text-[11px] leading-relaxed text-blue-900">
@@ -6772,7 +6904,21 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                   </p>
                 </div>
 
-                <div className="flex flex-col gap-3 border-t border-gray-150 pt-4 sm:flex-row sm:items-center sm:justify-end">
+                <div className="flex flex-col gap-3 pt-2 sm:flex-row sm:items-center sm:justify-end">
+                  {getSaveStatus("seo") === "saved" ? (
+                    <span role="status" className="text-[10px] font-semibold text-emerald-700">Draft saved just now.</span>
+                  ) : getSaveStatus("seo") === "error" ? (
+                    <span role="alert" className="text-[10px] font-semibold text-red-600">Save failed. Review and try again.</span>
+                  ) : isSectionDirty("seo") ? (
+                    <span
+                      data-testid="unsaved-changes-indicator"
+                      role="status"
+                      className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[10px] font-semibold text-amber-800"
+                    >
+                      <span className="h-1.5 w-1.5 rounded-full bg-amber-500" aria-hidden="true" />
+                      Unsaved draft changes
+                    </span>
+                  ) : null}
                   <SaveActionButton label="Save draft" status={getSaveStatus("seo")} />
                   <button
                     type="button"
@@ -6792,7 +6938,11 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
           {/* TAB 3: REWARDS CONFIG — admin-only (per W3.2) */}
           {activeTab === "rewards" && (
             isAdmin ? (
-            <form onSubmit={handleSaveRewards} className="space-y-6 text-xs">
+            <form
+              onSubmit={handleSaveRewards}
+              onChange={() => markSectionDirty("rewards")}
+              className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm space-y-6 text-xs"
+            >
               <div>
                 <h3 className="text-base font-heading text-gray-950 lowercase tracking-tight">{config.rewardsName} Modifiers</h3>
                 <p className="text-[10px] text-gray-500 mt-0.5">
@@ -7176,7 +7326,11 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                 </div>
               </details>
 
-              <SaveActionFooter label="Save Settings" status={getSaveStatus("rewards")} />
+              <SaveActionFooter
+                label="Save Settings"
+                status={getSaveStatus("rewards")}
+                isDirty={isSectionDirty("rewards")}
+              />
             </form>
             ) : (
               <div className="rounded-xl border border-amber-200 bg-amber-50 p-6 text-sm text-amber-800">
@@ -7188,7 +7342,11 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
 
           {/* TAB 4: BREAKFAST MENU CONFIG */}
           {activeTab === "breakfast" && (
-            <form onSubmit={handleSaveBreakfast} className="space-y-6 text-xs">
+            <form
+              onSubmit={handleSaveBreakfast}
+              onChange={() => markSectionDirty("breakfast")}
+              className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm space-y-6 text-xs"
+            >
               <div>
                 <h3 className="text-base font-heading text-gray-950 lowercase tracking-tight">Breakfast &amp; Dining</h3>
                 <p className="text-[10px] text-gray-500 mt-0.5">
@@ -7645,7 +7803,11 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                 </div>
               </div>
 
-              <SaveActionFooter label="Save Dining Settings" status={getSaveStatus("breakfast")} />
+              <SaveActionFooter
+                label="Save Dining Settings"
+                status={getSaveStatus("breakfast")}
+                isDirty={isSectionDirty("breakfast")}
+              />
             </form>
           )}
 
@@ -7680,43 +7842,48 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                   ONE add-on off sale while this switch takes the
                   whole category off. */}
               <div className="space-y-4 rounded-xl border border-gray-200 bg-white p-4">
-                <label className="flex items-center gap-3 cursor-pointer text-xs font-bold text-gray-800">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const next = !addOnsEnabled;
-                      setAddOnsEnabled(next);
-                      setAddOnSaveError(null);
-                      // Persist through the same `settings/hotelConfig`
-                      // channel every other hotel-wide setting uses.
-                      // `updateSettings` surfaces its own failure
-                      // toast; the local state is reverted so the
-                      // switch never shows a value that is not
-                      // stored.
-                      void updateSettings("hotelConfig", {
-                        otherAddOnsEnabled: next
-                      }).then((ok) => {
-                        if (!ok) {
-                          setAddOnsEnabled(!next);
-                          setAddOnSaveError(
-                            "Failed to save the add-ons switch. The previous setting is still in effect."
-                          );
-                        }
-                      });
-                    }}
-                    data-testid="addons-enabled-toggle"
-                    className={`h-6 w-11 rounded-full p-0.5 transition shrink-0 ${
-                      addOnsEnabled ? "bg-primary" : "bg-gray-200"
-                    }`}
-                    aria-pressed={addOnsEnabled}
-                    aria-label="Enable Other Add-Ons"
-                  >
-                    <div className={`h-5 w-5 rounded-full bg-white transition shadow-sm transform ${
-                      addOnsEnabled ? "translate-x-5" : "translate-x-0"
-                    }`} />
-                  </button>
-                  Add-ons enabled
-                </label>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="flex items-center gap-3 cursor-pointer text-xs font-bold text-gray-800">
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={addOnsEnabled}
+                      onClick={() => {
+                        const next = !addOnsEnabled;
+                        setAddOnsEnabled(next);
+                        setAddOnSaveError(null);
+                        // Persist through the same `settings/hotelConfig`
+                        // channel every other hotel-wide setting uses.
+                        // `updateSettings` surfaces its own failure
+                        // toast; the local state is reverted so the
+                        // switch never shows a value that is not
+                        // stored.
+                        void updateSettings("hotelConfig", {
+                          otherAddOnsEnabled: next
+                        }).then((ok) => {
+                          if (!ok) {
+                            setAddOnsEnabled(!next);
+                            setAddOnSaveError(
+                              "Failed to save the add-ons switch. The previous setting is still in effect."
+                            );
+                          }
+                        });
+                      }}
+                      data-testid="addons-enabled-toggle"
+                      className={`h-6 w-11 rounded-full p-0.5 transition shrink-0 ${
+                        addOnsEnabled ? "bg-primary" : "bg-gray-200"
+                      }`}
+                      aria-pressed={addOnsEnabled}
+                      aria-label="Enable Other Add-Ons"
+                    >
+                      <div className={`h-5 w-5 rounded-full bg-white transition shadow-sm transform ${
+                        addOnsEnabled ? "translate-x-5" : "translate-x-0"
+                      }`} />
+                    </button>
+                    Add-ons enabled
+                  </label>
+                  <LiveSaveBadge />
+                </div>
                 <p className="text-[10px] text-gray-500 leading-relaxed">
                   {/* Per OCT-M1 (2026-10-20, decision #295): the copy
                       now matches the behaviour. The switch persists
@@ -8138,25 +8305,49 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
             <div className="space-y-6 text-xs">
               <div>
                 <h3 className="text-base font-heading text-gray-950 lowercase tracking-tight">Mini Bar & Store Portal</h3>
-                <p className="text-[10px] text-gray-500 mt-0.5">Control low stock reminders and active cashier payout modes.</p>
+                <p className="text-[10px] text-gray-500 mt-0.5">Control store availability, low stock reminders, and active cashier payout modes.</p>
               </div>
 
-              <div className="space-y-4">
-                <label className="flex items-center gap-3 cursor-pointer text-xs font-bold text-gray-800">
-                  <button
-                    type="button"
-                    onClick={() => setStoreEnabled(!storeEnabled)}
-                    className={`h-6 w-11 rounded-full p-0.5 transition shrink-0 ${
-                      storeEnabled ? "bg-primary" : "bg-gray-200"
-                    }`}
-                  >
-                    <div className={`h-5 w-5 rounded-full bg-white transition shadow-sm transform ${
-                      storeEnabled ? "translate-x-5" : "translate-x-0"
-                    }`} />
-                  </button>
-                  Activate In-room Mini Bar Web Catalog
-                </label>
+              <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="flex items-center gap-3 cursor-pointer text-xs font-bold text-gray-800">
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={storeEnabled}
+                      aria-pressed={storeEnabled}
+                      aria-label={storeEnabled ? "Disable in-room mini bar web catalog" : "Enable in-room mini bar web catalog"}
+                      data-testid="store-enabled-toggle"
+                      onClick={() => void handleStoreEnabledToggle(!storeEnabled)}
+                      className={`h-6 w-11 rounded-full p-0.5 transition shrink-0 ${
+                        storeEnabled ? "bg-primary" : "bg-gray-200"
+                      }`}
+                    >
+                      <div className={`h-5 w-5 rounded-full bg-white transition shadow-sm transform ${
+                        storeEnabled ? "translate-x-5" : "translate-x-0"
+                      }`} />
+                    </button>
+                    Activate In-room Mini Bar Web Catalog
+                  </label>
+                  <LiveSaveBadge />
+                </div>
+                <p className="text-[10px] leading-relaxed text-gray-500">
+                  {storeEnabled
+                    ? "Guests can browse and order items from the in-room store. Flipping this switch saves immediately."
+                    : "The shop tab is hidden for guests and new store orders are refused. Flipping this switch saves immediately."}
+                </p>
+                {storeSwitchError && (
+                  <p role="alert" className="text-[10px] font-semibold text-red-600">
+                    {storeSwitchError}
+                  </p>
+                )}
+              </div>
 
+              <form
+                onSubmit={(e) => { e.preventDefault(); void handleSaveStore(); }}
+                onChange={() => markSectionDirty("store")}
+                className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm space-y-4"
+              >
                 <label className="flex flex-col gap-2 text-xs font-semibold text-gray-700 max-w-xs">
                   Low Stock Threshold Reminder Alert
                   <input
@@ -8168,7 +8359,12 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                     className="min-h-[44px] w-full rounded border border-gray-250 bg-gray-50/50 px-3 text-sm font-medium focus:bg-white disabled:cursor-not-allowed"
                   />
                 </label>
-              </div>
+                <SaveActionFooter
+                  label="Save Store Settings"
+                  status={getSaveStatus("store")}
+                  isDirty={isSectionDirty("store")}
+                />
+              </form>
 
               <div className="space-y-3">
                 <h4 className="text-[10px] text-gray-400 font-bold uppercase tracking-wider border-b border-gray-100 pb-1.5">
@@ -8247,12 +8443,6 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                   </div>
                 </div>
               </div>
-
-              <SaveActionFooter
-                label="Save Store Settings"
-                status={getSaveStatus("store")}
-                onClick={() => void handleSaveStore()}
-              />
             </div>
           )}
 
@@ -9381,13 +9571,16 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                           Changes take effect immediately when you flip a switch. Required templates stay on, and manual resends from a booking drawer still send even if automatic sending is off.
                         </p>
                       </div>
-                      <span
-                        className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${
-                          active === total ? "bg-green-50 text-green-700" : "bg-amber-50 text-amber-800"
-                        }`}
-                      >
-                        {active} of {total} active
-                      </span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <LiveSaveBadge />
+                        <span
+                          className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${
+                            active === total ? "bg-green-50 text-green-700" : "bg-amber-50 text-amber-800"
+                          }`}
+                        >
+                          {active} of {total} active
+                        </span>
+                      </div>
                     </div>
                   );
                 })()}
@@ -9492,85 +9685,91 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                 <p className="text-[10px] text-gray-500 mt-0.5">Quick request shortcuts and notification sound for the guest-to-staff intercom.</p>
               </div>
 
-              <form onSubmit={(e) => { e.preventDefault(); void handleSaveIntercom(); }} className="space-y-6">
-                {/*
-                 * Per IFS-01 (2026-11-20, decision #318): the
-                 * hotel-wide in-room feature switches. They live at the
-                 * TOP of the Intercom tab because "is the in-room
-                 * service on?" is the first question an operator has
-                 * when a guest says the button is missing.
-                 *
-                 * The Spark Essentials store has its own master switch
-                 * in the In-Room Store tab — this card points there so
-                 * all three live switches are discoverable from one
-                 * place.
-                 */}
-                <div className="space-y-4">
-                  <h4 className="text-[10px] text-gray-400 font-bold uppercase tracking-wider border-b border-gray-100 pb-1.5">In-Room Service Switches</h4>
-                  <p className="text-[10px] leading-relaxed text-gray-500">
-                    These switches apply to the whole hotel the moment you flip them — there is no Save step. A guest who already has the in-room panel open sees the change on their next page load.
+              {/*
+               * Per IFS-01 (2026-11-20, decision #318): the
+               * hotel-wide in-room feature switches. Kept OUTSIDE the
+               * quick-requests/sound <form> because these switches
+               * persist immediately on click with no Save button.
+               */}
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 pb-1.5">
+                  <h4 className="text-[10px] text-gray-400 font-bold uppercase tracking-wider">In-Room Service Switches</h4>
+                  <LiveSaveBadge />
+                </div>
+                <p className="text-[10px] leading-relaxed text-gray-500">
+                  These switches apply to the whole hotel the moment you flip them — there is no Save step. A guest who already has the in-room panel open sees the change on their next page load.
+                </p>
+                {intercomFeatureSwitchesError && (
+                  <p role="alert" className="text-[10px] font-semibold text-red-600">
+                    {intercomFeatureSwitchesError}
                   </p>
-                  {intercomFeatureSwitchesError && (
-                    <p role="alert" className="text-[10px] font-semibold text-red-600">
-                      {intercomFeatureSwitchesError}
-                    </p>
-                  )}
-                  <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm space-y-4">
-                    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                      <div>
-                        <p className="text-xs font-bold text-gray-900">Guest Chat</p>
-                        <p className="mt-1 max-w-2xl text-[10px] leading-relaxed text-gray-500">
-                          OFF → the in-room chat panel shows a phone-only card instead of the chat, and the server refuses guest chat messages. The in-room store keeps working — it has its own switch.
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => void handleIntercomFeatureSwitchToggle("chat", !intercomChatEnabled)}
-                        aria-pressed={intercomChatEnabled}
-                        aria-label={intercomChatEnabled ? "Disable guest chat" : "Enable guest chat"}
-                        className={`h-6 w-11 shrink-0 rounded-full p-0.5 transition ${intercomChatEnabled ? "bg-primary" : "bg-gray-200"}`}
-                      >
-                        <span className={`block h-5 w-5 rounded-full bg-white shadow-sm transition ${intercomChatEnabled ? "translate-x-5" : "translate-x-0"}`} />
-                      </button>
+                )}
+                <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm space-y-4">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                    <div>
+                      <p className="text-xs font-bold text-gray-900">Guest Chat</p>
+                      <p className="mt-1 max-w-2xl text-[10px] leading-relaxed text-gray-500">
+                        OFF → the in-room chat panel shows a phone-only card instead of the chat, and the server refuses guest chat messages. The in-room store keeps working — it has its own switch.
+                      </p>
                     </div>
-                    <div className="border-t border-gray-100" />
-                    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                      <div>
-                        <p className="text-xs font-bold text-gray-900">Voice Calls</p>
-                        <p className="mt-1 max-w-2xl text-[10px] leading-relaxed text-gray-500">
-                          OFF → the guest panel hides the &quot;Call Desk&quot; button and the desk&apos;s inbox stops ringing for incoming calls. The chat keeps working.
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => void handleIntercomFeatureSwitchToggle("calls", !intercomCallsEnabled)}
-                        aria-pressed={intercomCallsEnabled}
-                        aria-label={intercomCallsEnabled ? "Disable voice calls" : "Enable voice calls"}
-                        className={`h-6 w-11 shrink-0 rounded-full p-0.5 transition ${intercomCallsEnabled ? "bg-primary" : "bg-gray-200"}`}
-                      >
-                        <span className={`block h-5 w-5 rounded-full bg-white shadow-sm transition ${intercomCallsEnabled ? "translate-x-5" : "translate-x-0"}`} />
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={intercomChatEnabled}
+                      onClick={() => void handleIntercomFeatureSwitchToggle("chat", !intercomChatEnabled)}
+                      aria-pressed={intercomChatEnabled}
+                      aria-label={intercomChatEnabled ? "Disable guest chat" : "Enable guest chat"}
+                      className={`h-6 w-11 shrink-0 rounded-full p-0.5 transition ${intercomChatEnabled ? "bg-primary" : "bg-gray-200"}`}
+                    >
+                      <span className={`block h-5 w-5 rounded-full bg-white shadow-sm transition ${intercomChatEnabled ? "translate-x-5" : "translate-x-0"}`} />
+                    </button>
                   </div>
-                  <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
-                    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                      <div>
-                        <p className="text-xs font-bold text-gray-900">Spark Essentials Store</p>
-                        <p className="mt-1 max-w-2xl text-[10px] leading-relaxed text-gray-500">
-                          The in-room store has its own master switch, in the In-Room Store tab. OFF → the shop tab disappears for guests and the server refuses new orders.
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setActiveTab("store")}
-                        className="inline-flex min-h-[36px] w-fit items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 text-[10px] font-bold text-primary transition hover:bg-gray-50"
-                      >
-                        Open store switch
-                        <ChevronRight size={13} aria-hidden="true" />
-                      </button>
+                  <div className="border-t border-gray-100" />
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                    <div>
+                      <p className="text-xs font-bold text-gray-900">Voice Calls</p>
+                      <p className="mt-1 max-w-2xl text-[10px] leading-relaxed text-gray-500">
+                        OFF → the guest panel hides the &quot;Call Desk&quot; button and the desk&apos;s inbox stops ringing for incoming calls. The chat keeps working.
+                      </p>
                     </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={intercomCallsEnabled}
+                      onClick={() => void handleIntercomFeatureSwitchToggle("calls", !intercomCallsEnabled)}
+                      aria-pressed={intercomCallsEnabled}
+                      aria-label={intercomCallsEnabled ? "Disable voice calls" : "Enable voice calls"}
+                      className={`h-6 w-11 shrink-0 rounded-full p-0.5 transition ${intercomCallsEnabled ? "bg-primary" : "bg-gray-200"}`}
+                    >
+                      <span className={`block h-5 w-5 rounded-full bg-white shadow-sm transition ${intercomCallsEnabled ? "translate-x-5" : "translate-x-0"}`} />
+                    </button>
                   </div>
                 </div>
+                <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                    <div>
+                      <p className="text-xs font-bold text-gray-900">Spark Essentials Store</p>
+                      <p className="mt-1 max-w-2xl text-[10px] leading-relaxed text-gray-500">
+                        The in-room store has its own master switch, in the In-Room Store tab. OFF → the shop tab disappears for guests and the server refuses new orders.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab("store")}
+                      className="inline-flex min-h-[36px] w-fit items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 text-[10px] font-bold text-primary transition hover:bg-gray-50"
+                    >
+                      Open store switch
+                      <ChevronRight size={13} aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <form
+                onSubmit={(e) => { e.preventDefault(); void handleSaveIntercom(); }}
+                onChange={() => markSectionDirty("intercom")}
+                className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm space-y-6"
+              >
 
                 <div className="space-y-4">
                   <h4 className="text-[10px] text-gray-400 font-bold uppercase tracking-wider border-b border-gray-100 pb-1.5">Quick Request Items</h4>
@@ -9592,6 +9791,7 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                           type="button"
                           onClick={() => {
                             setIntercomQuickRequests(prev => prev.filter((_, i) => i !== index));
+                            markSectionDirty("intercom");
                           }}
                           className="min-h-[40px] px-2 rounded border border-red-200 text-red-500 hover:bg-red-50 transition"
                           aria-label="Remove quick request"
@@ -9602,7 +9802,10 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                     ))}
                     <button
                       type="button"
-                      onClick={() => setIntercomQuickRequests(prev => [...prev, ""])}
+                      onClick={() => {
+                        setIntercomQuickRequests(prev => [...prev, ""]);
+                        markSectionDirty("intercom");
+                      }}
                       className="min-h-[40px] w-full flex items-center justify-center gap-1.5 rounded-lg border border-dashed border-gray-300 text-xs font-semibold text-gray-500 hover:border-primary hover:text-primary transition"
                     >
                       <Plus size={14} />
@@ -9639,7 +9842,11 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                   )}
                 </div>
 
-                <SaveActionFooter label="Save Intercom Settings" status={getSaveStatus("intercom")} />
+                <SaveActionFooter
+                  label="Save Intercom Settings"
+                  status={getSaveStatus("intercom")}
+                  isDirty={isSectionDirty("intercom")}
+                />
               </form>
             </div>
           )}
@@ -9649,7 +9856,7 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
             <div className="space-y-6 text-xs">
               <div>
                 <h3 className="text-base font-heading text-gray-950 lowercase tracking-tight">Legal Content</h3>
-                <p className="text-[10px] text-gray-500 mt-0.5">Manage legal documents displayed on the guest site. Changes take effect immediately.</p>
+                <p className="text-[10px] text-gray-500 mt-0.5">Manage legal documents displayed on the guest site. Each section saves independently.</p>
               </div>
 
               <div className="rounded-lg bg-blue-50 border border-blue-200 p-4 text-xs text-blue-800">
@@ -9662,55 +9869,55 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                 </div>
               </div>
 
-              <form onSubmit={(e) => { e.preventDefault(); void handleSaveLegal(); }} className="space-y-6">
-                {/* Per LCE-01 (decision #137, 2026-07-25): the
-                    Terms of Service body is admin-editable.
-                    Placed ABOVE Privacy Policy because it's the
-                    first document the guest encounters during
-                    booking consent (Step 2's "I agree to the
-                    Terms" link) — surface the highest-touch
-                    legal doc first. The version is auto-bumped
-                    on every save (1.0.0 → 1.0.1) by the
-                    dedicated POST /api/admin/update-terms
-                    endpoint, so each save produces a fresh
-                    consent version for the booking audit
-                    trail. */}
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between gap-3">
-                    <h4 className="text-[10px] text-gray-400 font-bold uppercase tracking-wider">Terms of Service</h4>
-                    <div className="flex items-center gap-2 text-[10px] text-gray-400">
-                      {termsVersion && <span className="rounded-full bg-primary/10 px-2 py-0.5 font-mono font-semibold text-primary">v{termsVersion}</span>}
-                      {termsLastUpdated && <span>Last updated: {termsLastUpdated}</span>}
-                    </div>
-                  </div>
-                  <label className="flex flex-col gap-2 text-xs font-semibold text-gray-700">
-                    Terms of Service Body
-                    <textarea
-                      value={termsBody}
-                      onChange={(e) => setTermsBody(e.target.value)}
-                      rows={16}
-                      maxLength={50000}
-                      placeholder="Enter the full Terms of Service text. This is displayed on the guest-facing /terms page. If left blank, the page falls back to the deploy-configured content. Saving bumps the version (1.0.0 → 1.0.1) and is captured on every new booking's consentVersion field for the audit trail."
-                      className="w-full rounded border border-gray-250 bg-gray-50/50 p-3 text-sm font-medium focus:bg-white leading-relaxed"
-                    />
-                  </label>
-                  <p className="text-[10px] text-gray-500 flex flex-wrap items-center gap-x-3 gap-y-1">
-                    <span>Displayed at <code>/terms</code>.</span>
-                    <span>Plain text only — preserves paragraph + list structure via <code>whitespace-pre-line</code> on the public page.</span>
-                    <span>{termsBody.length.toLocaleString()} / 50,000 characters.</span>
-                    <span>Versioning: each save auto-bumps the patch level (the major + minor are preserved).</span>
-                  </p>
-                  <div className="flex justify-end">
-                    <button
-                      type="button"
-                      onClick={() => void handleSaveTerms()}
-                      disabled={!termsBody.trim() || termsBody.trim().length > 50000}
-                      className="rounded-lg bg-primary px-4 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-primary-dark disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      Save Terms (bumps version)
-                    </button>
+              {/* Per LCE-01 (decision #137, 2026-07-25): the Terms of
+                  Service is its own form + save action because saving
+                  auto-bumps the consent version (1.0.0 → 1.0.1) via
+                  POST /api/admin/update-terms. Keeping it separate from
+                  the Privacy Policy & House Rules form prevents an
+                  operator from clicking the bottom Save button and
+                  believing their Terms edits were saved. */}
+              <form
+                onSubmit={(e) => { e.preventDefault(); void handleSaveTerms(); }}
+                onChange={() => markSectionDirty("terms")}
+                className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm space-y-4"
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <h4 className="text-[10px] text-gray-400 font-bold uppercase tracking-wider">Terms of Service</h4>
+                  <div className="flex items-center gap-2 text-[10px] text-gray-400">
+                    {termsVersion && <span className="rounded-full bg-primary/10 px-2 py-0.5 font-mono font-semibold text-primary">v{termsVersion}</span>}
+                    {termsLastUpdated && <span>Last updated: {termsLastUpdated}</span>}
                   </div>
                 </div>
+                <label className="flex flex-col gap-2 text-xs font-semibold text-gray-700">
+                  Terms of Service Body
+                  <textarea
+                    value={termsBody}
+                    onChange={(e) => setTermsBody(e.target.value)}
+                    rows={16}
+                    maxLength={50000}
+                    placeholder="Enter the full Terms of Service text. This is displayed on the guest-facing /terms page. If left blank, the page falls back to the deploy-configured content. Saving bumps the version (1.0.0 → 1.0.1) and is captured on every new booking's consentVersion field for the audit trail."
+                    className="w-full rounded border border-gray-250 bg-gray-50/50 p-3 text-sm font-medium focus:bg-white leading-relaxed"
+                  />
+                </label>
+                <p className="text-[10px] text-gray-500 flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <span>Displayed at <code>/terms</code>.</span>
+                  <span>Plain text only — preserves paragraph + list structure via <code>whitespace-pre-line</code> on the public page.</span>
+                  <span>{termsBody.length.toLocaleString()} / 50,000 characters.</span>
+                  <span>Versioning: each save auto-bumps the patch level (the major + minor are preserved).</span>
+                </p>
+                <SaveActionFooter
+                  label="Save Terms (bumps version)"
+                  status={getSaveStatus("terms")}
+                  disabled={!termsBody.trim() || termsBody.trim().length > 50000}
+                  isDirty={isSectionDirty("terms")}
+                />
+              </form>
+
+              <form
+                onSubmit={(e) => { e.preventDefault(); void handleSaveLegal(); }}
+                onChange={() => markSectionDirty("legal")}
+                className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm space-y-6"
+              >
 
                 <div className="space-y-4">
                   <div className="flex items-center justify-between gap-3">
@@ -9754,7 +9961,11 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                   </p>
                 </div>
 
-                <SaveActionFooter label="Save Legal Content" status={getSaveStatus("legal")} />
+                <SaveActionFooter
+                  label="Save Privacy Policy & House Rules"
+                  status={getSaveStatus("legal")}
+                  isDirty={isSectionDirty("legal")}
+                />
               </form>
             </div>
           )}
@@ -9768,11 +9979,14 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
               </div>
 
               {/* Instant-persisting Guest Self-Cancellation Switch (Addendum #4) */}
-              <div className="rounded-lg border border-gray-200 bg-gray-50/70 p-4">
+              <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm space-y-2">
                 <div className="flex items-start justify-between gap-4">
-                  <div>
-                    <p className="text-xs font-bold text-gray-900">Allow Guest Self-Cancellation</p>
-                    <p className="mt-0.5 text-[11px] text-gray-600 leading-relaxed">
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-xs font-bold text-gray-900">Allow Guest Self-Cancellation</p>
+                      <LiveSaveBadge />
+                    </div>
+                    <p className="text-[11px] text-gray-600 leading-relaxed">
                       {guestCancellationEnabled
                         ? "Guests can cancel eligible bookings directly on /my-booking. Every guest cancellation alerts the desk."
                         : "Online self-cancellation is hidden on /my-booking and guests are asked to contact the front desk. Staff can still cancel bookings in Admin."}
@@ -9780,6 +9994,8 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                   </div>
                   <button
                     type="button"
+                    role="switch"
+                    aria-checked={guestCancellationEnabled}
                     onClick={() => void handleGuestCancellationSwitchToggle(!guestCancellationEnabled)}
                     aria-pressed={guestCancellationEnabled}
                     aria-label={guestCancellationEnabled ? "Disable guest self-cancellation" : "Enable guest self-cancellation"}
@@ -9789,18 +10005,25 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                   </button>
                 </div>
                 {guestCancellationSwitchError && (
-                  <p className="mt-2 text-xs font-medium text-red-600">{guestCancellationSwitchError}</p>
+                  <p role="alert" className="text-xs font-medium text-red-600">{guestCancellationSwitchError}</p>
                 )}
               </div>
 
-              <form onSubmit={(e) => { e.preventDefault(); void handleSaveCancellation(); }} className="space-y-6">
+              <form
+                onSubmit={(e) => { e.preventDefault(); void handleSaveCancellation(); }}
+                onChange={() => markSectionDirty("cancellation")}
+                className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm space-y-6"
+              >
                 {/* Late Cancellation Penalty Mode */}
                 <div className="space-y-2">
                   <span className="text-xs font-semibold text-gray-750 block">Late Cancellation Penalty Mode</span>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <button
                       type="button"
-                      onClick={() => setCancellationPenaltyMode("percentage")}
+                      onClick={() => {
+                        setCancellationPenaltyMode("percentage");
+                        markSectionDirty("cancellation");
+                      }}
                       className={`min-h-[44px] rounded-lg border px-3 py-2 text-left transition ${
                         cancellationPenaltyMode === "percentage"
                           ? "border-primary bg-primary/5 text-gray-900"
@@ -9812,7 +10035,10 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                     </button>
                     <button
                       type="button"
-                      onClick={() => setCancellationPenaltyMode("nights")}
+                      onClick={() => {
+                        setCancellationPenaltyMode("nights");
+                        markSectionDirty("cancellation");
+                      }}
                       className={`min-h-[44px] rounded-lg border px-3 py-2 text-left transition ${
                         cancellationPenaltyMode === "nights"
                           ? "border-primary bg-primary/5 text-gray-900"
@@ -9921,7 +10147,11 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                 </label>
                 <p className="text-[10px] text-gray-500">Shown at booking Step 3 and in confirmation emails. If left blank, the live policy summary above is used.</p>
 
-                <SaveActionFooter label="Save Cancellation Policy" status={getSaveStatus("cancellation")} />
+                <SaveActionFooter
+                  label="Save Cancellation Policy"
+                  status={getSaveStatus("cancellation")}
+                  isDirty={isSectionDirty("cancellation")}
+                />
               </form>
             </div>
           )}
@@ -10011,29 +10241,34 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                       immediately, and a failed write is reverted so the
                       switch never shows a value that is not stored. */}
                   <div className="rounded-xl border border-gray-200 bg-white p-5 space-y-4">
-                    <label className="flex items-center gap-3 cursor-pointer text-xs font-bold text-gray-800">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          void handleBotProtectionToggle(
-                            botProtectionMode === "disabled" ? "turnstile" : "disabled"
-                          );
-                        }}
-                        data-testid="bot-protection-toggle"
-                        className={`h-6 w-11 rounded-full p-0.5 transition shrink-0 ${
-                          botProtectionMode === "disabled" ? "bg-red-500" : "bg-primary"
-                        }`}
-                        aria-pressed={botProtectionMode !== "disabled"}
-                        aria-label="Enable bot protection"
-                      >
-                        <div
-                          className={`h-5 w-5 rounded-full bg-white transition shadow-sm transform ${
-                            botProtectionMode === "disabled" ? "translate-x-0" : "translate-x-5"
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label className="flex items-center gap-3 cursor-pointer text-xs font-bold text-gray-800">
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={botProtectionMode !== "disabled"}
+                          onClick={() => {
+                            void handleBotProtectionToggle(
+                              botProtectionMode === "disabled" ? "turnstile" : "disabled"
+                            );
+                          }}
+                          data-testid="bot-protection-toggle"
+                          className={`h-6 w-11 rounded-full p-0.5 transition shrink-0 ${
+                            botProtectionMode === "disabled" ? "bg-red-500" : "bg-primary"
                           }`}
-                        />
-                      </button>
-                      Bot protection (Cloudflare Turnstile)
-                    </label>
+                          aria-pressed={botProtectionMode !== "disabled"}
+                          aria-label="Enable bot protection"
+                        >
+                          <div
+                            className={`h-5 w-5 rounded-full bg-white transition shadow-sm transform ${
+                              botProtectionMode === "disabled" ? "translate-x-0" : "translate-x-5"
+                            }`}
+                          />
+                        </button>
+                        Bot protection (Cloudflare Turnstile)
+                      </label>
+                      <LiveSaveBadge />
+                    </div>
                     <p className="text-[10px] text-gray-500 leading-relaxed">
                       While this is <strong>ON</strong>, every public guest write endpoint
                       requires a Turnstile bot token. Turning it <strong>OFF</strong> opens
@@ -10798,7 +11033,11 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
               cells; broadening back is the safe direction. */}
           {activeTab === "discounts" && (
             isAdmin ? (
-              <form onSubmit={handleSaveDiscounts} className="space-y-6 text-xs">
+              <form
+                onSubmit={handleSaveDiscounts}
+                onChange={() => markSectionDirty("discounts")}
+                className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm space-y-6 text-xs"
+              >
                 <div>
                   <h3 className="text-base font-heading text-gray-950 lowercase tracking-tight">Discount Scope</h3>
                   <p className="text-[10px] text-gray-500 mt-0.5">
@@ -10899,7 +11138,10 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                                 <td className="px-3 py-3 text-center align-middle">
                                   <button
                                     type="button"
-                                    onClick={() => setClassAll(cls.key, !isBroad(cls.key))}
+                                    onClick={() => {
+                                      setClassAll(cls.key, !isBroad(cls.key));
+                                      markSectionDirty("discounts");
+                                    }}
                                     className="text-[10px] font-bold uppercase tracking-wider text-primary hover:underline"
                                   >
                                     {isBroad(cls.key) ? "Uncheck all" : "Check all"}
@@ -10929,7 +11171,11 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                   </p>
                 </div>
 
-                <SaveActionFooter label="Save Discount Scope" status={getSaveStatus("discounts")} />
+                <SaveActionFooter
+                  label="Save Discount Scope"
+                  status={getSaveStatus("discounts")}
+                  isDirty={isSectionDirty("discounts")}
+                />
               </form>
             ) : (
               <div className="rounded-xl border border-amber-200 bg-amber-50 p-6 text-sm text-amber-800">
@@ -10962,7 +11208,10 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
               scope row. */}
           {activeTab === "discounts" && (
             isAdmin ? (
-              <form onSubmit={handleSaveVat} className="space-y-6 text-xs">
+              <form
+                onSubmit={handleSaveVat}
+                className="mt-6 rounded-xl border border-gray-200 bg-white p-5 shadow-sm space-y-6 text-xs"
+              >
                 <div>
                   <h3 className="text-base font-heading text-gray-950 lowercase tracking-tight">Tax (VAT)</h3>
                   <p className="text-[10px] text-gray-500 mt-0.5">
@@ -10978,7 +11227,12 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                     <label className="flex items-start gap-3 cursor-pointer text-xs text-gray-700">
                       <button
                         type="button"
-                        onClick={() => setVatEnabled((prev) => !prev)}
+                        role="switch"
+                        aria-checked={vatEnabled}
+                        onClick={() => {
+                          setVatEnabled((prev) => !prev);
+                          markSectionDirty("vat");
+                        }}
                         aria-label={vatEnabled ? "Turn VAT off" : "Turn VAT on"}
                         aria-pressed={vatEnabled}
                         data-testid="vat-toggle"
@@ -11016,7 +11270,11 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                   </ul>
                 </div>
 
-                <SaveActionFooter label="Save Tax Settings" status={getSaveStatus("vat")} />
+                <SaveActionFooter
+                  label="Save Tax Settings"
+                  status={getSaveStatus("vat")}
+                  isDirty={isSectionDirty("vat")}
+                />
               </form>
             ) : (
               <div className="rounded-xl border border-amber-200 bg-amber-50 p-6 text-sm text-amber-800">
@@ -11050,7 +11308,10 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                     online booking. `/my-booking` and Admin walk-ins stay enabled. */}
                 <div className="rounded-xl border border-gray-200 bg-white overflow-hidden">
                   <div className="border-b border-gray-100 px-5 py-4">
-                    <h3 className="text-base font-heading text-gray-950 lowercase tracking-tight">Online Booking Availability</h3>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="text-base font-heading text-gray-950 lowercase tracking-tight">Online Booking Availability</h3>
+                      <LiveSaveBadge />
+                    </div>
                     <p className="text-[10px] text-gray-500 mt-0.5">
                       Pause or resume online booking channels independently. Changes save immediately when toggled.
                       Guest lookup (<code className="rounded bg-gray-100 px-1 py-0.5">/my-booking</code>) and Admin walk-ins always remain enabled.
@@ -11069,6 +11330,8 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                       </div>
                       <button
                         type="button"
+                        role="switch"
+                        aria-checked={onlineBookingEnabled}
                         onClick={() => void handleOnlineBookingSwitchToggle("public", !onlineBookingEnabled)}
                         aria-pressed={onlineBookingEnabled}
                         aria-label={onlineBookingEnabled ? "Disable public online booking" : "Enable public online booking"}
@@ -11089,6 +11352,8 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                       </div>
                       <button
                         type="button"
+                        role="switch"
+                        aria-checked={corporateBookingEnabled}
                         onClick={() => void handleOnlineBookingSwitchToggle("corporate", !corporateBookingEnabled)}
                         aria-pressed={corporateBookingEnabled}
                         aria-label={corporateBookingEnabled ? "Disable corporate online booking" : "Enable corporate online booking"}
@@ -11096,37 +11361,6 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                       >
                         <span className={`block h-5 w-5 rounded-full bg-white shadow-sm transition ${corporateBookingEnabled ? "translate-x-5" : "translate-x-0"}`} />
                       </button>
-                    </div>
-
-                    <div className="px-5 py-4 space-y-2.5">
-                      <label htmlFor="onlineBookingDisabledMessage" className="block text-xs font-bold text-gray-800">
-                        Maintenance Card notice message (optional)
-                      </label>
-                      <p className="text-[10px] text-gray-500 leading-relaxed">
-                        Shown on the Maintenance Card when either online booking channel is paused. Leave blank to use the default front-desk notice.
-                      </p>
-                      <textarea
-                        id="onlineBookingDisabledMessage"
-                        rows={2}
-                        maxLength={MAX_ONLINE_BOOKING_DISABLED_MESSAGE_LENGTH}
-                        value={onlineBookingDisabledMessage}
-                        onChange={(e) => setOnlineBookingDisabledMessage(e.target.value)}
-                        placeholder={DEFAULT_ONLINE_BOOKING_DISABLED_MESSAGE}
-                        className="min-h-[64px] w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs text-gray-800 focus:outline-none focus:ring-2 focus:ring-primary/30"
-                      />
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[10px] text-gray-400">
-                          {onlineBookingDisabledMessage.length} / {MAX_ONLINE_BOOKING_DISABLED_MESSAGE_LENGTH} characters
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => void handleSaveOnlineBookingDisabledMessage()}
-                          disabled={savingOnlineBookingMessage}
-                          className="min-h-[36px] rounded-lg bg-primary px-3.5 py-1.5 text-[11px] font-semibold text-white transition hover:opacity-95 disabled:opacity-50"
-                        >
-                          {savingOnlineBookingMessage ? "Saving..." : "Save Notice"}
-                        </button>
-                      </div>
                     </div>
                   </div>
 
@@ -11137,7 +11371,45 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                   )}
                 </div>
 
-              <form onSubmit={handleSaveHolds} className="space-y-6 text-xs">
+                {/* Maintenance Card Notice — explicit form save, kept separate from the instant switches above */}
+                <form
+                  onSubmit={(e) => { e.preventDefault(); void handleSaveOnlineBookingDisabledMessage(); }}
+                  onChange={() => markSectionDirty("bookingNotice")}
+                  className="rounded-xl border border-gray-200 bg-white p-5 space-y-3"
+                >
+                  <label htmlFor="onlineBookingDisabledMessage" className="block text-xs font-bold text-gray-800">
+                    Maintenance Card notice message (optional)
+                  </label>
+                  <p className="text-[10px] text-gray-500 leading-relaxed">
+                    Shown on the Maintenance Card when either online booking channel is paused. Leave blank to use the default front-desk notice.
+                  </p>
+                  <textarea
+                    id="onlineBookingDisabledMessage"
+                    rows={2}
+                    maxLength={MAX_ONLINE_BOOKING_DISABLED_MESSAGE_LENGTH}
+                    value={onlineBookingDisabledMessage}
+                    onChange={(e) => setOnlineBookingDisabledMessage(e.target.value)}
+                    placeholder={DEFAULT_ONLINE_BOOKING_DISABLED_MESSAGE}
+                    className="min-h-[64px] w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs text-gray-800 focus:outline-none focus:ring-2 focus:ring-primary/30"
+                  />
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] text-gray-400">
+                      {onlineBookingDisabledMessage.length} / {MAX_ONLINE_BOOKING_DISABLED_MESSAGE_LENGTH} characters
+                    </span>
+                  </div>
+                  <SaveActionFooter
+                    label="Save Notice"
+                    status={getSaveStatus("bookingNotice")}
+                    disabled={savingOnlineBookingMessage}
+                    isDirty={isSectionDirty("bookingNotice")}
+                  />
+                </form>
+
+              <form
+                onSubmit={handleSaveHolds}
+                onChange={() => markSectionDirty("holds")}
+                className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm space-y-6 text-xs"
+              >
                 <div>
                   <h3 className="text-base font-heading text-gray-950 lowercase tracking-tight">Booking &amp; Holds</h3>
                   <p className="text-[10px] text-gray-500 mt-0.5">
@@ -11313,6 +11585,7 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                   label="Save Booking Limits"
                   status={getSaveStatus("holds")}
                   disabled={!holdsFormValid}
+                  isDirty={isSectionDirty("holds")}
                 />
               </form>
               </div>
@@ -11909,6 +12182,38 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
             </button>
           </div>
         </div>
+      </Modal>
+
+      {/* Unsaved-changes tab-switch guard modal */}
+      <Modal
+        open={pendingTabSwitch !== null}
+        title="Unsaved changes"
+        onClose={() => setPendingTabSwitch(null)}
+        footer={
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <button
+              type="button"
+              onClick={() => setPendingTabSwitch(null)}
+              className="min-h-[44px] rounded-lg border border-gray-250 px-5 text-xs font-semibold text-gray-700 transition hover:bg-gray-50"
+            >
+              Stay on tab
+            </button>
+            <button
+              type="button"
+              data-testid="confirm-discard-tab-switch"
+              onClick={() => {
+                if (pendingTabSwitch) commitTabSwitch(pendingTabSwitch);
+              }}
+              className="min-h-[44px] rounded-lg bg-primary px-5 text-xs font-semibold text-white shadow-sm transition hover:bg-primary-dark active:scale-95"
+            >
+              Leave without saving
+            </button>
+          </div>
+        }
+      >
+        <p className="text-xs leading-relaxed text-gray-600">
+          You have unsaved edits on this settings tab. If you switch tabs now, remember to save them before leaving or your changes will not be applied.
+        </p>
       </Modal>
     </div>
   );

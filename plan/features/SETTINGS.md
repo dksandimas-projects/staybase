@@ -5,6 +5,16 @@
 
 Admin-only configuration hub at `/settings`. Organized into tabs covering hotel information, payment methods, booking sources, email configuration, staff accounts, discount scope rules, intercom quick requests, and website content editing.
 
+### Save & Switch UX Contract (2026-12-17)
+
+To eliminate ambiguity between auto-saving switches and explicit-save forms across the 20 settings tabs:
+
+- **Operational kill-switches & asset uploaders save immediately** and display a consistent `Saves immediately` (`LiveSaveBadge`) pill on their card/section header (Other Add-Ons, In-Room Store enable switch, Email triggers, Intercom Guest Chat & Voice Calls, Cancellation self-cancel switch, Online Booking Availability, Environment Bot Protection, Branding hero/logo uploads, and SEO OG image upload). Instant-save cards are kept **outside** any `<form>` that has a bottom Save button.
+- **Form / copy / numeric sections use `SaveActionFooter`** (minimum 44px touch height, saving/saved/error inline status, and an amber `Unsaved changes` indicator whenever a section is dirty).
+- **Tab-switch guard:** Switching tabs while a form section on the current tab has unsaved edits opens an in-app confirmation `Modal` (*Stay on tab* / *Leave without saving*) instead of silently leaving edits unsubmitted.
+- **Legal Content separation:** Terms of Service (`POST /api/admin/update-terms`, auto-bumping consent version) lives in its own `<form>` card with `Save Terms (bumps version)` via `SaveActionFooter`, separated from Privacy Policy & House Rules (`Save Privacy Policy & House Rules`).
+- **In-Room Store switch parity:** The *Activate In-room Mini Bar Web Catalog* switch persists immediately on click (optimistic update + revert + inline error on failure), matching Intercom and Other Add-Ons.
+
 ---
 
 ## Tabs & Configuration Areas
