@@ -7,6 +7,7 @@ import {
   getEffectiveStorePaymentMethods,
   getManilaDateInfo,
   normalizeBreakfastSelections,
+  selectUpcomingAddOnPrepItems,
   sumCollectedPayments,
   type DiscountType
 } from "@spark-inn/shared";
@@ -208,7 +209,7 @@ type PendingPaymentItem = {
 export function DashboardPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { rooms, bookings, toggleHousekeepingStatus, roomTypes, updateBookingStatus, dashboardLoading, intercoms, intercomThreads, unreadIntercomCount, hotelConfig, corporateInquiries, verifyAndRecordPayment, rejectPayment, resolveEarlyCheckin, reservations, reservationPaidAmount, currentUser, paymentMethods, assignBookingRoom, storeOrders, storeItems, storeConfig, createStoreOrder, updateStoreOrderStatus } = useAdmin();
+  const { rooms, bookings, toggleHousekeepingStatus, roomTypes, updateBookingStatus, dashboardLoading, intercoms, intercomThreads, unreadIntercomCount, hotelConfig, breakfastConfig, corporateInquiries, verifyAndRecordPayment, rejectPayment, resolveEarlyCheckin, reservations, reservationPaidAmount, currentUser, paymentMethods, assignBookingRoom, storeOrders, storeItems, storeConfig, createStoreOrder, updateStoreOrderStatus } = useAdmin();
   const [imagePreview, setImagePreview] = useState<{ title: string; url: string } | null>(null);
   const [clockTick, setClockTick] = useState(() => Date.now());
   const [showRevenue, setShowRevenue] = useState(false);
@@ -996,6 +997,21 @@ export function DashboardPage() {
       .sort((a, b) => Number(a.stock ?? 0) - Number(b.stock ?? 0));
   }, [storeItems, storeConfig?.lowStockThreshold]);
 
+  // Feature-toggle visibility gates: hide dashboard widgets when their feature
+  // is turned off in Settings, while keeping them visible if there are still
+  // in-flight items/orders/chats to fulfill.
+  const hasUpcomingAddOnPrepItems = useMemo(
+    () => selectUpcomingAddOnPrepItems(bookings, todayKey, 7).length > 0,
+    [bookings, todayKey]
+  );
+  const showUpcomingAddOnsWidget = hotelConfig?.otherAddOnsEnabled !== false || hasUpcomingAddOnPrepItems;
+  const showBreakfastPrepWidget = breakfastConfig?.isEnabled !== false || todaysBreakfastItems.length > 0;
+  const showGuestChatsWidget = hotelConfig?.intercomChatEnabled !== false || activeIntercomThreads.length > 0;
+  const showStoreSalesCard = storeConfig?.isEnabled !== false || activeStoreOrders.length > 0 || monthlyStoreRevenue > 0;
+  const showLowStockRail = storeConfig?.isEnabled !== false && lowStockStoreItems.length > 0;
+  const showRecentStoreTab = storeConfig?.isEnabled !== false || recentStoreOrders.length > 0;
+  const effectiveRecentActivityTab = showRecentStoreTab ? recentActivityTab : "bookings";
+
   const getStorePaymentLabel = (methodKey: string) => {
     const matched = paymentMethods.find((entry) => entry.method.trim() === methodKey);
     if (matched?.label) return matched.label;
@@ -1464,7 +1480,10 @@ export function DashboardPage() {
       <FailedEmailsBanner />
 
       {/* Band 1: Compact 4-column KPI Strip */}
-      <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-4" data-testid="dashboard-kpi-strip">
+      <div
+        className={showStoreSalesCard ? "grid gap-2.5 sm:grid-cols-2 xl:grid-cols-4" : "grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3"}
+        data-testid="dashboard-kpi-strip"
+      >
         <StatsCard
           variant="compact"
           label="Occupancy"
@@ -1511,26 +1530,31 @@ export function DashboardPage() {
             </button>
           }
         />
-        <StatsCard
-          variant="compact"
-          label={`${config.storeName || "Store"} Sales`}
-          value={showRevenue ? formatPrice(monthlyStoreRevenue) : `${config.currencySymbol}•••••`}
-          context={
-            activeStoreOrdersRealCount > 0
-              ? `${activeStoreOrdersRealCount} active order${activeStoreOrdersRealCount === 1 ? "" : "s"} · ${monthKey}`
-              : `Delivered this month (${monthKey})`
-          }
-          onClick={() => navigate("/store")}
-          icon={<ShoppingBag size={16} />}
-          tone={activeStoreOrdersRealCount > 0 ? "warning" : monthlyStoreRevenue > 0 ? "success" : "neutral"}
-          data-testid="dashboard-store-sales-card"
-        />
+        {showStoreSalesCard && (
+          <StatsCard
+            variant="compact"
+            label={`${config.storeName || "Store"} Sales`}
+            value={showRevenue ? formatPrice(monthlyStoreRevenue) : `${config.currencySymbol}•••••`}
+            context={
+              activeStoreOrdersRealCount > 0
+                ? `${activeStoreOrdersRealCount} active order${activeStoreOrdersRealCount === 1 ? "" : "s"} · ${monthKey}`
+                : `Delivered this month (${monthKey})`
+            }
+            onClick={() => navigate("/store")}
+            icon={<ShoppingBag size={16} />}
+            tone={activeStoreOrdersRealCount > 0 ? "warning" : monthlyStoreRevenue > 0 ? "success" : "neutral"}
+            data-testid="dashboard-store-sales-card"
+          />
+        )}
       </div>
 
       {/* Operational workflow bands: Today's Shift Ops (Band 2) + Needs Action Now (Band 3) */}
       <div className="space-y-4">
         {/* Band 2: Today's Shift Ops (Arrivals, Departures, Breakfast Prep) */}
-        <section className="grid gap-4 lg:grid-cols-3" data-testid="dashboard-daily-ops-band">
+        <section
+          className={showBreakfastPrepWidget ? "grid gap-4 lg:grid-cols-3" : "grid gap-4 lg:grid-cols-2"}
+          data-testid="dashboard-daily-ops-band"
+        >
           <div className={`rounded-card shadow-sm ring-1 ${
             todaysArrivals.length > 0 ? "bg-white p-4 ring-gray-200" : "bg-gray-50 px-4 py-3 ring-gray-200"
           }`}>
@@ -1622,6 +1646,7 @@ export function DashboardPage() {
             </div>
           </div>
 
+          {showBreakfastPrepWidget && (
           <div className={`rounded-card shadow-sm ring-1 ${
             todaysBreakfastItems.length > 0 ? "bg-white p-4 ring-gray-200" : "bg-gray-50 px-4 py-3 ring-gray-200"
           }`}>
@@ -1688,14 +1713,17 @@ export function DashboardPage() {
               )}
             </div>
           </div>
+          )}
         </section>
 
         {/* Per AOP-05 (decision #348): Upcoming Add-Ons to Prepare (sibling to Daily Shift Ops) */}
-        <UpcomingAddOnPrepWidget
-          bookings={bookings}
-          todayKey={todayKey}
-          onOpenBooking={(id) => navigate(`/bookings?bookingId=${encodeURIComponent(id)}&tab=addons`)}
-        />
+        {showUpcomingAddOnsWidget && (
+          <UpcomingAddOnPrepWidget
+            bookings={bookings}
+            todayKey={todayKey}
+            onOpenBooking={(id) => navigate(`/bookings?bookingId=${encodeURIComponent(id)}&tab=addons`)}
+          />
+        )}
 
         {/* Band 3: Needs Action Now — 2-column stacked Action Hub */}
         <section className="grid gap-4 items-start xl:grid-cols-[minmax(0,1.25fr)_minmax(320px,0.75fr)]">
@@ -2068,6 +2096,7 @@ export function DashboardPage() {
               </div>
             )}
 
+            {showGuestChatsWidget && (
             <section
               data-testid="dashboard-guest-chats-rail"
               className={`rounded-card p-4 shadow-sm ring-1 ${
@@ -2142,6 +2171,7 @@ export function DashboardPage() {
                 )}
               </div>
             </section>
+            )}
 
           {/* Per EC-01 (2026-08-21) + feat/early-checkin-empty-state
               (2026-08-22): the Spark Rewards early check-in
@@ -2563,7 +2593,7 @@ export function DashboardPage() {
             </div>
           </div>
 
-          {lowStockStoreItems.length > 0 && (() => {
+          {showLowStockRail && (() => {
             const hasOutOfStock = lowStockStoreItems.some((item) => Number(item.stock ?? 0) <= 0);
             return (
               <section
@@ -2619,47 +2649,49 @@ export function DashboardPage() {
           <div className="flex flex-wrap items-center gap-3">
             <h2 className="flex items-center gap-2 text-base sm:text-lg font-heading text-gray-950 lowercase tracking-tight">
               <Clock size={17} className="text-primary" />
-              {recentActivityTab === "bookings" ? "recent bookings" : `recent ${(config.storeName || "store").toLowerCase()} orders`}
+              {effectiveRecentActivityTab === "bookings" ? "recent bookings" : `recent ${(config.storeName || "store").toLowerCase()} orders`}
             </h2>
-            <div className="inline-flex rounded-lg bg-gray-100 p-0.5" role="tablist" aria-label="Recent activity view">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={recentActivityTab === "bookings"}
-                onClick={() => setRecentActivityTab("bookings")}
-                className={`rounded-md px-2.5 py-1 text-[11px] font-bold transition ${
-                  recentActivityTab === "bookings"
-                    ? "bg-white text-gray-900 shadow-sm"
-                    : "text-gray-500 hover:text-gray-800"
-                }`}
-              >
-                Bookings
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={recentActivityTab === "store"}
-                onClick={() => setRecentActivityTab("store")}
-                data-testid="dashboard-recent-store-tab"
-                className={`rounded-md px-2.5 py-1 text-[11px] font-bold transition ${
-                  recentActivityTab === "store"
-                    ? "bg-white text-gray-900 shadow-sm"
-                    : "text-gray-500 hover:text-gray-800"
-                }`}
-              >
-                Store Orders
-              </button>
-            </div>
+            {showRecentStoreTab && (
+              <div className="inline-flex rounded-lg bg-gray-100 p-0.5" role="tablist" aria-label="Recent activity view">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={effectiveRecentActivityTab === "bookings"}
+                  onClick={() => setRecentActivityTab("bookings")}
+                  className={`rounded-md px-2.5 py-1 text-[11px] font-bold transition ${
+                    effectiveRecentActivityTab === "bookings"
+                      ? "bg-white text-gray-900 shadow-sm"
+                      : "text-gray-500 hover:text-gray-800"
+                  }`}
+                >
+                  Bookings
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={effectiveRecentActivityTab === "store"}
+                  onClick={() => setRecentActivityTab("store")}
+                  data-testid="dashboard-recent-store-tab"
+                  className={`rounded-md px-2.5 py-1 text-[11px] font-bold transition ${
+                    effectiveRecentActivityTab === "store"
+                      ? "bg-white text-gray-900 shadow-sm"
+                      : "text-gray-500 hover:text-gray-800"
+                  }`}
+                >
+                  Store Orders
+                </button>
+              </div>
+            )}
           </div>
           <button
             type="button"
-            onClick={() => navigate(recentActivityTab === "store" ? "/store" : "/bookings")}
+            onClick={() => navigate(effectiveRecentActivityTab === "store" ? "/store" : "/bookings")}
             className="min-h-[34px] rounded-lg border border-gray-250 px-3 text-[10px] font-bold text-gray-700 hover:bg-gray-50"
           >
             View All
           </button>
         </div>
-        {recentActivityTab === "bookings" ? (
+        {effectiveRecentActivityTab === "bookings" ? (
           <div className="divide-y divide-gray-100 rounded-lg border border-gray-200">
             {recentBookings.length > 0 ? recentBookings.map((booking) => (
               <button

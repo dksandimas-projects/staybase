@@ -124,6 +124,7 @@ Front desk currently has no single, guided place to see "who ordered breakfast t
 - [x] Overdue check-outs — keep the warning section usable on mobile with stacked rows and 44px minimum tap targets
 - [x] Stat cards — handle zero values gracefully (0% occupancy, ₱0 revenue)
 - [x] Room grid — all rooms always visible even if blocked or inactive
+- [x] Feature-toggle visibility gates — when a feature is disabled in Settings (`hotelConfig.otherAddOnsEnabled`, `breakfastConfig.isEnabled`, `hotelConfig.intercomChatEnabled`, `storeConfig.isEnabled`), its dashboard widget(s) hide once no in-flight items remain (upcoming add-on prep items, today's breakfast orders, open guest chat threads, active store orders / monthly store revenue / recent store orders), and Band 1 / Band 2 grids collapse cleanly from 4→3 and 3→2 columns respectively
 
 ## Manual QA
 
