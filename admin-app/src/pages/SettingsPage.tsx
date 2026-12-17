@@ -3409,6 +3409,7 @@ export function SettingsPage() {
   // therefore never delete anything.
   const [pendingDeleteRoomType, setPendingDeleteRoomType] = useState<RoomTypeEntry | null>(null);
   const [isDeletingRoomType, setIsDeletingRoomType] = useState(false);
+  const [showAddRoomTypeModal, setShowAddRoomTypeModal] = useState(false);
 
   // Email preview states
   const [previewingTemplate, setPreviewingTemplate] = useState<string | null>(null);
@@ -3661,6 +3662,7 @@ export function SettingsPage() {
   const [newStaffPhone, setNewStaffPhone] = useState("");
   const [newStaffRole, setNewStaffRole] = useState<"front-desk" | "admin">("front-desk");
   const [isCreatingStaff, setIsCreatingStaff] = useState(false);
+  const [showCreateStaffModal, setShowCreateStaffModal] = useState(false);
   const [staffFormMessage, setStaffFormMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [disablingStaff, setDisablingStaff] = useState<{ uid: string; name: string } | null>(null);
   const [isDisablingStaff, setIsDisablingStaff] = useState(false);
@@ -5196,19 +5198,19 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
     }
     const createdEmail = newStaffEmail.trim();
     const roleLabel = newStaffRole === "admin" ? "Admin" : "Front Desk";
-    setStaffFormMessage({
-      type: "success",
-      text: result.converted
-        ? result.mode === "repaired"
-          ? `${createdEmail} was already half set up as staff — this completed it. The password you set is now the account password for both the guest and staff sign-in.`
-          : `${createdEmail} already had a guest account — it was converted to ${roleLabel}. The password you set is now the account password for both the guest and staff sign-in.`
-        : `Staff account created for ${createdEmail}. They can sign in now.`
-    });
+    const successText = result.converted
+      ? result.mode === "repaired"
+        ? `${createdEmail} was already half set up as staff — this completed it. The password you set is now the account password for both the guest and staff sign-in.`
+        : `${createdEmail} already had a guest account — it was converted to ${roleLabel}. The password you set is now the account password for both the guest and staff sign-in.`
+      : `Staff account created for ${createdEmail}. They can sign in now.`;
+    setStaffFormMessage({ type: "success", text: successText });
+    toast.success("Staff account created", successText);
     setNewStaffName("");
     setNewStaffEmail("");
     setNewStaffPassword("");
     setNewStaffPhone("");
     setNewStaffRole("front-desk");
+    setShowCreateStaffModal(false);
   };
 
   const openDisableStaffConfirm = (member: { uid: string; fullName: string }) => {
@@ -8503,9 +8505,20 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
           {/* TAB 1.5: ROOM TYPES CONFIG */}
           {activeTab === "roomtypes" && (
             <div className="space-y-6 text-xs font-body">
-              <div>
-                <h3 className="text-base font-heading text-gray-950 lowercase tracking-tight">Room Layout Classifications</h3>
-                <p className="text-[10px] text-gray-500 mt-0.5">Define category keys, descriptive labels, and compact UI abbreviations used across booking screens.</p>
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h3 className="text-base font-heading text-gray-950 lowercase tracking-tight">Room Layout Classifications</h3>
+                  <p className="text-[10px] text-gray-500 mt-0.5">Define category keys, descriptive labels, and compact UI abbreviations used across booking screens.</p>
+                </div>
+                <button
+                  type="button"
+                  data-testid="open-add-room-type-modal"
+                  onClick={() => setShowAddRoomTypeModal(true)}
+                  className="min-h-[44px] px-4 inline-flex items-center gap-1.5 rounded-lg bg-primary hover:bg-primary-dark text-xs font-semibold text-white shadow-sm transition active:scale-95"
+                >
+                  <Plus size={14} />
+                  Add Room Type
+                </button>
               </div>
 
               {/* Warnings / Cautions */}
@@ -8661,14 +8674,34 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                 )}
               </div>
 
-              {/* Add Room Type Form */}
-              <div className="border-t border-gray-150 pt-5 space-y-4">
-                <h4 className="text-xs font-bold text-gray-750 flex items-center gap-1">
-                  <Plus size={14} className="text-primary" />
-                  Add New Room Classification
-                </h4>
-
+              {/* Add Room Type Modal */}
+              <Modal
+                title="Add New Room Classification"
+                open={showAddRoomTypeModal}
+                onClose={() => setShowAddRoomTypeModal(false)}
+                className="sm:max-w-2xl"
+                footer={
+                  <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                    <button
+                      type="button"
+                      onClick={() => setShowAddRoomTypeModal(false)}
+                      className="min-h-[44px] rounded-lg border border-gray-200 px-4 text-xs font-bold text-gray-700 hover:bg-gray-50 sm:min-h-[40px]"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      form="add-room-type-form"
+                      className="min-h-[44px] px-5 inline-flex items-center justify-center gap-1.5 rounded-lg bg-primary hover:bg-primary-dark text-xs font-semibold text-white shadow-sm transition active:scale-95 sm:min-h-[40px]"
+                    >
+                      <Plus size={14} />
+                      Register Room Type
+                    </button>
+                  </div>
+                }
+              >
                 <form
+                  id="add-room-type-form"
                   onSubmit={(e) => {
                     e.preventDefault();
                     const form = e.currentTarget;
@@ -8742,12 +8775,13 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                       bedSetupValues: []
                     });
                     form.reset();
+                    setShowAddRoomTypeModal(false);
                     toast.success(
                       "Room type added",
                       `${label} (${shortLabel}) — up to ${maxCapacity} adult${maxCapacity === 1 ? "" : "s"} and ${maxChildren} child${maxChildren === 1 ? "" : "ren"}, base ${formatPrice(pricePerNight)}/night${maxExtraBeds > 0 ? `, +${maxExtraBeds} extra person${maxExtraBeds === 1 ? "" : "s"} at ${formatPrice(extraBedRate)}/night` : ""}.`
                     );
                   }}
-                  className="space-y-4 bg-gray-50 p-5 rounded-xl border border-gray-150"
+                  className="space-y-4 text-xs"
                 >
                   <div className="grid gap-4 sm:grid-cols-3">
                     <label className="flex flex-col gap-2 text-xs font-semibold text-gray-700">
@@ -8952,21 +8986,11 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
 
                   <p className="text-[10px] leading-relaxed text-gray-500">
                     Per W3.6 + W3.7, all type fields live on the entry. You can edit them later via the
-                    <strong> Edit</strong> button in the table above, and the rate matrix can also be updated in bulk from the
+                    <strong> Edit</strong> button in the table, and the rate matrix can also be updated in bulk from the
                     <strong> Rates</strong> tab.
                   </p>
-
-                  <div className="flex justify-end">
-                    <button
-                      type="submit"
-                      className="min-h-[40px] px-5 inline-flex items-center gap-1.5 rounded-lg bg-primary hover:bg-primary-dark text-xs font-semibold text-white shadow-sm transition active:scale-95"
-                    >
-                      <Plus size={14} />
-                      Register Room Type
-                    </button>
-                  </div>
                 </form>
-              </div>
+              </Modal>
             </div>
           )}
 
@@ -10763,9 +10787,25 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
           {/* TAB 11: STAFF ACCOUNTS (admin-only) */}
           {activeTab === "staff" && (
             <div className="space-y-6 text-xs">
-              <div>
-                <h3 className="text-base font-heading text-gray-950 lowercase tracking-tight">Staff Accounts</h3>
-                <p className="text-[10px] text-gray-500 mt-0.5">Provision front-desk and admin accounts. All account actions are logged to <code>guests/{`{uid}`}</code> with the operator's UID.</p>
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h3 className="text-base font-heading text-gray-950 lowercase tracking-tight">Staff Accounts</h3>
+                  <p className="text-[10px] text-gray-500 mt-0.5">Provision front-desk and admin accounts. All account actions are logged to <code>guests/{`{uid}`}</code> with the operator's UID.</p>
+                </div>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    data-testid="open-create-staff-modal"
+                    onClick={() => {
+                      setStaffFormMessage(null);
+                      setShowCreateStaffModal(true);
+                    }}
+                    className="min-h-[44px] px-4 inline-flex items-center gap-1.5 rounded-lg bg-primary hover:bg-primary-dark text-xs font-semibold text-white shadow-sm transition active:scale-95"
+                  >
+                    <Plus size={14} />
+                    Add Staff Account
+                  </button>
+                )}
               </div>
 
               {!isAdmin ? (
@@ -10801,7 +10841,7 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                         <UserCog size={24} className="mx-auto text-gray-400" />
                         <h5 className="mt-3 text-sm font-bold text-gray-900">No staff accounts yet</h5>
                         <p className="mx-auto mt-1 max-w-md text-[10px] leading-relaxed text-gray-500">
-                          Use the form below to create the first admin or front-desk account.
+                          Click <strong>Add Staff Account</strong> above to create the first admin or front-desk account.
                         </p>
                       </div>
                     ) : (
@@ -10936,23 +10976,47 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                     )}
                   </div>
 
-                  {/* Create staff form */}
-                  <div className="space-y-4 border-t border-gray-150 pt-5">
-                    <h4 className="text-xs font-bold text-gray-750 flex items-center gap-1">
-                      <Plus size={14} className="text-primary" />
-                      Create Staff Account
-                    </h4>
-
-                    <p className="text-[10px] font-medium text-gray-500">
-                      If the email already has a guest account (a guest who signed up while booking), it is converted
-                      to a staff account instead of failing — and the password below becomes that account&apos;s
-                      password for both the guest and the staff sign-in.
-                    </p>
-
+                  {/* Create staff modal */}
+                  <Modal
+                    title="Create Staff Account"
+                    open={showCreateStaffModal}
+                    onClose={() => {
+                      if (isCreatingStaff) return;
+                      setShowCreateStaffModal(false);
+                    }}
+                    className="sm:max-w-xl"
+                    footer={
+                      <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                        <button
+                          type="button"
+                          disabled={isCreatingStaff}
+                          onClick={() => setShowCreateStaffModal(false)}
+                          className="min-h-[44px] rounded-lg border border-gray-200 px-4 text-xs font-bold text-gray-700 hover:bg-gray-50 disabled:opacity-60 sm:min-h-[40px]"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="submit"
+                          form="create-staff-form"
+                          disabled={isCreatingStaff}
+                          className="min-h-[44px] px-6 inline-flex items-center justify-center gap-1.5 rounded-lg bg-primary hover:bg-primary-dark text-xs font-semibold text-white shadow-sm transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-60 sm:min-h-[40px]"
+                        >
+                          <Plus size={14} />
+                          {isCreatingStaff ? "Creating..." : "Create Staff Account"}
+                        </button>
+                      </div>
+                    }
+                  >
                     <form
+                      id="create-staff-form"
                       onSubmit={handleCreateStaffSubmit}
-                      className="space-y-4 bg-gray-50 p-5 rounded-xl border border-gray-150"
+                      className="space-y-4 text-xs"
                     >
+                      <p className="text-[10px] font-medium leading-relaxed text-gray-500">
+                        If the email already has a guest account (a guest who signed up while booking), it is converted
+                        to a staff account instead of failing — and the password below becomes that account&apos;s
+                        password for both the guest and the staff sign-in.
+                      </p>
                       <div className="grid gap-4 sm:grid-cols-2">
                         <label className="flex flex-col gap-2 text-xs font-semibold text-gray-700">
                           Full Name
@@ -11054,19 +11118,8 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                           {staffFormMessage.text}
                         </div>
                       ) : null}
-
-                      <div className="flex justify-end">
-                        <button
-                          type="submit"
-                          disabled={isCreatingStaff}
-                          className="min-h-[44px] px-6 inline-flex items-center gap-1.5 rounded-lg bg-primary hover:bg-primary-dark text-xs font-semibold text-white shadow-sm transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-60"
-                        >
-                          <Plus size={14} />
-                          {isCreatingStaff ? "Creating..." : "Create Staff Account"}
-                        </button>
-                      </div>
                     </form>
-                  </div>
+                  </Modal>
                 </>
               )}
             </div>

@@ -135,4 +135,13 @@ describe("SettingsPage save & switch UX consistency", () => {
     expect(settingsSrc).toMatch(/setPointsEnabled\(!pointsEnabled\);\s*markSectionDirty\("rewards"\);/);
     expect(settingsSrc).toMatch(/setBreakfastEnabled\(!breakfastEnabled\);\s*markSectionDirty\("breakfast"\);/);
   });
+
+  it("uses Modals for adding Room Types and creating Staff Accounts (matching other CRUD tabs)", () => {
+    expect(settingsSrc).toContain('data-testid="open-add-room-type-modal"');
+    expect(settingsSrc).toContain('title="Add New Room Classification"');
+    expect(settingsSrc).toContain('id="add-room-type-form"');
+    expect(settingsSrc).toContain('data-testid="open-create-staff-modal"');
+    expect(settingsSrc).toContain('title="Create Staff Account"');
+    expect(settingsSrc).toContain('id="create-staff-form"');
+  });
 });
