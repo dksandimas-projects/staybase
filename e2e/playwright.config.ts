@@ -50,7 +50,8 @@ export default defineConfig({
     // serves a mobile layout to narrow viewports and the admin app has a
     // dedicated < 768px mode, so the mobile project must not look like a
     // desktop browser with a small window.
-    ignoreHTTPSErrors: false
+    ignoreHTTPSErrors: false,
+    ...(process.env.QA_BROWSER_CHANNEL ? { channel: process.env.QA_BROWSER_CHANNEL } : {})
   },
   projects: [
     {

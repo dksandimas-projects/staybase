@@ -4347,6 +4347,104 @@ export function SettingsPage() {
     return parsed.toLocaleString();
   }, [botProtectionAudit.at]);
 
+  // Hotel-wide outbound email switch (`settings/hotelConfig.outboundEmailsEnabled`).
+  // Lets admins pause Resend delivery during QA/Playwright runs without DLQ noise.
+  const outboundEmailsSyncRef = useRef<string | null>(null);
+  const [outboundEmailsEnabled, setOutboundEmailsEnabled] = useState<boolean>(true);
+  const [outboundEmailsReason, setOutboundEmailsReason] = useState("");
+  const [outboundEmailsSaveError, setOutboundEmailsSaveError] = useState<string | null>(null);
+  const [outboundEmailsAudit, setOutboundEmailsAudit] = useState<{
+    by: string;
+    at: string;
+    reason: string;
+  }>({ by: "", at: "", reason: "" });
+
+  useEffect(() => {
+    const nextEnabled = hotelConfig.outboundEmailsEnabled !== false;
+    const nextAudit = {
+      by: String(hotelConfig.outboundEmailsDisabledBy || ""),
+      at: String(hotelConfig.outboundEmailsDisabledAt || ""),
+      reason: String(hotelConfig.outboundEmailsReason || "")
+    };
+    const signature = `${nextEnabled}|${nextAudit.by}|${nextAudit.at}|${nextAudit.reason}`;
+    const prev = outboundEmailsSyncRef.current;
+    outboundEmailsSyncRef.current = signature;
+    if (prev === null) return;
+    if (prev === signature) return;
+    setOutboundEmailsEnabled(nextEnabled);
+    setOutboundEmailsAudit(nextAudit);
+  }, [
+    hotelConfig.outboundEmailsEnabled,
+    hotelConfig.outboundEmailsDisabledBy,
+    hotelConfig.outboundEmailsDisabledAt,
+    hotelConfig.outboundEmailsReason
+  ]);
+
+  const handleOutboundEmailsToggle = async (nextEnabled: boolean) => {
+    setOutboundEmailsSaveError(null);
+
+    if (!nextEnabled) {
+      const reason = outboundEmailsReason.trim();
+      if (!reason) {
+        setOutboundEmailsSaveError(
+          "A reason is required before outbound emails can be paused."
+        );
+        return;
+      }
+      const by = currentUser?.uid || "unknown";
+      const at = new Date().toISOString();
+      const saved = await updateSettings("hotelConfig", {
+        outboundEmailsEnabled: false,
+        outboundEmailsDisabledBy: by,
+        outboundEmailsDisabledAt: at,
+        outboundEmailsReason: reason
+      });
+      if (!saved) {
+        setOutboundEmailsSaveError(
+          "Failed to save the outbound-email setting. The previous setting is still in effect."
+        );
+        return;
+      }
+      setOutboundEmailsEnabled(false);
+      setOutboundEmailsAudit({ by, at, reason });
+      toast.success("Outbound emails paused", "Re-enable as soon as testing finishes.");
+      return;
+    }
+
+    const saved = await updateSettings("hotelConfig", {
+      outboundEmailsEnabled: true,
+      outboundEmailsDisabledBy: deleteField(),
+      outboundEmailsDisabledAt: deleteField(),
+      outboundEmailsReason: deleteField()
+    });
+    if (!saved) {
+      setOutboundEmailsSaveError(
+        "Failed to save the outbound-email setting. The previous setting is still in effect."
+      );
+      return;
+    }
+    setOutboundEmailsEnabled(true);
+    setOutboundEmailsAudit({ by: "", at: "", reason: "" });
+    setOutboundEmailsReason("");
+    toast.success("Outbound emails enabled");
+  };
+
+  const outboundEmailsDisabledByName = useMemo(() => {
+    const uid = outboundEmailsAudit.by;
+    if (!uid) return "an unknown admin";
+    const member = staff.find((s) => s.uid === uid);
+    if (!member) return uid;
+    return member.fullName || member.email || uid;
+  }, [outboundEmailsAudit.by, staff]);
+
+  const outboundEmailsDisabledAtLabel = useMemo(() => {
+    const at = outboundEmailsAudit.at;
+    if (!at) return "an unknown time";
+    const parsed = new Date(at);
+    if (Number.isNaN(parsed.getTime())) return at;
+    return parsed.toLocaleString();
+  }, [outboundEmailsAudit.at]);
+
   const seoDraft = () => ({
     metaDescription: seoMetaDescription.trim(),
     priceRange: seoPriceRange.trim(),
@@ -10520,6 +10618,96 @@ const handleSaveBreakfast = async (e: React.FormEvent) => {
                         className="text-[10px] font-semibold text-red-600"
                       >
                         {botProtectionSaveError}
+                      </p>
+                    ) : null}
+                  </div>
+
+                  {/* Outbound emails (Resend) pause switch. Mirrors Bot Protection:
+                      saves immediately, records who/when/why, and shows a loud banner
+                      while paused so Resend credits are saved during QA runs without
+                      forgetting to re-enable before live traffic. */}
+                  {!outboundEmailsEnabled && (
+                    <div
+                      role="alert"
+                      data-testid="outbound-emails-disabled-banner"
+                      className="rounded-lg bg-amber-50 border border-amber-300 p-4 text-xs text-amber-950 flex gap-2.5 items-start"
+                    >
+                      <Mail size={16} className="shrink-0 mt-0.5 text-amber-700" />
+                      <div>
+                        <p className="font-bold">Outbound emails (Resend) are PAUSED</p>
+                        <p className="mt-1 leading-relaxed">
+                          All transactional emails (booking confirmations, receipts,
+                          reschedules, store order notices, and staff alerts) are currently
+                          skipped cleanly without consuming Resend credits or logging DLQ failures.
+                        </p>
+                        <p className="mt-1 leading-relaxed">
+                          Paused by <strong>{outboundEmailsDisabledByName}</strong>{" "}
+                          on <strong>{outboundEmailsDisabledAtLabel}</strong>.
+                        </p>
+                        {outboundEmailsAudit.reason ? (
+                          <p className="mt-1 leading-relaxed">
+                            Reason: {outboundEmailsAudit.reason}
+                          </p>
+                        ) : null}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="rounded-xl border border-gray-200 bg-white p-5 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label className="flex items-center gap-3 cursor-pointer text-xs font-bold text-gray-800">
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={outboundEmailsEnabled}
+                          onClick={() => {
+                            void handleOutboundEmailsToggle(!outboundEmailsEnabled);
+                          }}
+                          data-testid="outbound-emails-toggle"
+                          className={`h-6 w-11 rounded-full p-0.5 transition shrink-0 ${
+                            !outboundEmailsEnabled ? "bg-amber-500" : "bg-primary"
+                          }`}
+                          aria-pressed={outboundEmailsEnabled}
+                          aria-label="Enable outbound emails"
+                        >
+                          <div
+                            className={`h-5 w-5 rounded-full bg-white transition shadow-sm transform ${
+                              !outboundEmailsEnabled ? "translate-x-0" : "translate-x-5"
+                            }`}
+                          />
+                        </button>
+                        Outbound emails (Resend)
+                      </label>
+                      <LiveSaveBadge />
+                    </div>
+                    <p className="text-[10px] text-gray-500 leading-relaxed">
+                      While this is <strong>ON</strong>, booking confirmations, receipts,
+                      and staff notifications send normally via Resend. Turning it{" "}
+                      <strong>OFF</strong> pauses all outbound Resend calls cleanly (0
+                      credits used, no failed-email alerts) for up to 10 seconds after
+                      toggling — ideal for Playwright and QA runs. Re-enable before live
+                      guest bookings.
+                    </p>
+                    <label className="flex flex-col gap-1.5">
+                      <span className="font-bold text-gray-700">
+                        Reason (required to pause outbound emails)
+                      </span>
+                      <textarea
+                        value={outboundEmailsReason}
+                        onChange={(e) => setOutboundEmailsReason(e.target.value)}
+                        placeholder="e.g. Playwright QA run — saving Resend email credits"
+                        rows={2}
+                        data-testid="outbound-emails-reason"
+                        className="rounded-lg border border-gray-200 px-3 py-2 text-xs min-h-[44px] focus:border-primary focus:outline-none"
+                      />
+                    </label>
+                    {outboundEmailsSaveError ? (
+                      <p
+                        role="alert"
+                        data-testid="outbound-emails-error"
+                        className="text-[10px] font-semibold text-red-600"
+                      >
+                        {outboundEmailsSaveError}
                       </p>
                     ) : null}
                   </div>
