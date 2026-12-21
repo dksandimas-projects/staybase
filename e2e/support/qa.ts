@@ -162,21 +162,44 @@ export async function listAvailableRooms(
   }
   if (!projectId) return [];
 
-  const [roomsRes, availRes] = await Promise.all([
+  const [roomsRes, availRes, checkedInRes] = await Promise.all([
     request.get(
       `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/(default)/documents/rooms?pageSize=200`,
       { headers: { Authorization: `Bearer ${idToken}` } }
     ),
-    request.get(`${apiBase}/api/rooms/availability?checkIn=${checkIn}&checkOut=${checkOut}`)
+    request.get(`${apiBase}/api/rooms/availability?checkIn=${checkIn}&checkOut=${checkOut}`),
+    request.post(
+      `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/(default)/documents:runQuery`,
+      {
+        headers: { Authorization: `Bearer ${idToken}`, "Content-Type": "application/json" },
+        data: {
+          structuredQuery: {
+            from: [{ collectionId: "bookings" }],
+            where: {
+              fieldFilter: {
+                field: { fieldPath: "status" },
+                op: "EQUAL",
+                value: { stringValue: "checked-in" }
+              }
+            }
+          }
+        }
+      }
+    )
   ]);
   if (roomsRes.status() !== 200 || availRes.status() !== 200) return [];
 
   const roomsJson = await roomsRes.json();
   const availJson = await availRes.json();
+  const checkedInRows: any[] = checkedInRes.status() === 200 ? await checkedInRes.json() : [];
   const bookedRanges: Array<{ roomId?: string; checkIn?: string; checkOut?: string }> =
     availJson?.data?.bookedRanges ?? [];
 
   const busyRoomIds = new Set<string>();
+  for (const row of checkedInRows) {
+    const rid = row?.document?.fields?.roomId?.stringValue;
+    if (rid) busyRoomIds.add(String(rid));
+  }
   for (const r of bookedRanges) {
     if (!r.roomId || !r.checkIn || !r.checkOut) continue;
     // Overlap test: [r.checkIn, r.checkOut) overlaps [checkIn, checkOut)
@@ -192,7 +215,7 @@ export async function listAvailableRooms(
     if (!id || busyRoomIds.has(id)) continue;
     const fields = doc.fields || {};
     const status = fields.status?.stringValue || "available";
-    if (status === "maintenance" || status === "blocked") continue;
+    if (status === "maintenance" || status === "blocked" || status === "occupied") continue;
     const roomNumber =
       fields.roomNumber?.stringValue ||
       fields.number?.stringValue ||

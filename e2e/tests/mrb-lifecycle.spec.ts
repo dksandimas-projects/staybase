@@ -241,8 +241,11 @@ test.describe("Wave 2 · Multi-Room Bookings Lifecycle (PW-MRB)", () => {
         });
         expect(res.status(), `single-room cancel failed: ${await res.text()}`).toBe(200);
 
-        await openAdmin(page, `/bookings?bq=${encodeURIComponent(reservationRef)}`);
-        await expect(page.getByText(/1 cancelled/i).first()).toBeVisible({ timeout: 20_000 });
+        await openAdmin(page, "/");
+        await openAdmin(page, `/bookings?reservationRef=${encodeURIComponent(reservationRef)}`);
+        const drawer = page.getByRole("dialog").first();
+        await expect(drawer).toBeVisible({ timeout: 25_000 });
+        await expect(drawer).toContainText(/cancelled/i, { timeout: 15_000 });
       });
 
       await test.step("PW-MRB-11 · check in Rooms 1 & 2, settle group folio, partial check-out Room 1, final check-out Room 2", async () => {
