@@ -846,9 +846,20 @@ export function ReportsPage() {
         return false;
       }
 
-      // 3. Exclude future confirmed bookings that have no payments recorded
+      // 3. Exclude future confirmed bookings that have no payments recorded.
+      //    For multi-room reservations (MRB), payments live under `reservations/{reservationId}/payments`
+      //    (so `p.sourceId === b.reservationId` while `p.bookingId` carries the lead room's ID). Match
+      //    both direct booking payments and reservation-scoped payments so non-lead rooms of a paid
+      //    future MRB are not silently dropped from Total Revenue.
       if (b.status === "confirmed" && checkInKey > hotelTodayKey) {
-        const collected = payments.filter(p => p.bookingId === b.id).reduce((sum, p) => sum + p.amount, 0);
+        const collected = payments
+          .filter(
+            (p) =>
+              p.bookingId === b.id ||
+              (Boolean(b.reservationId) &&
+                (p.bookingId === b.reservationId || p.sourceId === b.reservationId))
+          )
+          .reduce((sum, p) => sum + p.amount, 0);
         if (collected <= 0) {
           return false;
         }

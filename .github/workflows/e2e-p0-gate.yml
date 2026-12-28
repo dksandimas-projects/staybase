@@ -1,0 +1,97 @@
+name: E2E Staging P0 Release Gate
+
+on:
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      guest_base_url:
+        description: "Guest app base URL (staging)"
+        default: "https://stg.sparkinnbohol.com"
+      admin_base_url:
+        description: "Admin app base URL (staging)"
+        default: "https://admin-stg.sparkinnbohol.com"
+
+concurrency:
+  group: e2e-p0-gate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  p0-staging-gate:
+    name: Staging P0 Write & UI E2E Gate (@p0)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    # Skip fork PRs where repository secrets are unavailable.
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Verify required staging QA secrets are configured
+        env:
+          QA_ADMIN_EMAIL: ${{ secrets.QA_ADMIN_EMAIL }}
+          QA_ADMIN_PASSWORD: ${{ secrets.QA_ADMIN_PASSWORD }}
+          QA_FRONTDESK_EMAIL: ${{ secrets.QA_FRONTDESK_EMAIL }}
+          QA_FRONTDESK_PASSWORD: ${{ secrets.QA_FRONTDESK_PASSWORD }}
+          QA_FIREBASE_API_KEY: ${{ secrets.QA_FIREBASE_API_KEY }}
+        run: |
+          missing=""
+          for var in QA_ADMIN_EMAIL QA_ADMIN_PASSWORD QA_FRONTDESK_EMAIL QA_FRONTDESK_PASSWORD QA_FIREBASE_API_KEY; do
+            if [ -z "${!var}" ]; then missing="$missing $var"; fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Missing required GitHub Secrets for Staging P0 E2E Gate:$missing"
+            exit 1
+          fi
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run @p0 suite against staging
+        env:
+          QA_GUEST_BASE_URL: ${{ github.event.inputs.guest_base_url || 'https://stg.sparkinnbohol.com' }}
+          QA_ADMIN_BASE_URL: ${{ github.event.inputs.admin_base_url || 'https://admin-stg.sparkinnbohol.com' }}
+          QA_ADMIN_EMAIL: ${{ secrets.QA_ADMIN_EMAIL }}
+          QA_ADMIN_PASSWORD: ${{ secrets.QA_ADMIN_PASSWORD }}
+          QA_FRONTDESK_EMAIL: ${{ secrets.QA_FRONTDESK_EMAIL }}
+          QA_FRONTDESK_PASSWORD: ${{ secrets.QA_FRONTDESK_PASSWORD }}
+          QA_MEMBER_EMAIL: ${{ secrets.QA_MEMBER_EMAIL }}
+          QA_MEMBER_PASSWORD: ${{ secrets.QA_MEMBER_PASSWORD }}
+          QA_FIREBASE_API_KEY: ${{ secrets.QA_FIREBASE_API_KEY }}
+          QA_TURNSTILE_BYPASS: "true"
+        run: npm run test:e2e:p0
+
+      - name: Guard against silent skip pass
+        if: always()
+        run: |
+          node -e '
+            const fs = require("fs");
+            const p = "e2e/.artifacts/results.json";
+            if (!fs.existsSync(p)) { console.error("Missing results.json"); process.exit(1); }
+            const r = JSON.parse(fs.readFileSync(p, "utf8"));
+            const expected = r?.stats?.expected ?? 0;
+            const unexpected = r?.stats?.unexpected ?? 0;
+            const skipped = r?.stats?.skipped ?? 0;
+            console.log(`E2E P0 Gate stats: expected=${expected}, unexpected=${unexpected}, skipped=${skipped}`);
+            if (expected < 10) { console.error("Too few P0 tests executed (< 10) — failing to prevent silent skip pass."); process.exit(1); }
+            if (unexpected > 0) process.exit(1);
+          '
+
+      - name: Upload Playwright report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-p0-gate-report
+          path: e2e/.artifacts/report
+          retention-days: 7
