@@ -95,20 +95,24 @@ export function requireIdentity(kind: string, identity: Identity | null): Identi
  */
 export async function staffLogin(page: Page, identity: Identity) {
   await page.goto(`${ENV_CONFIG.adminBaseUrl}/login`, { waitUntil: "domcontentloaded" });
-  await page.waitForTimeout(1500);
-  await page.locator('input[type="email"]').fill(identity.email);
+  const emailInput = page.locator('input[type="email"]');
+  await expect(emailInput).toBeVisible({ timeout: 20_000 });
+  await emailInput.fill(identity.email);
   await page.locator("#pwd").fill(identity.password);
   await page.getByRole("button", { name: /sign in/i }).click();
   await page.waitForURL((url) => !/\/login/i.test(url.pathname), { timeout: 45_000 });
-  // The admin app renders the signed-in shell only once the role claim
-  // resolves; a rejected role signs the user straight back out.
-  await page.waitForTimeout(2500);
+  // Wait for the authenticated admin shell (role claim resolved) instead of a blind sleep.
+  await expect(
+    page.locator('[data-testid="brand-wordmark"], nav, main').first()
+  ).toBeVisible({ timeout: 25_000 });
 }
 
 /** Open a path on the ADMIN app by absolute URL. */
 export async function openAdmin(page: Page, path: string) {
   await page.goto(`${ENV_CONFIG.adminBaseUrl}${path}`, { waitUntil: "domcontentloaded" });
-  await page.waitForTimeout(2500);
+  await expect(
+    page.locator('[data-testid="brand-wordmark"], main, h1, h2').first()
+  ).toBeVisible({ timeout: 25_000 });
 }
 
 /** Guest sign-in on the rewards/account surface. */

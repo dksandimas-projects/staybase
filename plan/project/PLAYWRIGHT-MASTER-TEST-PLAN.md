@@ -1,6 +1,6 @@
 # Playwright Master E2E Test Plan
 > Audience: Engineering & QA automation (Playwright suite in `e2e/`)
-> Status: Active master plan (drafted 2026-12-17)
+> Status: Active master plan (updated 2026-12-28)
 > Requires: `CLAUDE.md`, `plan/features/BOOKING-FLOW.md`, `plan/features/BOOKINGS-MANAGEMENT.md`, `plan/features/MRB-DRAWER-HIERARCHY.md`, `plan/features/PROMOTIONS.md`, `plan/features/STORE-GUEST.md`, `plan/features/STORE-MANAGEMENT.md`, `plan/features/BREAKFAST.md`, `plan/features/OTHER-ADD-ONS.md`, `plan/features/INTERCOM-GUEST.md`, `plan/features/INTERCOM-INBOX.md`, `plan/features/INTERCOM-AUDIO-ROUTING.md`, `plan/features/ROOM-MANAGEMENT.md`, `plan/features/RATE-CALENDAR.md`, `plan/features/SETTINGS.md`, `plan/features/NOTIFICATION-CENTER.md`, `plan/features/ADDON-PREP.md`, `plan/features/CORPORATE-INQUIRIES.md`, `plan/features/SPECIAL-REQUESTS.md`, `plan/features/SPARK-REWARDS.md`, `plan/features/ENVIRONMENT-TEST-RESET.md`, `plan/project/QA-SCENARIOS.md`
 
 ---
@@ -32,14 +32,16 @@ This document is the single master plan for end-to-end Playwright coverage acros
 | Spec File | Primary Focus | Current State |
 |---|---|---|
 | `e2e/tests/booking-flow.spec.ts` & `guest-write.spec.ts` | Single-room public booking, lookup, breakfast, add-ons, vouchers, member rate | Existing (expand gaps) |
-| `e2e/tests/promotions.spec.ts` | Full `PRM` campaign engine (windows, stacking, Senior/PWD best-of-two, breakfast quota, walk-in, reschedule, caps) | **New (P0)** |
-| `e2e/tests/mrb-lifecycle.spec.ts` | Full `MRB` lifecycle (`MRB-07`/`08`/`12`/`14`/`16`), stacked drawer, divergent dates, locked cancel scopes | **New (P0)** |
-| `e2e/tests/price-override.spec.ts` | Walk-in/OTA `totalPriceOverride`, discount chain, `getLockedManualNightlyRate` on extend/reschedule/add-room | **New (P0)** |
-| `e2e/tests/checkout-folio.spec.ts` | Unified `CLS-01` check-out modal, `UCO` unpaid threshold (Front Desk vs. Admin), folio roll-up, points & reports | **New (P0)** |
-| `e2e/tests/store-orders.spec.ts` | Full Spark Essentials guest QR flow, `GSD-01` discovery, staff lifecycle, stock symmetry, folio billing, walk-in orders | **New (P0)** |
-| `e2e/tests/ops-calendar-settings.spec.ts` | Timezone boundaries (`Asia/Manila`), guest self-service extend (`EXT-02`/`03`), room blocking/housekeeping, Rate Calendar & Settings propagation | **New (P0/P1)** |
-| `e2e/tests/intercom-pipelines.spec.ts` | Intercom chat & quick requests, QR regen, early check-in, Notification Center, Add-On Prep (`AOP`), corporate inquiry & special requests closed loops | **New (P1)** |
-| `e2e/tests/holds-members-resilience.spec.ts` | In-flow & pending hold expiry, `/my-booking/addons`, Spark Rewards auth & `/members`, `/kitchen` served flow, `/audio`, email resend & error recovery | **New (P1)** |
+| `e2e/tests/booking-edits-and-payments.spec.ts` | Booking Edit, Rate Override & Payment Correction (`BE-01..04`, Front Desk approval workflow, Admin payment correction, denormalized `onsitePayments`) | **Covered (P0)** |
+| `e2e/tests/promotions.spec.ts` & `promotions-matrix.spec.ts` | Full `PRM` campaign engine (storefront, `link_only`, mixed-window, RBAC + real Firestore `usageCap` symmetry, Senior/PWD best-of-two, out-of-window reschedule) | **Covered (P0)** |
+| `e2e/tests/senior-and-corporate.spec.ts` | Senior/PWD discount apply & reject restoration (`PW-BK-07`), Corporate rates & SEC-4 convert-inquiry RBAC (`PW-BK-08` / `PW-COM-07`) | **Covered (P0)** |
+| `e2e/tests/mrb-lifecycle.spec.ts` | Full `MRB` lifecycle (`MRB-07`/`08`/`12`/`14`/`16`), stacked drawer, divergent dates, locked cancel scopes | **Covered (P0)** |
+| `e2e/tests/price-override.spec.ts` | Walk-in/OTA `totalPriceOverride`, discount chain, `getLockedManualNightlyRate` on extend/reschedule/add-room | **Covered (P0)** |
+| `e2e/tests/checkout-folio.spec.ts` | Unified `CLS-01` check-out modal, `UCO` unpaid threshold (Front Desk vs. Admin), folio roll-up, points & reports | **Covered (P0)** |
+| `e2e/tests/store-orders.spec.ts` & `store-folio-lifecycle.spec.ts` | Spark Essentials QR routing, `WALK-IN` guardrails, stock decrement on confirm, idempotent cancel restore, `add-to-bill` folio delivery | **Covered (P0)** |
+| `e2e/tests/ops-calendar-settings.spec.ts` | Bulk room blocks (`PW-OPS-04` + atomic conflict rollback), Settings Environment Testing switches, Rooms/Calendar/Rate Calendar, `/audio` fallback | **Covered / Partial (P0/P1)** |
+| `e2e/tests/intercom-pipelines.spec.ts` | Add-On Prep API auth/validation (`PW-COM-06`), Admin hubs (Intercom, Corporate Inquiries, Kitchen, Members), Notification Center, legal pages | **Partial (P1)** |
+| `e2e/tests/mobile-ux-audit.spec.ts` | `Pixel 5` zero-overflow audit, ≥44px touch targets, interactive `/book` Step 1 → Step 2 mobile touch journey (`@mobile @readonly`) | **Covered (P1)** |
 | `e2e/tests/admin.spec.ts` & `staff-writes.spec.ts` & `tier3-writes.spec.ts` | Admin list/filters, RBAC, refund chain, kitchen list, rewards signup/redemption | Existing (retain) |
 
 ---

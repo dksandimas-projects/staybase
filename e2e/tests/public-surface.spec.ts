@@ -34,7 +34,7 @@ function unexpectedConsoleErrors(errors: string[]): string[] {
   return errors.filter((e) => !KNOWN_CONSOLE_VIOLATIONS.some((re) => re.test(e)));
 }
 
-test.describe("Public guest surface", () => {
+test.describe("Public guest surface @readonly", () => {
   test("OP-02 · the deployed guest bundle carries the shared VERSION constant", async ({ page }) => {
     const res = await page.goto("/", { waitUntil: "domcontentloaded" });
     expect(res?.status()).toBe(200);
@@ -64,7 +64,14 @@ test.describe("Public guest surface", () => {
     expect(found, `the deployed bundle must contain shared/VERSION (${sharedVersion})`).toBe(true);
   });
 
-  test("RO-01 · the rooms page lists every configured room type", async ({ page, watcher }) => {
+  test("RO-01 · the rooms page lists every configured room type", async ({ page, request, watcher }) => {
+    const cfgRes = await request.get("/api/public/hotel-config", { headers: { Accept: "application/json" } });
+    const cfgJson: any = cfgRes.ok() ? await cfgRes.json().catch(() => ({})) : {};
+    const configuredRoomTypes: any[] = Array.isArray(cfgJson?.data?.roomTypes)
+      ? cfgJson.data.roomTypes.filter((rt: any) => rt && rt.isActive !== false)
+      : [];
+    const expectedCount = configuredRoomTypes.length > 0 ? configuredRoomTypes.length : ROOM_LABELS.length;
+
     const res = await page.goto("/rooms", { waitUntil: "domcontentloaded" });
     expect(res?.status()).toBe(200);
     await expect(page).toHaveTitle(/rooms/i);
@@ -80,17 +87,22 @@ test.describe("Public guest surface", () => {
         timeout: 20_000,
         message: "every configured room type must render"
       })
-      .toBeGreaterThanOrEqual(ROOM_LABELS.length);
+      .toBeGreaterThanOrEqual(expectedCount);
 
     const detailButtons = page.getByRole("button", { name: /details/i });
     await expect(detailButtons.first()).toBeVisible();
     expect(
       await detailButtons.count(),
       "one Details action per configured room type"
-    ).toBeGreaterThanOrEqual(ROOM_LABELS.length);
+    ).toBeGreaterThanOrEqual(expectedCount);
+
+    const expectedLabels: string[] =
+      configuredRoomTypes.length > 0
+        ? configuredRoomTypes.map((rt: any) => String(rt.label || rt.name || rt.value)).filter(Boolean)
+        : ROOM_LABELS;
 
     const bodyText = await page.locator("body").innerText();
-    for (const label of ROOM_LABELS) {
+    for (const label of expectedLabels) {
       expect(bodyText, `room type "${label}" must be listed`).toContain(label);
     }
 
