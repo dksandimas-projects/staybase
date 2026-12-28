@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { AlertCircle } from "lucide-react";
 import type { OnsitePayment } from "../context/AdminContext";
-import type { CreateBookingEditRequestInput } from "@spark-inn/shared";
+import { roundToTwoDecimals, type CreateBookingEditRequestInput } from "@spark-inn/shared";
 import { Modal } from "./Modal";
 
 interface PaymentCorrectionModalProps {
@@ -84,6 +84,16 @@ export const PaymentCorrectionModal: React.FC<PaymentCorrectionModalProps> = ({
     }
     if (!reason.trim()) {
       setError("Please enter a reason for this payment correction.");
+      return;
+    }
+
+    const originalAmount = roundToTwoDecimals(Number(payment.amount || 0));
+    const nextAmount = roundToTwoDecimals(parsedAmount);
+    const originalMethod = payment.method || "";
+    const originalRef = payment.transactionReference ? payment.transactionReference.trim() : null;
+    const nextRef = transactionReference.trim() || null;
+    if (nextAmount === originalAmount && method === originalMethod && nextRef === originalRef) {
+      setError("No payment fields were changed. Update at least one field before submitting.");
       return;
     }
 
@@ -183,6 +193,9 @@ export const PaymentCorrectionModal: React.FC<PaymentCorrectionModalProps> = ({
               onChange={(e) => setMethod(e.target.value)}
               className={INPUT_CLS}
             >
+              {payment.method && !paymentMethods.some((pm) => pm.method === payment.method) && (
+                <option value={payment.method}>{payment.method}</option>
+              )}
               {paymentMethods.map((pm) => (
                 <option key={pm.method} value={pm.method}>
                   {pm.label}

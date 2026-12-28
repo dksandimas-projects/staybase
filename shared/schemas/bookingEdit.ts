@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isValidIsoDate } from "../utils/stayRange";
 
 export const BOOKING_EDIT_ALLOWED_STATUSES = [
   "pending",
@@ -20,10 +21,24 @@ export type BookingEditRequestStatus = (typeof BOOKING_EDIT_REQUEST_STATUSES)[nu
 export const BookingEditChangesSchema = z
   .object({
     guestName: z.string().trim().min(1).max(120).optional(),
-    guestEmail: z.string().trim().email().max(160).optional(),
+    guestEmail: z
+      .string()
+      .trim()
+      .email()
+      .max(160)
+      .transform((v) => v.toLowerCase())
+      .optional(),
     guestPhone: z.string().trim().min(1).max(40).optional(),
-    checkIn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-    checkOut: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    checkIn: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .refine((val) => isValidIsoDate(val), "Invalid calendar date.")
+      .optional(),
+    checkOut: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .refine((val) => isValidIsoDate(val), "Invalid calendar date.")
+      .optional(),
     roomId: z.string().trim().min(1).max(64).optional(),
     roomType: z.string().trim().min(1).max(64).optional(),
     numAdults: z.number().int().min(1).max(20).optional(),
@@ -31,7 +46,10 @@ export const BookingEditChangesSchema = z
     extraBedCount: z.number().int().min(0).max(20).optional(),
     totalPriceOverride: z.number().finite().min(0).max(1_000_000).nullable().optional(),
   })
-  .strict();
+  .strict()
+  .refine((obj) => Object.keys(obj).length > 0, {
+    message: "At least one field change is required.",
+  });
 
 export type BookingEditChanges = z.infer<typeof BookingEditChangesSchema>;
 

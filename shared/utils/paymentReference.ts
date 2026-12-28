@@ -22,7 +22,10 @@ export interface PaymentReferenceLookup {
    * awaiting verification) — the helper returns `null` in
    * that case.
    */
-  onsitePayments?: ReadonlyArray<{ transactionReference?: string | null }> | null;
+  onsitePayments?: ReadonlyArray<{
+    transactionReference?: string | null;
+    voided?: boolean | null;
+  }> | null;
 }
 
 /**
@@ -40,6 +43,7 @@ export function getLatestPaymentReference(
   const payments = booking?.onsitePayments;
   if (!Array.isArray(payments) || payments.length === 0) return null;
   for (let i = payments.length - 1; i >= 0; i -= 1) {
+    if (payments[i]?.voided === true) continue;
     const ref = payments[i]?.transactionReference;
     if (typeof ref === "string" && ref.trim().length > 0) return ref;
   }

@@ -353,6 +353,10 @@ export function sameLedgerPayments(
     if (left[i].amount !== right[i].amount) return false;
     if (left[i].recordedAt !== right[i].recordedAt) return false;
     if (left[i].type !== right[i].type) return false;
+    if (Boolean(left[i].voided) !== Boolean(right[i].voided)) return false;
+    if ((left[i].method || "") !== (right[i].method || "")) return false;
+    if ((left[i].transactionReference || null) !== (right[i].transactionReference || null)) return false;
+    if ((left[i].status || null) !== (right[i].status || null)) return false;
   }
   return true;
 }

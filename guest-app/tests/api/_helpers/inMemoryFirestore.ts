@@ -62,6 +62,8 @@ function matchesFilter(doc: DocData, filter: QueryFilter): boolean {
       return Array.isArray(filter.value) && filter.value.map(toComparable).includes(actual);
     case "not-in":
       return Array.isArray(filter.value) && !filter.value.map(toComparable).includes(actual);
+    case "array-contains":
+      return Array.isArray(actual) && actual.map(toComparable).includes(expected);
     default:
       throw new Error(`Unsupported in-memory Firestore operator: ${filter.op}`);
   }
@@ -127,6 +129,9 @@ export function createInMemoryFirestore(seed: InMemoryFirestoreSeed = {}) {
       __kind: "docRef",
       id,
       path,
+      get parent() {
+        return makeCollectionRef(segments.slice(0, -1).join("/"));
+      },
       get: async () => makeDocSnap(path),
       set: async (data: DocData, opts?: { merge?: boolean }) => {
         if (opts?.merge && store.has(path)) {
@@ -231,6 +236,7 @@ export function createInMemoryFirestore(seed: InMemoryFirestoreSeed = {}) {
 
   const db: any = {
     collection: (name: string) => makeCollectionRef(name),
+    doc: (path: string) => makeDocRef(path),
     runTransaction: async <T>(fn: (tx: any) => Promise<T>): Promise<T> => {
       let hasWritten = false;
       const stagedOps: Array<

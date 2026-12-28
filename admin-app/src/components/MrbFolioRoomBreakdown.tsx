@@ -9,11 +9,13 @@ export interface MrbFolioRoomBreakdownProps {
   rooms: Booking[];
   isDivergentDates?: boolean;
   reschedulableStatuses: readonly string[];
+  pendingEditBookingIds?: Set<string>;
   onApplyDiscount: (room: Booking) => void;
   onReverifyDiscount: (room: Booking) => void;
   onJumpToRoomCheckIn?: (room: Booking) => void;
   renderRateBreakdown: (room: Booking) => ReactNode;
   renderRoomRewards?: (room: Booking) => ReactNode;
+  renderRoomPendingEdit?: (room: Booking) => ReactNode;
 }
 
 function formatShortDate(dateStr: string | undefined | null): string {
@@ -29,11 +31,13 @@ export function MrbFolioRoomBreakdown({
   rooms,
   isDivergentDates = false,
   reschedulableStatuses,
+  pendingEditBookingIds,
   onApplyDiscount,
   onReverifyDiscount,
   onJumpToRoomCheckIn,
   renderRateBreakdown,
-  renderRoomRewards
+  renderRoomRewards,
+  renderRoomPendingEdit
 }: MrbFolioRoomBreakdownProps) {
   const [expandedRoomIds, setExpandedRoomIds] = useState<Record<string, boolean>>({});
 
@@ -132,6 +136,14 @@ export function MrbFolioRoomBreakdown({
                       {room.pointsRedeemed} pts
                     </span>
                   )}
+                  {pendingEditBookingIds?.has(room.id) && (
+                    <span
+                      data-testid={`mrb-room-pending-edit-badge-${room.roomNumber}`}
+                      className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800 ring-1 ring-inset ring-amber-300"
+                    >
+                      Pending edit
+                    </span>
+                  )}
                 </div>
 
                 <div className="flex shrink-0 items-center gap-2">
@@ -200,6 +212,8 @@ export function MrbFolioRoomBreakdown({
                       )}
                     </div>
                   </div>
+
+                  {renderRoomPendingEdit ? renderRoomPendingEdit(room) : null}
 
                   {room.rateBreakdown && (
                     <div className="rounded-lg border border-gray-150 bg-gray-50/70 p-3">

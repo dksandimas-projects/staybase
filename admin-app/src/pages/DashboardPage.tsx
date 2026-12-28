@@ -1483,7 +1483,7 @@ export function DashboardPage() {
     // byte-equivalent to pre-FOL-05).
     const scopeExistingPaid = verifyScope
       ? verifyScope.paidAmount
-      : (verifyTarget.onsitePayments?.reduce((s, p) => s + p.amount, 0) || 0);
+      : sumCollectedPayments(verifyTarget.onsitePayments || []);
     const scopeTotal = verifyScope
       ? verifyScope.totalPrice
       : Number(verifyTarget.totalPrice || 0);
@@ -3264,7 +3264,7 @@ export function DashboardPage() {
                   {verifyScope?.isReservation ? "Reservation due" : "Outstanding"}
                 </p>
                 <p className="text-sm font-bold text-gray-900">
-                  {formatPrice(verifyScope?.dueAmount ?? (verifyTarget.totalPrice - (verifyTarget.onsitePayments?.reduce((s, p) => s + p.amount, 0) || 0)))}
+                  {formatPrice(verifyScope?.dueAmount ?? (verifyTarget.totalPrice - sumCollectedPayments(verifyTarget.onsitePayments || [])))}
                 </p>
               </div>
               {/* Per VPM-01 (decision #322): what has already been

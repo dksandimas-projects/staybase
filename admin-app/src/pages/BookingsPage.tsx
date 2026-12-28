@@ -37,6 +37,8 @@ import {
   computeReservationAggregatePaymentStatus,
   getBookingVatBreakdown,
   isPaymentVerified,
+  isUnpaidRefund,
+  sumCollectedPayments,
   requiredExtraBedsFor,
   checkRoomTotalOccupancy,
   normalizeMaxTotalGuests,
@@ -1768,6 +1770,16 @@ export function BookingsPage() {
       ),
     [pendingEditRequests]
   );
+  const pendingEditPaymentPaths = useMemo(
+    () =>
+      new Set(
+        pendingEditRequests
+          .filter((r) => r.kind === "payment-correction")
+          .map((r) => String((r.changes as { paymentPath?: string })?.paymentPath || ""))
+          .filter(Boolean)
+      ),
+    [pendingEditRequests]
+  );
 
   const selectedFolioBookingIds = useMemo(() => {
     if (!selectedBooking?.id) return [];
@@ -1938,6 +1950,7 @@ export function BookingsPage() {
           return {
             id: `${source.key}:${paymentDoc.id}`,
             path: paymentDoc.ref.path,
+            bookingId: data.bookingId ? String(data.bookingId) : undefined,
             type: data.type === "refund" || Number(data.amount || 0) < 0 ? "refund" : "payment",
             amount: Number(data.amount || 0),
             method: String(data.method || ""),
@@ -2763,7 +2776,7 @@ export function BookingsPage() {
       return (a.checkIn || "").localeCompare(b.checkIn || "");
     });
     return rows;
-  }, [bookings, bookingSearch, bookingStatusFilter, bookingQuickView, bDateBasis, bDateFrom, bDateTo, bPayState, bPaymentMethod, bRoom, bRoomType, bSource, bCorp, bDiscount]);
+  }, [bookings, bookingSearch, bookingStatusFilter, bookingQuickView, bDateBasis, bDateFrom, bDateTo, bPayState, bPaymentMethod, bRoom, bRoomType, bSource, bCorp, bDiscount, pendingEditBookingIds]);
 
   // Per MRB-07 (2026-08-02, per decision #159): the main Bookings list
   // shows one row per RESERVATION, with its room stays nested beneath
@@ -3009,7 +3022,7 @@ export function BookingsPage() {
   };
 
   const isBookingPaid = (row: Booking) => {
-    const paid = (row.onsitePayments ?? []).reduce((sum, p) => sum + (p.amount || 0), 0);
+    const paid = sumCollectedPayments(row.onsitePayments ?? []);
     return paid >= row.totalPrice && row.totalPrice > 0;
   };
 
@@ -4138,7 +4151,10 @@ export function BookingsPage() {
       const receiptHotelTimes = resolveHotelTimes(hotelConfig, config, config.locale);
 
       const receiptFolio = getBookingFolio(b);
-      const paymentsTotalForSummary = selectedBookingPayments.reduce((sum, payment) => sum + payment.amount, 0);
+      const activeReceiptPayments = selectedBookingPayments.filter(
+        (payment) => payment.voided !== true && !isUnpaidRefund(payment)
+      );
+      const paymentsTotalForSummary = sumCollectedPayments(selectedBookingPayments);
       const amountDueForSummary = Math.max(0, receiptFolio.grandTotal - paymentsTotalForSummary);
       const amountX = marginR - 5; // Exactly X: 190, matching the Stay card right alignment
 
@@ -4255,7 +4271,7 @@ export function BookingsPage() {
       // timestamp, both of which the header states two centimetres above
       // and the footer repeats again. It now says what the banner's
       // number means instead.
-      const lastPaymentAt = selectedBookingPayments.reduce<number | null>((latest, payment) => {
+      const lastPaymentAt = activeReceiptPayments.reduce<number | null>((latest, payment) => {
         const recorded = payment.recordedAt ? new Date(payment.recordedAt).getTime() : NaN;
         if (!Number.isFinite(recorded)) return latest;
         return latest === null || recorded > latest ? recorded : latest;
@@ -4643,7 +4659,7 @@ export function BookingsPage() {
       drawPdfSectionTitle(pdf, "Payments Collected", marginL, y, brandRgb);
       y += 4.5;
 
-      const payments = selectedBookingPayments;
+      const payments = activeReceiptPayments;
       if (payments.length > 0) {
         pdf.setFontSize(9);
         pdf.setTextColor(80, 80, 80);
@@ -6760,8 +6776,8 @@ export function BookingsPage() {
                       {pendingEditRequests
                         .filter(
                           (req) =>
-                            req.kind === "payment-correction" &&
-                            req.reservationId === selectedReservationContext.reservationId
+                            req.reservationId === selectedReservationContext.reservationId &&
+                            (req.kind === "payment-correction" || req.kind === "booking-edit")
                         )
                         .map((req) => (
                           <PendingBookingEditCard
@@ -6769,14 +6785,40 @@ export function BookingsPage() {
                             request={req}
                             isAdmin={currentUser?.role === "admin"}
                             currentUid={currentUser?.uid || ""}
+                            showRoomBadge={req.kind === "booking-edit"}
                             onApprove={async (input) => {
                               const res = await approveBookingEditRequest(input);
-                              if (res.success) toast.success("Payment correction approved", "Void & replace applied.");
+                              if (res.success) {
+                                if (res.data?.emailQueued === false) {
+                                  toast.info(
+                                    req.kind === "payment-correction"
+                                      ? "Payment correction approved — email failed to send"
+                                      : "Booking edit approved — email failed to send",
+                                    "Changes were saved, but the guest notification email could not be queued. You can resend it from the drawer."
+                                  );
+                                } else {
+                                  toast.success(
+                                    req.kind === "payment-correction"
+                                      ? "Payment correction approved"
+                                      : "Booking edit approved",
+                                    req.kind === "payment-correction"
+                                      ? "Void & replace applied."
+                                      : "Changes applied to booking."
+                                  );
+                                }
+                              }
                               return res;
                             }}
                             onReject={async (input) => {
                               const res = await rejectBookingEditRequest(input);
-                              if (res.success) toast.info("Payment correction rejected", "Request marked rejected.");
+                              if (res.success) {
+                                toast.info(
+                                  req.kind === "payment-correction"
+                                    ? "Payment correction rejected"
+                                    : "Booking edit rejected",
+                                  "Request marked rejected."
+                                );
+                              }
                               return res;
                             }}
                             onWithdraw={async (id) => {
@@ -7000,6 +7042,7 @@ export function BookingsPage() {
                             rooms={selectedReservationContext.rooms}
                             isDivergentDates={Boolean(mrbReservationHeader?.actualDateRange?.isDivergent)}
                             reschedulableStatuses={RESCHEDULABLE_STATUSES}
+                            pendingEditBookingIds={pendingEditBookingIds}
                             onApplyDiscount={(room) => {
                               setSelectedBooking(room);
                               setStaffDiscountType("");
@@ -7127,15 +7170,27 @@ export function BookingsPage() {
                                       <span className={`font-bold ${pay.voided ? "line-through text-gray-400" : pay.type === "refund" ? "text-red-600" : "text-green-700"}`}>
                                         {pay.amount >= 0 ? "+" : ""}{formatPrice(pay.amount)}
                                       </span>
-                                      {pay.type !== "refund" && pay.amount > 0 && !pay.voided && pay.path && (BOOKING_EDIT_ALLOWED_STATUSES as readonly string[]).includes(selectedBooking.status) && (
-                                        <button
-                                          type="button"
-                                          onClick={() => setPaymentCorrectionTarget(pay)}
-                                          className="min-h-[32px] rounded border border-gray-250 bg-white px-2 text-[10px] font-semibold text-gray-700 hover:bg-gray-50"
-                                        >
-                                          {currentUser?.role === "admin" ? "Correct" : "Request correction"}
-                                        </button>
-                                      )}
+                                      {(() => {
+                                        if (pay.type === "refund" || pay.amount <= 0 || pay.voided || !pay.path) return null;
+                                        const attrRoom = pay.bookingId
+                                          ? selectedReservationContext.rooms.find((r) => r.id === pay.bookingId)
+                                          : null;
+                                        const canCorrect = attrRoom
+                                          ? (BOOKING_EDIT_ALLOWED_STATUSES as readonly string[]).includes(attrRoom.status)
+                                          : selectedReservationContext.rooms.some((r) =>
+                                              (BOOKING_EDIT_ALLOWED_STATUSES as readonly string[]).includes(r.status)
+                                            );
+                                        if (!canCorrect) return null;
+                                        return (
+                                          <button
+                                            type="button"
+                                            onClick={() => setPaymentCorrectionTarget(pay)}
+                                            className="min-h-[32px] rounded border border-gray-250 bg-white px-2 text-[10px] font-semibold text-gray-700 hover:bg-gray-50"
+                                          >
+                                            {currentUser?.role === "admin" ? "Correct" : "Request correction"}
+                                          </button>
+                                        );
+                                      })()}
                                     </div>
                                   </div>
                                 ))}
@@ -8637,6 +8692,58 @@ export function BookingsPage() {
 
             {/* Early Check-In Request Panel */}
             <BookingDrawerSectionPanel section="overview" activeSection={effectiveRoomSection} primary>
+            {!selectedReservationContext &&
+              pendingEditRequests
+                .filter((req) => req.bookingId === selectedBooking.id)
+                .map((req) => (
+                  <div key={`overview-pending-${req.id}`} className="mb-3">
+                    <PendingBookingEditCard
+                      request={req}
+                      isAdmin={currentUser?.role === "admin"}
+                      currentUid={currentUser?.uid || ""}
+                      onApprove={async (input) => {
+                        const res = await approveBookingEditRequest(input);
+                        if (res.success) {
+                          if (res.data?.emailQueued === false) {
+                            toast.info(
+                              req.kind === "payment-correction"
+                                ? "Payment correction approved — email failed to send"
+                                : "Booking edit approved — email failed to send",
+                              "Changes were saved, but the guest notification email could not be queued. You can resend it from the drawer."
+                            );
+                          } else {
+                            toast.success(
+                              req.kind === "payment-correction"
+                                ? "Payment correction approved"
+                                : "Booking edit approved",
+                              req.kind === "payment-correction"
+                                ? "Void & replace applied."
+                                : "Changes applied to booking."
+                            );
+                          }
+                        }
+                        return res;
+                      }}
+                      onReject={async (input) => {
+                        const res = await rejectBookingEditRequest(input);
+                        if (res.success) {
+                          toast.info(
+                            req.kind === "payment-correction"
+                              ? "Payment correction rejected"
+                              : "Booking edit rejected",
+                            "Request marked rejected."
+                          );
+                        }
+                        return res;
+                      }}
+                      onWithdraw={async (id) => {
+                        const res = await withdrawBookingEditRequest(id);
+                        if (res.success) toast.info("Edit request withdrawn", "Request cancelled.");
+                        return res;
+                      }}
+                    />
+                  </div>
+                ))}
             {!selectedBooking.earlyCheckIn
               && currentUser?.role === "admin"
               && ["payment-confirmed", "confirmed"].includes(selectedBooking.status) && (
@@ -9172,7 +9279,16 @@ export function BookingsPage() {
                     showRoomBadge={Boolean(selectedReservationContext)}
                     onApprove={async (input) => {
                       const res = await approveBookingEditRequest(input);
-                      if (res.success) toast.success("Booking edit approved", "Changes applied to booking.");
+                      if (res.success) {
+                        if (res.data?.emailQueued === false) {
+                          toast.info(
+                            "Booking edit approved — email failed to send",
+                            "Changes were saved, but the guest notification email could not be queued. You can resend it from the drawer."
+                          );
+                        } else {
+                          toast.success("Booking edit approved", "Changes applied to booking.");
+                        }
+                      }
                       return res;
                     }}
                     onReject={async (input) => {
@@ -11566,6 +11682,7 @@ export function BookingsPage() {
         open={showEditBookingModal && Boolean(selectedBooking)}
         booking={selectedBooking}
         rooms={rooms}
+        roomTypes={roomTypes}
         roomTypeLabels={roomTypeLabels}
         isAdmin={currentUser?.role === "admin"}
         hasPendingEdit={selectedBooking ? pendingEditBookingIds.has(selectedBooking.id) : false}
@@ -11574,7 +11691,14 @@ export function BookingsPage() {
           const res = await createBookingEditRequest(payload);
           if (res.success) {
             if (res.data?.appliedImmediately) {
-              toast.success("Booking updated", "Edit applied immediately.");
+              if (res.data?.emailQueued === false) {
+                toast.info(
+                  "Booking updated — email failed to send",
+                  "Changes were saved, but the guest notification email could not be queued. You can resend it from the drawer."
+                );
+              } else {
+                toast.success("Booking updated", "Edit applied immediately.");
+              }
             } else {
               toast.success("Edit request submitted", "Awaiting admin approval.");
             }
@@ -11585,12 +11709,23 @@ export function BookingsPage() {
 
       <PaymentCorrectionModal
         open={Boolean(paymentCorrectionTarget && selectedBooking)}
-        bookingId={selectedBooking?.id || ""}
-        bookingRef={selectedBooking?.bookingRef || ""}
+        bookingId={paymentCorrectionTarget?.bookingId || selectedBooking?.id || ""}
+        bookingRef={
+          (paymentCorrectionTarget?.bookingId &&
+            bookings.find((b) => b.id === paymentCorrectionTarget.bookingId)?.bookingRef) ||
+          selectedBooking?.bookingRef ||
+          ""
+        }
         payment={paymentCorrectionTarget}
         paymentMethods={onsitePaymentMethodOptions}
         isAdmin={currentUser?.role === "admin"}
-        hasPendingEdit={selectedBooking ? pendingEditBookingIds.has(selectedBooking.id) : false}
+        hasPendingEdit={Boolean(
+          (paymentCorrectionTarget?.bookingId &&
+            pendingEditBookingIds.has(paymentCorrectionTarget.bookingId)) ||
+            (selectedBooking && pendingEditBookingIds.has(selectedBooking.id)) ||
+            (paymentCorrectionTarget?.path &&
+              pendingEditPaymentPaths.has(paymentCorrectionTarget.path))
+        )}
         onClose={() => setPaymentCorrectionTarget(null)}
         onSubmit={async (payload) => {
           const res = await createBookingEditRequest(payload);

@@ -58,6 +58,7 @@ service cloud.firestore {
         "bookings.update",
         "bookings.edit-approved",
         "bookings.payment-corrected",
+        "bookings.edit-rejected",
         "rooms.create",
         "rooms.update",
         "rooms.delete",

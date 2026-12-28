@@ -1,9 +1,12 @@
 import { describe, it, expect } from "vitest";
 import {
+  AUDIT_ACTIONS,
+  BookingEditChangesSchema,
   CreateBookingEditRequestSchema,
   ApproveBookingEditRequestSchema,
   RejectBookingEditRequestSchema,
   WithdrawBookingEditRequestSchema,
+  getLatestPaymentReference,
   sumLedgerEntryAmounts,
   sumCollectedPayments,
   onsitePaymentEvent,
@@ -171,5 +174,43 @@ describe("Milestone D (#11) — Booking Edit & Payment Correction", () => {
       { skipApprovedIfInHistoryIds: new Set(["req-1"]) }
     );
     expect(dedupedApproved.map((e) => e.kind)).toEqual(["booking-edit-requested"]);
+  });
+
+  it("rejects invalid calendar dates, empty changes, and lowercases guestEmail", () => {
+    expect(BookingEditChangesSchema.safeParse({}).success).toBe(false);
+    expect(BookingEditChangesSchema.safeParse({ checkIn: "2026-02-31" }).success).toBe(false);
+    expect(BookingEditChangesSchema.safeParse({ checkOut: "2026-04-31" }).success).toBe(false);
+
+    const parsedEmail = BookingEditChangesSchema.safeParse({
+      guestEmail: "  Jane.Doe@Example.COM ",
+    });
+    expect(parsedEmail.success).toBe(true);
+    if (parsedEmail.success) {
+      expect(parsedEmail.data.guestEmail).toBe("jane.doe@example.com");
+    }
+  });
+
+  it("skips voided payments in getLatestPaymentReference", () => {
+    expect(
+      getLatestPaymentReference({
+        onsitePayments: [
+          { transactionReference: "ACTIVE-REF", voided: false },
+          { transactionReference: "VOIDED-REF", voided: true },
+        ],
+      })
+    ).toBe("ACTIVE-REF");
+
+    expect(
+      getLatestPaymentReference({
+        onsitePayments: [
+          { transactionReference: "VOIDED-REF", voided: true },
+          { transactionReference: null, voided: false },
+        ],
+      })
+    ).toBeNull();
+  });
+
+  it("includes bookings.edit-rejected in AUDIT_ACTIONS", () => {
+    expect(AUDIT_ACTIONS).toContain("bookings.edit-rejected");
   });
 });
