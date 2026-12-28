@@ -32,7 +32,8 @@ This document is the single master plan for end-to-end Playwright coverage acros
 | Spec File | Primary Focus | Current State |
 |---|---|---|
 | `e2e/tests/booking-flow.spec.ts` & `guest-write.spec.ts` | Single-room public booking, lookup, breakfast, add-ons, vouchers, member rate | Existing (expand gaps) |
-| `e2e/tests/booking-edits-and-payments.spec.ts` | Booking Edit, Rate Override & Payment Correction (`BE-01..04`, Front Desk approval workflow, Admin payment correction, denormalized `onsitePayments`) | **Covered (P0)** |
+| `e2e/tests/booking-edits-and-payments.spec.ts` & `ui-booking-edit-and-intercom.spec.ts` | Booking Edit & Payment Correction API + live `BookingEditModal` UI (`BE-01..04`, `UI-BE-01`) and dual-context real-time Guest ↔ Admin Intercom round-trip (`UI-IC-01`) | **Covered (P0)** |
+| `e2e/tests/reports-reconciliation.spec.ts` | Browser-driven `/reports` reconciliation (`RPT-E2E-01`: 2-room MRB non-inflation, cancelled-booking revenue exclusion, `AdminContext` `onSnapshot` hydration) | **Covered (P0)** |
 | `e2e/tests/promotions.spec.ts` & `promotions-matrix.spec.ts` | Full `PRM` campaign engine (storefront, `link_only`, mixed-window, RBAC + real Firestore `usageCap` symmetry, Senior/PWD best-of-two, out-of-window reschedule) | **Covered (P0)** |
 | `e2e/tests/senior-and-corporate.spec.ts` | Senior/PWD discount apply & reject restoration (`PW-BK-07`), Corporate rates & SEC-4 convert-inquiry RBAC (`PW-BK-08` / `PW-COM-07`) | **Covered (P0)** |
 | `e2e/tests/mrb-lifecycle.spec.ts` | Full `MRB` lifecycle (`MRB-07`/`08`/`12`/`14`/`16`), stacked drawer, divergent dates, locked cancel scopes | **Covered (P0)** |
