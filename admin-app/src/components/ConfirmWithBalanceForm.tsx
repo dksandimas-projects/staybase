@@ -18,6 +18,7 @@
 
 import { useMemo, useState } from "react";
 import { AlertCircle, Info, ShieldCheck } from "lucide-react";
+import { sumCollectedPayments } from "@spark-inn/shared";
 import { Modal } from "./Modal";
 import { useAdmin } from "../context/AdminContext";
 import { useToast } from "./Toast";
@@ -45,7 +46,7 @@ interface ConfirmWithBalanceFormProps {
     bookingRef: string;
     guestName: string;
     totalPrice: number;
-    onsitePayments?: Array<{ amount: number }>;
+    onsitePayments?: Array<{ amount: number; type?: string | null; status?: string | null; voided?: boolean | null }>;
   };
   /**
    * Per VPM-01 (decision #322): the money ALREADY COLLECTED for
@@ -222,7 +223,7 @@ export function ConfirmWithBalanceForm({
               {formatPrice(
                 typeof collectedAmount === "number"
                   ? collectedAmount
-                  : (booking.onsitePayments || []).reduce((sum, p) => sum + (p.amount || 0), 0)
+                  : sumCollectedPayments(booking.onsitePayments || [])
               )}
             </p>
           </div>

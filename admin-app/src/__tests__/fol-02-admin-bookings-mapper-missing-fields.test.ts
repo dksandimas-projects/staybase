@@ -260,7 +260,7 @@ describe("FOL-02 — admin bookings mapper hydrates the full Booking contract", 
         "utf8"
       );
       expect(bookingsPageSrc).toMatch(
-        /\(row\.onsitePayments\s*\?\?\s*\[\]\)\.reduce\(\(sum,\s*p\)\s*=>\s*sum\s*\+\s*\(p\.amount\s*\|\|\s*0\)/
+        /sumCollectedPayments\(row\.onsitePayments\s*\?\?\s*\[\]\)/
       );
     });
 

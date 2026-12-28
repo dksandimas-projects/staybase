@@ -1,13 +1,23 @@
 import React, { useEffect, useRef, useState } from "react";
 import { AlertCircle } from "lucide-react";
 import type { Booking, Room } from "../context/AdminContext";
-import { BOOKING_EDIT_ALLOWED_STATUSES, type CreateBookingEditRequestInput } from "@spark-inn/shared";
+import {
+  BOOKING_EDIT_ALLOWED_STATUSES,
+  applyRoomTypeDefaults,
+  checkRoomTotalOccupancy,
+  requiredExtraBedsFor,
+  roundToTwoDecimals,
+  type BookingEditChanges,
+  type CreateBookingEditRequestInput,
+  type RoomTypeEntry,
+} from "@spark-inn/shared";
 import { Modal } from "./Modal";
 
 interface BookingEditModalProps {
   open: boolean;
   booking: Booking | null;
   rooms: Room[];
+  roomTypes?: RoomTypeEntry[];
   roomTypeLabels: Record<string, string>;
   isAdmin: boolean;
   hasPendingEdit: boolean;
@@ -31,6 +41,7 @@ export const BookingEditModal: React.FC<BookingEditModalProps> = ({
   open,
   booking,
   rooms,
+  roomTypes,
   roomTypeLabels,
   isAdmin,
   hasPendingEdit,
@@ -87,7 +98,26 @@ export const BookingEditModal: React.FC<BookingEditModalProps> = ({
 
   const isStatusEditable = (BOOKING_EDIT_ALLOWED_STATUSES as readonly string[]).includes(booking.status);
   const activeRooms = rooms.filter((r) => r.isActive !== false || r.id === booking.roomId);
+  const hasCurrentRoomOption = Boolean(booking.roomId && activeRooms.some((r) => r.id === booking.roomId));
   const selectedRoom = activeRooms.find((r) => r.id === roomId);
+  const effectiveRoomTypeKey = selectedRoom?.type || booking.roomType;
+  const rawRoomType = roomTypes?.find((rt) => rt.value === effectiveRoomTypeKey);
+  const selectedRoomTypeEntry = rawRoomType ? applyRoomTypeDefaults(rawRoomType) : null;
+  const occupancyTotalCheck = selectedRoomTypeEntry
+    ? checkRoomTotalOccupancy({
+        numAdults,
+        numChildren,
+        maxTotalGuests: selectedRoomTypeEntry.maxTotalGuests,
+      })
+    : null;
+  const occupancyOverflow = selectedRoomTypeEntry
+    ? requiredExtraBedsFor({
+        numAdults,
+        numChildren,
+        maxCapacity: Math.max(0, Number(selectedRoomTypeEntry.maxCapacity) || 0),
+        maxChildren: Math.max(0, Number(selectedRoomTypeEntry.maxChildren) || 0),
+      })
+    : null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -115,6 +145,75 @@ export const BookingEditModal: React.FC<BookingEditModalProps> = ({
       return;
     }
 
+    if (selectedRoomTypeEntry) {
+      if (occupancyTotalCheck?.exceedsTotalCap) {
+        setError(
+          `Exceeds the room type's maximum of ${occupancyTotalCheck.maxTotalGuests} total guest(s) per room.`
+        );
+        return;
+      }
+      const maxExtraBeds = Math.max(0, Number(selectedRoomTypeEntry.maxExtraBeds) || 0);
+      if (extraBedCount > maxExtraBeds) {
+        setError(`This room type allows at most ${maxExtraBeds} extra person(s).`);
+        return;
+      }
+      if (occupancyOverflow && occupancyOverflow.requiredExtraBeds > extraBedCount) {
+        setError(
+          `Occupancy requires ${occupancyOverflow.requiredExtraBeds} extra person(s) for this room type.`
+        );
+        return;
+      }
+    }
+
+    const initialAdults = Number.isFinite(Number(booking.numAdults))
+      ? Number(booking.numAdults)
+      : Math.max(1, Number(booking.numGuests) || 1);
+    const initialChildren = Math.max(0, Number(booking.numChildren) || 0);
+    const initialExtraBeds = Math.max(0, Number(booking.extraBedCount) || 0);
+    const initialPrice = roundToTwoDecimals(Number(booking.totalPrice || 0));
+    const nextPrice = roundToTwoDecimals(parsedPrice);
+    const nextName = guestName.trim();
+    const nextEmail = guestEmail.trim().toLowerCase();
+    const nextPhone = guestPhone.trim();
+
+    const changes: BookingEditChanges = {};
+    if (nextName !== (booking.guestName || "").trim()) {
+      changes.guestName = nextName;
+    }
+    if (nextEmail !== (booking.guestEmail || "").trim().toLowerCase()) {
+      changes.guestEmail = nextEmail;
+    }
+    if (nextPhone !== (booking.guestPhone || "").trim()) {
+      changes.guestPhone = nextPhone;
+    }
+    if (checkIn !== toYmd(booking.checkIn)) {
+      changes.checkIn = checkIn;
+    }
+    if (checkOut !== toYmd(booking.checkOut)) {
+      changes.checkOut = checkOut;
+    }
+    if (roomId && roomId !== (booking.roomId || "")) {
+      changes.roomId = roomId;
+      changes.roomType = selectedRoom?.type || booking.roomType;
+    }
+    if (numAdults !== initialAdults) {
+      changes.numAdults = numAdults;
+    }
+    if (numChildren !== initialChildren) {
+      changes.numChildren = numChildren;
+    }
+    if (extraBedCount !== initialExtraBeds) {
+      changes.extraBedCount = extraBedCount;
+    }
+    if (nextPrice !== initialPrice) {
+      changes.totalPriceOverride = nextPrice;
+    }
+
+    if (Object.keys(changes).length === 0) {
+      setError("No fields were changed. Update at least one field before submitting.");
+      return;
+    }
+
     setSubmitting(true);
     try {
       const res = await onSubmit({
@@ -123,19 +222,7 @@ export const BookingEditModal: React.FC<BookingEditModalProps> = ({
         reason: reason.trim(),
         applyImmediately: isAdmin ? applyImmediately : false,
         notifyGuest: isAdmin && applyImmediately ? notifyGuest : false,
-        changes: {
-          guestName: guestName.trim(),
-          guestEmail: guestEmail.trim(),
-          guestPhone: guestPhone.trim(),
-          checkIn,
-          checkOut,
-          roomId,
-          roomType: selectedRoom?.type || booking.roomType,
-          numAdults,
-          numChildren,
-          extraBedCount,
-          totalPriceOverride: parsedPrice,
-        },
+        changes,
       });
       if (!res.success) {
         setError(res.error || "Failed to submit booking edit.");
@@ -256,6 +343,11 @@ export const BookingEditModal: React.FC<BookingEditModalProps> = ({
               onChange={(e) => setRoomId(e.target.value)}
               className={INPUT_CLS}
             >
+              {booking.roomId && !hasCurrentRoomOption && (
+                <option value={booking.roomId}>
+                  Room {booking.roomNumber || booking.roomId} · {roomTypeLabels[booking.roomType] || booking.roomType} (current)
+                </option>
+              )}
               {activeRooms.map((r) => (
                 <option key={r.id} value={r.id}>
                   Room {r.roomNumber} · {roomTypeLabels[r.type] || r.type}
@@ -264,40 +356,52 @@ export const BookingEditModal: React.FC<BookingEditModalProps> = ({
             </select>
           </label>
 
-          <div className="grid grid-cols-3 gap-3">
-            <label className={LABEL_CLS}>
-              Adults
-              <input
-                type="number"
-                min={1}
-                max={20}
-                value={numAdults}
-                onChange={(e) => setNumAdults(Math.max(1, Number(e.target.value) || 1))}
-                className={INPUT_CLS}
-              />
-            </label>
-            <label className={LABEL_CLS}>
-              Children
-              <input
-                type="number"
-                min={0}
-                max={20}
-                value={numChildren}
-                onChange={(e) => setNumChildren(Math.max(0, Number(e.target.value) || 0))}
-                className={INPUT_CLS}
-              />
-            </label>
-            <label className={LABEL_CLS}>
-              Extra Beds
-              <input
-                type="number"
-                min={0}
-                max={20}
-                value={extraBedCount}
-                onChange={(e) => setExtraBedCount(Math.max(0, Number(e.target.value) || 0))}
-                className={INPUT_CLS}
-              />
-            </label>
+          <div className="space-y-1">
+            <div className="grid grid-cols-3 gap-3">
+              <label className={LABEL_CLS}>
+                Adults
+                <input
+                  type="number"
+                  min={1}
+                  max={20}
+                  value={numAdults}
+                  onChange={(e) => setNumAdults(Math.max(1, Number(e.target.value) || 1))}
+                  className={INPUT_CLS}
+                />
+              </label>
+              <label className={LABEL_CLS}>
+                Children
+                <input
+                  type="number"
+                  min={0}
+                  max={20}
+                  value={numChildren}
+                  onChange={(e) => setNumChildren(Math.max(0, Number(e.target.value) || 0))}
+                  className={INPUT_CLS}
+                />
+              </label>
+              <label className={LABEL_CLS}>
+                Extra Beds
+                <input
+                  type="number"
+                  min={0}
+                  max={selectedRoomTypeEntry ? Math.max(0, Number(selectedRoomTypeEntry.maxExtraBeds) || 0) : 20}
+                  value={extraBedCount}
+                  onChange={(e) => setExtraBedCount(Math.max(0, Number(e.target.value) || 0))}
+                  className={INPUT_CLS}
+                />
+              </label>
+            </div>
+            {selectedRoomTypeEntry && (
+              <p className="text-[11px] text-gray-500">
+                Room cap: base {selectedRoomTypeEntry.maxCapacity} adults, {selectedRoomTypeEntry.maxChildren} children, up to{" "}
+                {selectedRoomTypeEntry.maxExtraBeds} extra person(s)
+                {selectedRoomTypeEntry.maxTotalGuests != null
+                  ? `, max ${selectedRoomTypeEntry.maxTotalGuests} total guests`
+                  : ""}
+                .
+              </p>
+            )}
           </div>
 
           <div className="space-y-1">

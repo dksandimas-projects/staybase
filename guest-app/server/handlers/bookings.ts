@@ -11310,12 +11310,16 @@ export async function handleAddPayment(req: any, res: any) {
         ? sumAttributedLedgerEntryAmounts(
           paymentsSnapshot.docs.map((docSnap: any) => ({
             amount: docSnap.data()?.amount,
-            bookingId: docSnap.data()?.bookingId
+            bookingId: docSnap.data()?.bookingId,
+            voided: docSnap.data()?.voided === true
           })),
           bookingId
         )
         : sumLedgerEntryAmounts(
-          paymentsSnapshot.docs.map((docSnap: any) => ({ amount: docSnap.data()?.amount }))
+          paymentsSnapshot.docs.map((docSnap: any) => ({
+            amount: docSnap.data()?.amount,
+            voided: docSnap.data()?.voided === true
+          }))
         );
       bookingUpdates.paidAmount = computeNextBookingPaidAmount({
         currentPaidAmount: (bookingData as any).paidAmount,
@@ -12838,12 +12842,16 @@ export async function handleVerifyAndRecordPayment(req: any, res: any) {
         ? sumAttributedLedgerEntryAmounts(
           paymentsSnapshot.docs.map((docSnap: any) => ({
             amount: docSnap.data()?.amount,
-            bookingId: docSnap.data()?.bookingId
+            bookingId: docSnap.data()?.bookingId,
+            voided: docSnap.data()?.voided === true
           })),
           bookingId
         )
         : sumLedgerEntryAmounts(
-          paymentsSnapshot.docs.map((docSnap: any) => ({ amount: docSnap.data()?.amount }))
+          paymentsSnapshot.docs.map((docSnap: any) => ({
+            amount: docSnap.data()?.amount,
+            voided: docSnap.data()?.voided === true
+          }))
         );
       bookingUpdates.paidAmount = computeNextBookingPaidAmount({
         currentPaidAmount: (data as any).paidAmount,

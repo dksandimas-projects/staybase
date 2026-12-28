@@ -166,6 +166,8 @@ export interface FolioPersistedPayment {
   status?: string | null;
   /** `refund` for a refund entry; omitted (or `payment`) for a payment. */
   type?: string | null;
+  /** Voided payment entries (via Payment Correction) are excluded from folio totals. */
+  voided?: boolean | null;
 }
 export type FolioPersistedPayments = FolioPersistedPayment[];
 
@@ -407,6 +409,8 @@ export interface FolioReservationPayment {
   status?: string | null;
   /** `refund` for a refund entry; omitted (or `payment`) for a payment. */
   type?: string | null;
+  /** Voided payment entries (via Payment Correction) are excluded from folio totals. */
+  voided?: boolean | null;
 }
 
 /**

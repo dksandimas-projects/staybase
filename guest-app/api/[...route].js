@@ -149102,77 +149102,6 @@ var init_booking = __esm({
   }
 });
 
-// ../shared/schemas/bookingEdit.ts
-var BOOKING_EDIT_ALLOWED_STATUSES, BOOKING_EDIT_REQUEST_STATUSES, BookingEditChangesSchema, PaymentCorrectionChangesSchema, CreateBookingEditRequestSchema, WithdrawBookingEditRequestSchema, ApproveBookingEditRequestSchema, RejectBookingEditRequestSchema;
-var init_bookingEdit = __esm({
-  "../shared/schemas/bookingEdit.ts"() {
-    "use strict";
-    init_zod();
-    BOOKING_EDIT_ALLOWED_STATUSES = [
-      "pending",
-      "payment-uploaded",
-      "payment-confirmed",
-      "confirmed",
-      "checked-in"
-    ];
-    BOOKING_EDIT_REQUEST_STATUSES = [
-      "pending",
-      "approved",
-      "rejected",
-      "withdrawn"
-    ];
-    BookingEditChangesSchema = external_exports.object({
-      guestName: external_exports.string().trim().min(1).max(120).optional(),
-      guestEmail: external_exports.string().trim().email().max(160).optional(),
-      guestPhone: external_exports.string().trim().min(1).max(40).optional(),
-      checkIn: external_exports.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-      checkOut: external_exports.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-      roomId: external_exports.string().trim().min(1).max(64).optional(),
-      roomType: external_exports.string().trim().min(1).max(64).optional(),
-      numAdults: external_exports.number().int().min(1).max(20).optional(),
-      numChildren: external_exports.number().int().min(0).max(20).optional(),
-      extraBedCount: external_exports.number().int().min(0).max(20).optional(),
-      totalPriceOverride: external_exports.number().finite().min(0).max(1e6).nullable().optional()
-    }).strict();
-    PaymentCorrectionChangesSchema = external_exports.object({
-      paymentId: external_exports.string().trim().min(1).max(128),
-      paymentPath: external_exports.string().trim().regex(/^(reservations|bookings)\/[^/]+\/payments\/[^/]+$/),
-      amount: external_exports.number().finite().positive().max(1e6),
-      method: external_exports.string().trim().min(1).max(64),
-      transactionReference: external_exports.string().trim().max(128).nullable().optional()
-    }).strict();
-    CreateBookingEditRequestSchema = external_exports.discriminatedUnion("kind", [
-      external_exports.object({
-        kind: external_exports.literal("booking-edit"),
-        bookingId: external_exports.string().trim().min(1).max(64),
-        reason: external_exports.string().trim().min(1, "Reason is required").max(500),
-        applyImmediately: external_exports.boolean().optional().default(false),
-        notifyGuest: external_exports.boolean().optional().default(false),
-        changes: BookingEditChangesSchema
-      }).strict(),
-      external_exports.object({
-        kind: external_exports.literal("payment-correction"),
-        bookingId: external_exports.string().trim().min(1).max(64),
-        reason: external_exports.string().trim().min(1, "Reason is required").max(500),
-        applyImmediately: external_exports.boolean().optional().default(false),
-        notifyGuest: external_exports.boolean().optional().default(false),
-        changes: PaymentCorrectionChangesSchema
-      }).strict()
-    ]);
-    WithdrawBookingEditRequestSchema = external_exports.object({
-      requestId: external_exports.string().trim().min(1).max(128)
-    }).strict();
-    ApproveBookingEditRequestSchema = external_exports.object({
-      requestId: external_exports.string().trim().min(1).max(128),
-      notifyGuest: external_exports.boolean().optional().default(false)
-    }).strict();
-    RejectBookingEditRequestSchema = external_exports.object({
-      requestId: external_exports.string().trim().min(1).max(128),
-      rejectionReason: external_exports.string().trim().min(1, "Rejection reason is required").max(500)
-    }).strict();
-  }
-});
-
 // ../shared/utils/stayRange.ts
 function isValidIsoDate(value) {
   if (typeof value !== "string" || !ISO_DATE_PATTERN.test(value)) return false;
@@ -149315,6 +149244,80 @@ var init_stayRange = __esm({
     DEFAULT_BOOKING_HORIZON_DAYS = 365;
     MIN_MAX_STAY_NIGHTS = 1;
     MAX_MAX_STAY_NIGHTS = DEFAULT_BOOKING_HORIZON_DAYS;
+  }
+});
+
+// ../shared/schemas/bookingEdit.ts
+var BOOKING_EDIT_ALLOWED_STATUSES, BOOKING_EDIT_REQUEST_STATUSES, BookingEditChangesSchema, PaymentCorrectionChangesSchema, CreateBookingEditRequestSchema, WithdrawBookingEditRequestSchema, ApproveBookingEditRequestSchema, RejectBookingEditRequestSchema;
+var init_bookingEdit = __esm({
+  "../shared/schemas/bookingEdit.ts"() {
+    "use strict";
+    init_zod();
+    init_stayRange();
+    BOOKING_EDIT_ALLOWED_STATUSES = [
+      "pending",
+      "payment-uploaded",
+      "payment-confirmed",
+      "confirmed",
+      "checked-in"
+    ];
+    BOOKING_EDIT_REQUEST_STATUSES = [
+      "pending",
+      "approved",
+      "rejected",
+      "withdrawn"
+    ];
+    BookingEditChangesSchema = external_exports.object({
+      guestName: external_exports.string().trim().min(1).max(120).optional(),
+      guestEmail: external_exports.string().trim().email().max(160).transform((v6) => v6.toLowerCase()).optional(),
+      guestPhone: external_exports.string().trim().min(1).max(40).optional(),
+      checkIn: external_exports.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((val) => isValidIsoDate(val), "Invalid calendar date.").optional(),
+      checkOut: external_exports.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((val) => isValidIsoDate(val), "Invalid calendar date.").optional(),
+      roomId: external_exports.string().trim().min(1).max(64).optional(),
+      roomType: external_exports.string().trim().min(1).max(64).optional(),
+      numAdults: external_exports.number().int().min(1).max(20).optional(),
+      numChildren: external_exports.number().int().min(0).max(20).optional(),
+      extraBedCount: external_exports.number().int().min(0).max(20).optional(),
+      totalPriceOverride: external_exports.number().finite().min(0).max(1e6).nullable().optional()
+    }).strict().refine((obj) => Object.keys(obj).length > 0, {
+      message: "At least one field change is required."
+    });
+    PaymentCorrectionChangesSchema = external_exports.object({
+      paymentId: external_exports.string().trim().min(1).max(128),
+      paymentPath: external_exports.string().trim().regex(/^(reservations|bookings)\/[^/]+\/payments\/[^/]+$/),
+      amount: external_exports.number().finite().positive().max(1e6),
+      method: external_exports.string().trim().min(1).max(64),
+      transactionReference: external_exports.string().trim().max(128).nullable().optional()
+    }).strict();
+    CreateBookingEditRequestSchema = external_exports.discriminatedUnion("kind", [
+      external_exports.object({
+        kind: external_exports.literal("booking-edit"),
+        bookingId: external_exports.string().trim().min(1).max(64),
+        reason: external_exports.string().trim().min(1, "Reason is required").max(500),
+        applyImmediately: external_exports.boolean().optional().default(false),
+        notifyGuest: external_exports.boolean().optional().default(false),
+        changes: BookingEditChangesSchema
+      }).strict(),
+      external_exports.object({
+        kind: external_exports.literal("payment-correction"),
+        bookingId: external_exports.string().trim().min(1).max(64),
+        reason: external_exports.string().trim().min(1, "Reason is required").max(500),
+        applyImmediately: external_exports.boolean().optional().default(false),
+        notifyGuest: external_exports.boolean().optional().default(false),
+        changes: PaymentCorrectionChangesSchema
+      }).strict()
+    ]);
+    WithdrawBookingEditRequestSchema = external_exports.object({
+      requestId: external_exports.string().trim().min(1).max(128)
+    }).strict();
+    ApproveBookingEditRequestSchema = external_exports.object({
+      requestId: external_exports.string().trim().min(1).max(128),
+      notifyGuest: external_exports.boolean().optional().default(false)
+    }).strict();
+    RejectBookingEditRequestSchema = external_exports.object({
+      requestId: external_exports.string().trim().min(1).max(128),
+      rejectionReason: external_exports.string().trim().min(1, "Rejection reason is required").max(500)
+    }).strict();
   }
 });
 
@@ -149713,6 +149716,7 @@ var init_audit = __esm({
       "bookings.update",
       "bookings.edit-approved",
       "bookings.payment-corrected",
+      "bookings.edit-rejected",
       // rooms.*
       "rooms.create",
       "rooms.update",
@@ -151364,6 +151368,7 @@ function getLatestPaymentReference(booking) {
   const payments = booking?.onsitePayments;
   if (!Array.isArray(payments) || payments.length === 0) return null;
   for (let i2 = payments.length - 1; i2 >= 0; i2 -= 1) {
+    if (payments[i2]?.voided === true) continue;
     const ref = payments[i2]?.transactionReference;
     if (typeof ref === "string" && ref.trim().length > 0) return ref;
   }
@@ -241665,11 +241670,15 @@ async function handleAddPayment(req, res) {
       const legacyCollectedAmount = bookingReservationId.length > 0 ? sumAttributedLedgerEntryAmounts(
         paymentsSnapshot.docs.map((docSnap) => ({
           amount: docSnap.data()?.amount,
-          bookingId: docSnap.data()?.bookingId
+          bookingId: docSnap.data()?.bookingId,
+          voided: docSnap.data()?.voided === true
         })),
         bookingId
       ) : sumLedgerEntryAmounts(
-        paymentsSnapshot.docs.map((docSnap) => ({ amount: docSnap.data()?.amount }))
+        paymentsSnapshot.docs.map((docSnap) => ({
+          amount: docSnap.data()?.amount,
+          voided: docSnap.data()?.voided === true
+        }))
       );
       bookingUpdates.paidAmount = computeNextBookingPaidAmount({
         currentPaidAmount: bookingData.paidAmount,
@@ -242488,11 +242497,15 @@ async function handleVerifyAndRecordPayment(req, res) {
       const legacyCollectedAmount = bookingReservationId.length > 0 ? sumAttributedLedgerEntryAmounts(
         paymentsSnapshot.docs.map((docSnap) => ({
           amount: docSnap.data()?.amount,
-          bookingId: docSnap.data()?.bookingId
+          bookingId: docSnap.data()?.bookingId,
+          voided: docSnap.data()?.voided === true
         })),
         bookingId
       ) : sumLedgerEntryAmounts(
-        paymentsSnapshot.docs.map((docSnap) => ({ amount: docSnap.data()?.amount }))
+        paymentsSnapshot.docs.map((docSnap) => ({
+          amount: docSnap.data()?.amount,
+          voided: docSnap.data()?.voided === true
+        }))
       );
       bookingUpdates.paidAmount = computeNextBookingPaidAmount({
         currentPaidAmount: data.paidAmount,
@@ -245446,6 +245459,23 @@ init_firebase_admin();
 init_shared();
 init_staffNames2();
 init_email();
+function toDateOrNull3(value) {
+  if (!value) return null;
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
+  if (typeof value.toDate === "function") {
+    const d = value.toDate();
+    return d instanceof Date && !Number.isNaN(d.getTime()) ? d : null;
+  }
+  if (typeof value === "object" && typeof value.seconds === "number") {
+    const d = new Date(value.seconds * 1e3);
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+  if (typeof value === "string" || typeof value === "number") {
+    const d = new Date(value);
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+  return null;
+}
 function toYmd(value) {
   if (!value) return "";
   if (typeof value === "string") {
@@ -245454,13 +245484,8 @@ function toYmd(value) {
     const parsed = new Date(trimmed);
     return Number.isNaN(parsed.getTime()) ? "" : parsed.toISOString().slice(0, 10);
   }
-  if (typeof value.toDate === "function") {
-    return value.toDate().toISOString().slice(0, 10);
-  }
-  if (value instanceof Date) {
-    return value.toISOString().slice(0, 10);
-  }
-  return "";
+  const d = toDateOrNull3(value);
+  return d ? d.toISOString().slice(0, 10) : "";
 }
 function parseYmdToDate(ymd) {
   return /* @__PURE__ */ new Date(`${ymd}T00:00:00.000Z`);
@@ -245481,6 +245506,175 @@ function getStaffInfo(req) {
     role: staff.role === "admin" ? "admin" : "front-desk",
     email: String(staff.email || "")
   };
+}
+function splitGuestName(fullName) {
+  const parts = fullName.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return { firstName: "", lastName: "" };
+  if (parts.length === 1) return { firstName: parts[0], lastName: parts[0] };
+  return {
+    firstName: parts.slice(0, -1).join(" "),
+    lastName: parts[parts.length - 1]
+  };
+}
+function computeChangedSnapshotKeys(before, after) {
+  const keys = [
+    "guestName",
+    "guestEmail",
+    "guestPhone",
+    "checkIn",
+    "checkOut",
+    "roomId",
+    "roomNumber",
+    "roomType",
+    "numAdults",
+    "numChildren",
+    "extraBedCount",
+    "totalPrice"
+  ];
+  return keys.filter((key) => before[key] !== after[key]);
+}
+function hasLiveBreakfastSelections(selections) {
+  if (!selections || typeof selections !== "object") return false;
+  return Object.values(selections).some(
+    (entry) => Boolean(entry && (entry.removedAt === null || entry.removedAt === void 0) && entry.mealId)
+  );
+}
+function hasLiveOtherAddOnSelections(selections) {
+  if (!selections || typeof selections !== "object") return false;
+  return Object.values(selections).some(
+    (list) => Array.isArray(list) && list.some((entry) => Boolean(entry && (entry.removedAt === null || entry.removedAt === void 0)))
+  );
+}
+function buildManualOverrideBreakdownAndAllocation(params) {
+  const totalPrice = roundToTwoDecimals(Math.max(0, params.totalPrice));
+  const breakfastTotal = roundToTwoDecimals(Math.max(0, params.breakfastTotal));
+  const otherAddOnTotal = roundToTwoDecimals(Math.max(0, params.otherAddOnTotal));
+  const effectiveRoomSubtotal = roundToTwoDecimals(Math.max(0, totalPrice - breakfastTotal));
+  const overrideDeduction = breakfastTotal > totalPrice ? roundToTwoDecimals(breakfastTotal - totalPrice) : 0;
+  const nightlyRate = params.nights > 0 ? roundToTwoDecimals(effectiveRoomSubtotal / params.nights) : 0;
+  const rateBreakdown = {
+    roomSubtotal: effectiveRoomSubtotal,
+    roomLines: [
+      {
+        source: "manual",
+        label: "Manual rate override",
+        startDate: params.checkIn,
+        endDate: params.checkOut,
+        nights: params.nights,
+        nightlyRate,
+        subtotal: effectiveRoomSubtotal
+      }
+    ],
+    addOns: breakfastTotal > 0 ? [{ label: "Breakfast add-on", amount: breakfastTotal }] : [],
+    deductions: overrideDeduction > 0 ? [{ label: "Manual rate override adjustment", amount: overrideDeduction }] : [],
+    finalTotal: totalPrice
+  };
+  const wholeBill = roundToTwoDecimals(totalPrice + otherAddOnTotal);
+  const revenueAllocation = assertBookingRevenueAllocationInvariant(
+    {
+      roomNet: effectiveRoomSubtotal,
+      breakfastNet: breakfastTotal,
+      addOnNet: otherAddOnTotal,
+      deductionNet: overrideDeduction,
+      totalNet: wholeBill
+    },
+    wholeBill
+  );
+  const originalTotalPrice = roundToTwoDecimals(effectiveRoomSubtotal + breakfastTotal);
+  return {
+    ratePerNight: nightlyRate,
+    rateBreakdown,
+    originalTotalPrice,
+    revenueAllocation
+  };
+}
+function sumAggregateReservationAllocation(allocations) {
+  let roomNet = 0;
+  let breakfastNet = 0;
+  let addOnNet = 0;
+  let deductionNet = 0;
+  let totalNet = 0;
+  for (const alloc of allocations) {
+    if (!alloc || typeof alloc !== "object") continue;
+    roomNet += Number(alloc.roomNet) || 0;
+    breakfastNet += Number(alloc.breakfastNet) || 0;
+    addOnNet += Number(alloc.addOnNet) || 0;
+    deductionNet += Number(alloc.deductionNet) || 0;
+    totalNet += Number(alloc.totalNet) || 0;
+  }
+  return {
+    roomNet: roundToTwoDecimals(roomNet),
+    breakfastNet: roundToTwoDecimals(breakfastNet),
+    addOnNet: roundToTwoDecimals(addOnNet),
+    deductionNet: roundToTwoDecimals(deductionNet),
+    totalNet: roundToTwoDecimals(totalNet)
+  };
+}
+function normalizeEmail(value) {
+  if (value === void 0) return void 0;
+  return value.trim().toLowerCase();
+}
+function parsePaymentEntries(snap) {
+  if (!snap) return [];
+  return snap.docs.map((docSnap) => {
+    const d = docSnap.data() || {};
+    return {
+      amount: Number(d.amount || 0),
+      type: typeof d.type === "string" ? d.type : void 0,
+      status: typeof d.status === "string" ? d.status : void 0,
+      voided: d.voided === true,
+      bookingId: typeof d.bookingId === "string" ? d.bookingId : void 0
+    };
+  });
+}
+async function readLedgerForBookingInTx(transaction, bookingId, reservationId) {
+  const reads = [
+    transaction.get(adminDb.collection("bookings").doc(bookingId).collection("payments")),
+    transaction.get(adminDb.collection("bookings").doc(bookingId).collection("refunds"))
+  ];
+  if (reservationId) {
+    reads.push(
+      transaction.get(adminDb.collection("reservations").doc(reservationId).collection("payments")),
+      transaction.get(adminDb.collection("reservations").doc(reservationId).collection("refunds"))
+    );
+  }
+  const results = await Promise.all(reads);
+  return {
+    bookingPayments: parsePaymentEntries(results[0]),
+    bookingRefunds: parsePaymentEntries(results[1]),
+    reservationPayments: parsePaymentEntries(results[2]),
+    reservationRefunds: parsePaymentEntries(results[3])
+  };
+}
+function resolvePaidSeedFromLedger(ledger, bookingId, reservationId) {
+  const legacySum = sumCollectedPayments([...ledger.bookingPayments, ...ledger.bookingRefunds]);
+  if (!reservationId) return roundToTwoDecimals(legacySum);
+  const resEntries = [...ledger.reservationPayments, ...ledger.reservationRefunds].filter(
+    (entry) => String(entry.bookingId || "").trim() === bookingId
+  );
+  const resSum = sumCollectedPayments(resEntries);
+  return roundToTwoDecimals(legacySum + resSum);
+}
+function computeNextPaidAmountAfterCorrection(params) {
+  const { bookingData, bookingId, reservationId, amountDelta, ledger } = params;
+  const rawPaid = bookingData.paidAmount;
+  if (typeof rawPaid === "number" && Number.isFinite(rawPaid)) {
+    return roundToTwoDecimals(Math.max(0, rawPaid + amountDelta));
+  }
+  if (!ledger) {
+    return roundToTwoDecimals(Math.max(0, amountDelta));
+  }
+  const legacyBase = reservationId ? sumAttributedLedgerEntryAmounts(
+    [...ledger.reservationPayments, ...ledger.reservationRefunds],
+    bookingId
+  ) + sumLedgerEntryAmounts([...ledger.bookingPayments, ...ledger.bookingRefunds]) : sumLedgerEntryAmounts([...ledger.bookingPayments, ...ledger.bookingRefunds]);
+  return roundToTwoDecimals(Math.max(0, legacyBase + amountDelta));
+}
+function isLingeringCheckedIn(other, targetCheckIn, todayKey) {
+  if (String(other.status || "") !== "checked-in") return false;
+  const otherCheckOut = toYmd(other.checkOut);
+  if (!otherCheckOut) return false;
+  return otherCheckOut <= targetCheckIn && (otherCheckOut < todayKey || otherCheckOut === todayKey && targetCheckIn === todayKey);
 }
 async function handleCreateBookingEditRequest(req, res) {
   const staff = getStaffInfo(req);
@@ -245506,7 +245700,6 @@ async function handleCreateBookingEditRequest(req, res) {
     const requestRef = adminDb.collection("bookingEditRequests").doc();
     const now = /* @__PURE__ */ new Date();
     const nowTs = Timestamp.fromDate(now);
-    const todayKey = now.toISOString().slice(0, 10);
     let resultPayload = {
       requestId: requestRef.id,
       status: data.applyImmediately ? "approved" : "pending",
@@ -245514,10 +245707,18 @@ async function handleCreateBookingEditRequest(req, res) {
     };
     await adminDb.runTransaction(async (transaction) => {
       const bookingRef2 = adminDb.collection("bookings").doc(data.bookingId);
-      const bookingSnap = await transaction.get(bookingRef2);
+      const [bookingSnap, hotelConfigSnap] = await Promise.all([
+        transaction.get(bookingRef2),
+        transaction.get(adminDb.collection("settings").doc("hotelConfig"))
+      ]);
       if (!bookingSnap.exists) {
         throw new BookingValidationError("Booking not found.", 404);
       }
+      const hotelConfig = hotelConfigSnap.data() || {};
+      const timezone = String(hotelConfig.timezone || "Asia/Manila");
+      const todayKey = getDateKeyInTimezone(timezone);
+      const maxStayNights = resolveMaxStayNights(hotelConfig.maxStayNights);
+      const roomTypesArr = Array.isArray(hotelConfig.roomTypes) ? hotelConfig.roomTypes : [];
       const booking = bookingSnap.data() || {};
       const status = String(booking.status || "");
       if (!BOOKING_EDIT_ALLOWED_STATUSES.includes(status)) {
@@ -245535,18 +245736,37 @@ async function handleCreateBookingEditRequest(req, res) {
         );
       }
       const reservationId = typeof booking.reservationId === "string" && booking.reservationId ? booking.reservationId : null;
-      let preReadPaymentRef = null;
-      let preReadPaymentSnap = null;
-      let preReadAttributedBookingRef = null;
-      let preReadAttributedBookingSnap = null;
+      let pcPaymentRef = null;
+      let pcPaymentSnap = null;
+      let pcTargetBookingId = data.bookingId;
+      let pcTargetBookingRef = bookingRef2;
+      let pcTargetBookingSnap = bookingSnap;
+      let pcLedgerForPaidAmount = null;
       if (data.kind === "payment-correction") {
         const paymentChanges = data.changes;
-        preReadPaymentRef = adminDb.doc(paymentChanges.paymentPath);
-        preReadPaymentSnap = await transaction.get(preReadPaymentRef);
-        const attrBookingId = preReadPaymentSnap.exists ? String((preReadPaymentSnap.data() || {}).bookingId || "").trim() : "";
-        if (attrBookingId && attrBookingId !== data.bookingId) {
-          preReadAttributedBookingRef = adminDb.collection("bookings").doc(attrBookingId);
-          preReadAttributedBookingSnap = await transaction.get(preReadAttributedBookingRef);
+        const pendingPaymentQuery = adminDb.collection("bookingEditRequests").where("status", "==", "pending").where("changes.paymentPath", "==", paymentChanges.paymentPath).limit(1);
+        const pendingPaymentSnap = await transaction.get(pendingPaymentQuery);
+        if (!pendingPaymentSnap.empty) {
+          throw new BookingValidationError(
+            "This payment already has a pending correction request. Withdraw or resolve it first.",
+            409
+          );
+        }
+        pcPaymentRef = adminDb.doc(paymentChanges.paymentPath);
+        pcPaymentSnap = await transaction.get(pcPaymentRef);
+        const attrId = pcPaymentSnap.exists ? String((pcPaymentSnap.data() || {}).bookingId || "").trim() : "";
+        if (attrId && attrId !== data.bookingId) {
+          pcTargetBookingId = attrId;
+          pcTargetBookingRef = adminDb.collection("bookings").doc(attrId);
+          pcTargetBookingSnap = await transaction.get(pcTargetBookingRef);
+        }
+        const preTargetData = pcTargetBookingSnap.exists ? pcTargetBookingSnap.data() || {} : booking;
+        if (data.applyImmediately && (typeof preTargetData.paidAmount !== "number" || !Number.isFinite(preTargetData.paidAmount))) {
+          pcLedgerForPaidAmount = await readLedgerForBookingInTx(
+            transaction,
+            pcTargetBookingId,
+            reservationId
+          );
         }
       }
       if (data.kind === "booking-edit") {
@@ -245555,20 +245775,43 @@ async function handleCreateBookingEditRequest(req, res) {
         const currentCheckOut = toYmd(booking.checkOut);
         const targetCheckIn = changes2.checkIn ?? currentCheckIn;
         const targetCheckOut = changes2.checkOut ?? currentCheckOut;
+        if (!isValidIsoDate(targetCheckIn) || !isValidIsoDate(targetCheckOut)) {
+          throw new BookingValidationError("Invalid stay date.", 400);
+        }
         const targetNights = countNights(targetCheckIn, targetCheckOut);
         if (targetNights < 1) {
           throw new BookingValidationError("Check-out date must be after check-in date.", 400);
         }
+        if (targetNights > maxStayNights) {
+          throw new BookingValidationError(
+            `Stay cannot exceed ${maxStayNights} nights.`,
+            400
+          );
+        }
         const currentRoomId = String(booking.roomId || "");
         const targetRoomId = changes2.roomId ?? currentRoomId;
-        const roomOrDatesChanged = targetRoomId !== currentRoomId || targetCheckIn !== currentCheckIn || targetCheckOut !== currentCheckOut;
+        const datesChanged = targetCheckIn !== currentCheckIn || targetCheckOut !== currentCheckOut;
+        const roomChanged = targetRoomId !== currentRoomId;
+        const roomOrDatesChanged = roomChanged || datesChanged;
+        const currentAdults = Number.isFinite(Number(booking.numAdults)) ? Math.floor(Number(booking.numAdults)) : Math.max(1, Math.floor(Number(booking.numGuests) || 1));
+        const currentChildren = Math.max(0, Math.floor(Number(booking.numChildren) || 0));
+        const currentExtraBeds = Math.max(0, Math.floor(Number(booking.extraBedCount) || 0));
+        const nextAdults = changes2.numAdults ?? currentAdults;
+        const nextChildren = changes2.numChildren ?? currentChildren;
+        const nextExtraBeds = changes2.extraBedCount ?? currentExtraBeds;
+        const occupancyChanged = nextAdults !== currentAdults || nextChildren !== currentChildren || nextExtraBeds !== currentExtraBeds;
         let targetRoomNumber = String(booking.roomNumber || "");
         let targetRoomType = changes2.roomType ?? String(booking.roomType || "");
         let targetRoomSnap = null;
         let overlapSnap = null;
         let blockSnap = null;
+        let staffHoldConflict = false;
+        let extraBedOverlapSnap = null;
         let reservationSnap = null;
         let resChildrenSnap = null;
+        let paidAmountLedger = null;
+        const checkInDate = parseYmdToDate(targetCheckIn);
+        const checkOutDate = parseYmdToDate(targetCheckOut);
         if (roomOrDatesChanged) {
           targetRoomSnap = await transaction.get(adminDb.collection("rooms").doc(targetRoomId));
           if (!targetRoomSnap.exists) {
@@ -245577,6 +245820,14 @@ async function handleCreateBookingEditRequest(req, res) {
           const targetRoom = targetRoomSnap.data() || {};
           if (targetRoom.isActive === false) {
             throw new BookingValidationError("Target room is inactive.", 400);
+          }
+          if (targetRoom.status === "blocked") {
+            const blockedFrom = toYmd(targetRoom.blockedFrom);
+            const blockedTo = toYmd(targetRoom.blockedTo);
+            const windowActive = blockedFrom && blockedTo ? datesOverlap2(targetCheckIn, targetCheckOut, blockedFrom, blockedTo) : true;
+            if (windowActive) {
+              throw new BookingValidationError("Target room is blocked for those dates.", 409);
+            }
           }
           targetRoomNumber = String(targetRoom.roomNumber || targetRoomNumber);
           if (!changes2.roomType && targetRoom.type) {
@@ -245588,6 +245839,17 @@ async function handleCreateBookingEditRequest(req, res) {
           blockSnap = await transaction.get(
             adminDb.collection("roomBlocks").where("roomId", "==", targetRoomId).where("status", "==", "active")
           );
+          staffHoldConflict = await hasActiveStaffInventoryHoldConflict(
+            transaction,
+            targetRoomId,
+            checkInDate,
+            checkOutDate
+          );
+        }
+        if (nextExtraBeds > 0 && (roomOrDatesChanged || nextExtraBeds !== currentExtraBeds)) {
+          extraBedOverlapSnap = await transaction.get(
+            adminDb.collection("bookings").where("status", "in", BOOKING_OCCUPYING_STATUSES)
+          );
         }
         if (reservationId) {
           reservationSnap = await transaction.get(
@@ -245597,15 +245859,100 @@ async function handleCreateBookingEditRequest(req, res) {
             adminDb.collection("bookings").where("reservationId", "==", reservationId)
           );
         }
+        const rawPaidAmount = Number(booking.paidAmount);
+        const needsLedgerForDates = data.applyImmediately && datesChanged && (!Number.isFinite(rawPaidAmount) || rawPaidAmount <= 0);
+        if (needsLedgerForDates) {
+          paidAmountLedger = await readLedgerForBookingInTx(transaction, data.bookingId, reservationId);
+        }
+        if (roomOrDatesChanged || occupancyChanged) {
+          const rawTypeEntry = roomTypesArr.find((entry) => entry && entry.value === targetRoomType);
+          if (rawTypeEntry) {
+            const typeEntry = applyRoomTypeDefaults(rawTypeEntry);
+            const totalCapCheck = checkRoomTotalOccupancy({
+              numAdults: nextAdults,
+              numChildren: nextChildren,
+              maxTotalGuests: typeEntry.maxTotalGuests
+            });
+            if (totalCapCheck.exceedsTotalCap) {
+              throw new BookingValidationError(
+                `Exceeds the room type's maximum of ${totalCapCheck.maxTotalGuests} total guest(s) per room.`,
+                400
+              );
+            }
+            const maxExtraBeds = Math.max(0, Number(typeEntry.maxExtraBeds) || 0);
+            if (nextExtraBeds > maxExtraBeds) {
+              throw new BookingValidationError(
+                `This room type allows at most ${maxExtraBeds} extra person(s).`,
+                400
+              );
+            }
+            const overflow = requiredExtraBedsFor({
+              numAdults: nextAdults,
+              numChildren: nextChildren,
+              maxCapacity: Math.max(0, Number(typeEntry.maxCapacity) || 0),
+              maxChildren: Math.max(0, Number(typeEntry.maxChildren) || 0)
+            });
+            if (overflow.requiredExtraBeds > nextExtraBeds) {
+              throw new BookingValidationError(
+                `Occupancy requires ${overflow.requiredExtraBeds} extra person(s) for this room type (currently ${nextExtraBeds}).`,
+                400
+              );
+            }
+          }
+        }
+        if (extraBedOverlapSnap) {
+          const inventoryBookings = extraBedOverlapSnap.docs.map((d) => {
+            const docData = d.data() || {};
+            return {
+              id: d.id,
+              status: docData.status,
+              holdExpiresAt: docData.holdExpiresAt,
+              checkIn: toDateOrNull3(docData.checkIn),
+              checkOut: toDateOrNull3(docData.checkOut),
+              extraBedCount: docData.extraBedCount
+            };
+          });
+          const inUse = countExtraBedsInUse(
+            inventoryBookings,
+            checkInDate,
+            checkOutDate,
+            data.bookingId,
+            now
+          );
+          const invCheck = checkExtraBedInventory(
+            Math.max(0, Number(hotelConfig.extraBedInventory) || 0),
+            inUse,
+            nextExtraBeds
+          );
+          if (!invCheck.ok) {
+            throw new BookingValidationError(
+              `Not enough extra persons: ${inUse} already booked across overlapping stays + ${nextExtraBeds} requested exceeds inventory (${hotelConfig.extraBedInventory}).`,
+              409
+            );
+          }
+        }
+        const expiredHoldRetirements = [];
         if (roomOrDatesChanged && overlapSnap && blockSnap) {
           for (const docSnap of overlapSnap.docs) {
             if (docSnap.id === data.bookingId) continue;
             const other = docSnap.data() || {};
             const oStart = toYmd(other.checkIn);
             const oEnd = toYmd(other.checkOut);
+            if (!isBookingOccupyingRoom({ status: other.status, holdExpiresAt: other.holdExpiresAt }, now)) {
+              if (oStart && oEnd && datesOverlap2(targetCheckIn, targetCheckOut, oStart, oEnd)) {
+                expiredHoldRetirements.push(docSnap.ref);
+              }
+              continue;
+            }
             if (oStart && oEnd && datesOverlap2(targetCheckIn, targetCheckOut, oStart, oEnd)) {
               throw new BookingValidationError(
                 "Target room already has a conflicting booking in that date range.",
+                409
+              );
+            }
+            if (isLingeringCheckedIn(other, targetCheckIn, todayKey)) {
+              throw new BookingValidationError(
+                "Target room is not ready because the previous guest has not checked out yet.",
                 409
               );
             }
@@ -245621,18 +245968,39 @@ async function handleCreateBookingEditRequest(req, res) {
               );
             }
           }
+          if (staffHoldConflict) {
+            throw new BookingValidationError(
+              "Target room is temporarily held for a front-desk booking.",
+              409
+            );
+          }
         }
+        const effectivePaidAmount = Number.isFinite(rawPaidAmount) && rawPaidAmount > 0 ? rawPaidAmount : paidAmountLedger ? resolvePaidSeedFromLedger(paidAmountLedger, data.bookingId, reservationId) : 0;
+        const redatedBreakfast = datesChanged ? redateBreakfastSelections({
+          mode: "reschedule",
+          window: { checkIn: targetCheckIn, checkOut: targetCheckOut },
+          today: todayKey,
+          selections: booking.breakfastSelections || {},
+          paidAmount: effectivePaidAmount
+        }) : null;
+        const redatedOtherAddOns = datesChanged ? redateOtherAddOnSelections({
+          mode: "reschedule",
+          window: { checkIn: targetCheckIn, checkOut: targetCheckOut },
+          today: todayKey,
+          selections: booking.otherAddOnSelections || {},
+          paidAmount: effectivePaidAmount
+        }) : null;
         const currentTotalPrice = roundToTwoDecimals(Number(booking.totalPrice || 0));
-        const nextTotalPrice = changes2.totalPriceOverride !== void 0 && changes2.totalPriceOverride !== null ? roundToTwoDecimals(changes2.totalPriceOverride) : currentTotalPrice;
-        const currentAdults = Number.isFinite(Number(booking.numAdults)) ? Math.floor(Number(booking.numAdults)) : Math.max(1, Math.floor(Number(booking.numGuests) || 1));
-        const currentChildren = Math.max(0, Math.floor(Number(booking.numChildren) || 0));
-        const currentExtraBeds = Math.max(0, Math.floor(Number(booking.extraBedCount) || 0));
-        const nextAdults = changes2.numAdults ?? currentAdults;
-        const nextChildren = changes2.numChildren ?? currentChildren;
-        const nextExtraBeds = changes2.extraBedCount ?? currentExtraBeds;
+        let nextTotalPrice = changes2.totalPriceOverride !== void 0 && changes2.totalPriceOverride !== null ? roundToTwoDecimals(changes2.totalPriceOverride) : currentTotalPrice;
+        if (datesChanged && redatedBreakfast && (changes2.totalPriceOverride === void 0 || changes2.totalPriceOverride === null)) {
+          const oldBreakfastTotal = Math.max(0, Number(booking.breakfastTotal) || 0);
+          const breakfastDrop = Math.max(0, roundToTwoDecimals(oldBreakfastTotal - redatedBreakfast.total));
+          nextTotalPrice = roundToTwoDecimals(Math.max(0, currentTotalPrice - breakfastDrop));
+        }
+        const normalizedChangesEmail = normalizeEmail(changes2.guestEmail);
         const beforeSnapshot = {
           guestName: String(booking.guestName || ""),
-          guestEmail: String(booking.guestEmail || ""),
+          guestEmail: String(booking.guestEmail || "").trim().toLowerCase(),
           guestPhone: String(booking.guestPhone || ""),
           checkIn: currentCheckIn,
           checkOut: currentCheckOut,
@@ -245646,7 +246014,7 @@ async function handleCreateBookingEditRequest(req, res) {
         };
         const afterSnapshot = {
           guestName: changes2.guestName ?? beforeSnapshot.guestName,
-          guestEmail: changes2.guestEmail ?? beforeSnapshot.guestEmail,
+          guestEmail: normalizedChangesEmail ?? beforeSnapshot.guestEmail,
           guestPhone: changes2.guestPhone ?? beforeSnapshot.guestPhone,
           checkIn: targetCheckIn,
           checkOut: targetCheckOut,
@@ -245657,6 +246025,14 @@ async function handleCreateBookingEditRequest(req, res) {
           numChildren: nextChildren,
           extraBedCount: nextExtraBeds,
           totalPrice: nextTotalPrice
+        };
+        const changedFields = computeChangedSnapshotKeys(beforeSnapshot, afterSnapshot);
+        if (changedFields.length === 0) {
+          throw new BookingValidationError("No fields were changed.", 400);
+        }
+        const normalizedChangesPayload = {
+          ...changes2,
+          ...normalizedChangesEmail !== void 0 ? { guestEmail: normalizedChangesEmail } : {}
         };
         const priceDelta = roundToTwoDecimals(nextTotalPrice - currentTotalPrice);
         const requestDoc2 = {
@@ -245671,7 +246047,7 @@ async function handleCreateBookingEditRequest(req, res) {
           reason: data.reason,
           before: beforeSnapshot,
           after: afterSnapshot,
-          changes: changes2,
+          changes: normalizedChangesPayload,
           priceDelta,
           requestedBy: staff.uid,
           requestedByName: staffName,
@@ -245685,7 +246061,16 @@ async function handleCreateBookingEditRequest(req, res) {
           updatedAt: nowTs
         };
         if (data.applyImmediately) {
-          const datesChanged = targetCheckIn !== currentCheckIn || targetCheckOut !== currentCheckOut;
+          for (const holdRef of expiredHoldRetirements) {
+            transaction.update(holdRef, {
+              status: "cancelled",
+              cancellationReason: EXPIRED_HOLD_CANCELLATION_REASON,
+              cancelledBy: "system",
+              cancellationSource: "system",
+              cancelledAt: nowTs,
+              updatedAt: nowTs
+            });
+          }
           const bookingUpdate = {
             guestName: afterSnapshot.guestName,
             guestEmail: afterSnapshot.guestEmail,
@@ -245713,31 +246098,129 @@ async function handleCreateBookingEditRequest(req, res) {
               approvedAt: now.toISOString()
             })
           };
-          if (datesChanged) {
-            bookingUpdate.checkIn = Timestamp.fromDate(parseYmdToDate(targetCheckIn));
-            bookingUpdate.checkOut = Timestamp.fromDate(parseYmdToDate(targetCheckOut));
+          const guestNameChanged = afterSnapshot.guestName !== beforeSnapshot.guestName;
+          const guestEmailChanged = afterSnapshot.guestEmail !== beforeSnapshot.guestEmail;
+          const guestPhoneChanged = afterSnapshot.guestPhone !== beforeSnapshot.guestPhone;
+          if (guestNameChanged || guestEmailChanged || guestPhoneChanged) {
+            const existingDetails = booking.guestDetails && typeof booking.guestDetails === "object" ? { ...booking.guestDetails } : {};
+            if (guestNameChanged) {
+              const split = splitGuestName(afterSnapshot.guestName || "");
+              existingDetails.firstName = split.firstName;
+              existingDetails.lastName = split.lastName;
+            }
+            if (guestEmailChanged) {
+              existingDetails.email = afterSnapshot.guestEmail;
+            }
+            if (guestPhoneChanged) {
+              existingDetails.phone = afterSnapshot.guestPhone;
+            }
+            bookingUpdate.guestDetails = existingDetails;
+          }
+          const nextBreakfastTotal = datesChanged && redatedBreakfast ? redatedBreakfast.total : Math.max(0, Number(booking.breakfastTotal) || 0);
+          const nextOtherAddOnTotal = datesChanged && redatedOtherAddOns ? redatedOtherAddOns.total : Math.max(0, Number(booking.otherAddOnTotal) || 0);
+          let rebuiltAccounting = null;
+          if (nextTotalPrice !== currentTotalPrice || roomOrDatesChanged || nextExtraBeds !== currentExtraBeds) {
+            rebuiltAccounting = buildManualOverrideBreakdownAndAllocation({
+              checkIn: targetCheckIn,
+              checkOut: targetCheckOut,
+              nights: targetNights,
+              totalPrice: nextTotalPrice,
+              breakfastTotal: nextBreakfastTotal,
+              otherAddOnTotal: nextOtherAddOnTotal
+            });
+            bookingUpdate.ratePerNight = rebuiltAccounting.ratePerNight;
+            bookingUpdate.rateBreakdown = rebuiltAccounting.rateBreakdown;
+            bookingUpdate.originalTotalPrice = rebuiltAccounting.originalTotalPrice;
+            bookingUpdate.revenueAllocation = rebuiltAccounting.revenueAllocation;
+          }
+          if (datesChanged && redatedBreakfast && redatedOtherAddOns) {
+            bookingUpdate.checkIn = Timestamp.fromDate(checkInDate);
+            bookingUpdate.checkOut = Timestamp.fromDate(checkOutDate);
             bookingUpdate.numNights = targetNights;
-            const paidAmount = Math.max(0, Number(booking.paidAmount || 0));
-            const redatedBreakfast = redateBreakfastSelections({
-              mode: "reschedule",
-              window: { checkIn: targetCheckIn, checkOut: targetCheckOut },
-              today: todayKey,
-              selections: booking.breakfastSelections || {},
-              paidAmount
-            });
-            const redatedOtherAddOns = redateOtherAddOnSelections({
-              mode: "reschedule",
-              window: { checkIn: targetCheckIn, checkOut: targetCheckOut },
-              today: todayKey,
-              selections: booking.otherAddOnSelections || {},
-              paidAmount
-            });
             bookingUpdate.breakfastSelections = redatedBreakfast.selections;
             bookingUpdate.breakfastTotal = redatedBreakfast.total;
-            bookingUpdate.hasAnyBreakfast = redatedBreakfast.total > 0;
+            bookingUpdate.hasAnyBreakfast = hasLiveBreakfastSelections(redatedBreakfast.selections);
             bookingUpdate.otherAddOnSelections = redatedOtherAddOns.selections;
             bookingUpdate.otherAddOnTotal = redatedOtherAddOns.total;
-            bookingUpdate.hasAnyOtherAddOns = redatedOtherAddOns.total > 0;
+            bookingUpdate.hasAnyOtherAddOns = redatedOtherAddOns.total > 0 || hasLiveOtherAddOnSelections(redatedOtherAddOns.selections);
+            for (const removed of redatedBreakfast.removed) {
+              auditBreakfastOp({
+                transaction,
+                bookingId: String(data.bookingId),
+                slotKey: removed.key,
+                action: "remove",
+                mealSnapshot: {
+                  mealId: String(removed.entry.mealId || ""),
+                  mealName: String(removed.entry.mealName || ""),
+                  price: removed.amount
+                },
+                actorUid: staff.uid,
+                actorRole: "admin",
+                reasonOrCutoff: {
+                  reason: `Auto-cancelled \u2014 booking edited to ${targetCheckIn} \u2192 ${targetCheckOut} and this date is outside the new window.`,
+                  occurredAfterCutoff: false
+                }
+              });
+              if (removed.wasPaid) {
+                createBreakfastRefundLiability({
+                  transaction,
+                  booking: {
+                    id: String(data.bookingId),
+                    bookingRef: String(booking.bookingRef || "")
+                  },
+                  slotKey: removed.key,
+                  mealEntry: {
+                    mealId: String(removed.entry.mealId || ""),
+                    mealName: String(removed.entry.mealName || ""),
+                    price: removed.amount
+                  },
+                  amount: removed.amount,
+                  reason: "Booking edited \u2014 breakfast date is outside the new stay window.",
+                  recordedBy: "admin",
+                  recordedByUid: staff.uid
+                });
+              }
+            }
+            for (const removed of redatedOtherAddOns.removed) {
+              auditOtherAddOnOp({
+                transaction,
+                bookingId: String(data.bookingId),
+                selectionKey: removed.selectionKey,
+                action: "remove",
+                addOnSnapshot: {
+                  addOnId: removed.addOnId,
+                  name: String(removed.entry.nameSnapshot || ""),
+                  price: Number(removed.entry.priceSnapshot) || 0,
+                  quantity: Math.max(0, Math.floor(Number(removed.entry.quantity) || 0))
+                },
+                actorUid: staff.uid,
+                actorRole: "admin",
+                reasonOrCutoff: {
+                  reason: `Auto-cancelled \u2014 booking edited to ${targetCheckIn} \u2192 ${targetCheckOut} and this date is outside the new window.`,
+                  occurredAfterCutoff: false
+                }
+              });
+              if (removed.wasPaid) {
+                createOtherAddOnRefundLiability({
+                  transaction,
+                  booking: {
+                    id: String(data.bookingId),
+                    bookingRef: String(booking.bookingRef || "")
+                  },
+                  selectionKey: removed.selectionKey,
+                  addOnEntry: {
+                    addOnId: removed.addOnId,
+                    nameSnapshot: String(removed.entry.nameSnapshot || ""),
+                    priceSnapshot: Number(removed.entry.priceSnapshot) || 0,
+                    quantity: Math.max(0, Math.floor(Number(removed.entry.quantity) || 0))
+                  },
+                  amount: removed.amount,
+                  reason: "Booking edited \u2014 add-on date is outside the new stay window.",
+                  recordedBy: "admin",
+                  recordedByUid: staff.uid
+                });
+              }
+            }
           }
           transaction.update(bookingRef2, bookingUpdate);
           if (status === "checked-in" && targetRoomId !== currentRoomId) {
@@ -245753,6 +246236,7 @@ async function handleCreateBookingEditRequest(req, res) {
             });
           }
           if (reservationId && reservationSnap?.exists && resChildrenSnap) {
+            const resData = reservationSnap.data() || {};
             const childUpdates = resChildrenSnap.docs.map((childDoc) => {
               const childData = childDoc.data() || {};
               if (childDoc.id === data.bookingId) {
@@ -245760,21 +246244,32 @@ async function handleCreateBookingEditRequest(req, res) {
                   status: String(childData.status || ""),
                   checkIn: targetCheckIn,
                   checkOut: targetCheckOut,
-                  totalPrice: nextTotalPrice
+                  totalPrice: nextTotalPrice,
+                  originalTotalPrice: rebuiltAccounting?.originalTotalPrice ?? Number(childData.originalTotalPrice ?? childData.totalPrice ?? 0),
+                  revenueAllocation: rebuiltAccounting?.revenueAllocation ?? childData.revenueAllocation ?? null
                 };
               }
               return {
                 status: String(childData.status || ""),
                 checkIn: toYmd(childData.checkIn),
                 checkOut: toYmd(childData.checkOut),
-                totalPrice: Number(childData.totalPrice || 0)
+                totalPrice: Number(childData.totalPrice || 0),
+                originalTotalPrice: Number(
+                  childData.originalTotalPrice ?? childData.totalPrice ?? 0
+                ),
+                revenueAllocation: childData.revenueAllocation ?? null
               };
             });
             const activeChildren = childUpdates.filter((c2) => c2.status !== "cancelled");
             const newResTotal = roundToTwoDecimals(
               activeChildren.reduce((sum, c2) => sum + c2.totalPrice, 0)
             );
-            const resData = reservationSnap.data() || {};
+            const newResSubtotal = roundToTwoDecimals(
+              activeChildren.reduce((sum, c2) => sum + c2.originalTotalPrice, 0)
+            );
+            const aggregateRevenueAllocation = sumAggregateReservationAllocation(
+              activeChildren.map((c2) => c2.revenueAllocation)
+            );
             const actualDateRange = computeReservationActualDateRange(
               toYmd(resData.checkIn) || targetCheckIn,
               toYmd(resData.checkOut) || targetCheckOut,
@@ -245783,11 +246278,21 @@ async function handleCreateBookingEditRequest(req, res) {
                 checkOut: c2.checkOut
               }))
             );
-            transaction.update(adminDb.collection("reservations").doc(reservationId), {
+            const resUpdate = {
               totalPrice: newResTotal,
+              subtotal: newResSubtotal,
+              originalSubtotal: newResSubtotal,
+              aggregateRevenueAllocation,
               actualDateRange,
               updatedAt: nowTs
-            });
+            };
+            const isLeadChild = resChildrenSnap.docs.length <= 1 || Number(booking.reservationPosition || 1) === 1 || String(resData.leadGuestEmail || "").trim().toLowerCase() === (beforeSnapshot.guestEmail || "");
+            if (isLeadChild) {
+              if (guestNameChanged) resUpdate.leadGuestName = afterSnapshot.guestName;
+              if (guestEmailChanged) resUpdate.leadGuestEmail = afterSnapshot.guestEmail;
+              if (guestPhoneChanged) resUpdate.leadGuestPhone = afterSnapshot.guestPhone;
+            }
+            transaction.update(adminDb.collection("reservations").doc(reservationId), resUpdate);
           }
           const actor = serverAuditActor(staff, staffName);
           const auditEntry = buildServerAuditEntry({
@@ -245795,7 +246300,7 @@ async function handleCreateBookingEditRequest(req, res) {
             targetCollection: "bookings",
             targetId: data.bookingId,
             targetLabel: String(booking.bookingRef || data.bookingId),
-            changedFields: Object.keys(changes2),
+            changedFields,
             before: beforeSnapshot,
             after: afterSnapshot,
             actor,
@@ -245811,8 +246316,8 @@ async function handleCreateBookingEditRequest(req, res) {
         return;
       }
       const changes = data.changes;
-      const paymentRef = preReadPaymentRef;
-      const paymentSnap = preReadPaymentSnap;
+      const paymentRef = pcPaymentRef;
+      const paymentSnap = pcPaymentSnap;
       if (!paymentSnap.exists) {
         throw new BookingValidationError("Target payment record not found.", 404);
       }
@@ -245828,35 +246333,58 @@ async function handleCreateBookingEditRequest(req, res) {
       if (!pathOk) {
         throw new BookingValidationError("Payment record does not belong to this booking.", 400);
       }
+      const targetBookingId = pcTargetBookingId;
+      const targetBookingRef = pcTargetBookingRef;
+      const targetBookingSnap = pcTargetBookingSnap;
+      const targetBookingData = targetBookingSnap.exists ? targetBookingSnap.data() || {} : booking;
+      if (targetBookingId !== data.bookingId && targetBookingSnap.exists) {
+        const targetStatus = String(targetBookingData.status || "");
+        if (!BOOKING_EDIT_ALLOWED_STATUSES.includes(targetStatus)) {
+          throw new BookingValidationError(
+            `Payments attributed to a booking with status "${targetStatus}" cannot be corrected.`,
+            400
+          );
+        }
+      }
+      const oldMethod = String(paymentData.method || "");
+      const oldRef = paymentData.transactionReference ? String(paymentData.transactionReference) : null;
       const newAmount = roundToTwoDecimals(changes.amount);
+      const newRef = changes.transactionReference ? changes.transactionReference.trim() || null : null;
+      if (newAmount === oldAmount && changes.method === oldMethod && newRef === oldRef) {
+        throw new BookingValidationError("No payment fields were changed.", 400);
+      }
+      const ledgerForPaidAmount = pcLedgerForPaidAmount;
       const amountDelta = roundToTwoDecimals(newAmount - oldAmount);
       const beforePayment = {
         paymentId: paymentSnap.id,
         paymentPath: changes.paymentPath,
         amount: oldAmount,
-        method: String(paymentData.method || ""),
-        transactionReference: paymentData.transactionReference ? String(paymentData.transactionReference) : null
+        method: oldMethod,
+        transactionReference: oldRef
       };
       const afterPayment = {
         paymentId: paymentSnap.id,
         paymentPath: changes.paymentPath,
         amount: newAmount,
         method: changes.method,
-        transactionReference: changes.transactionReference ?? null
+        transactionReference: newRef
       };
       const requestDoc = {
         id: requestRef.id,
         kind: "payment-correction",
-        bookingId: data.bookingId,
-        bookingRef: String(booking.bookingRef || ""),
+        bookingId: targetBookingId,
+        bookingRef: String(targetBookingData.bookingRef || booking.bookingRef || ""),
         reservationId,
         reservationRef: booking.reservationRef ? String(booking.reservationRef) : null,
-        roomNumber: String(booking.roomNumber || ""),
+        roomNumber: String(targetBookingData.roomNumber || booking.roomNumber || ""),
         status: data.applyImmediately ? "approved" : "pending",
         reason: data.reason,
         before: beforePayment,
         after: afterPayment,
-        changes,
+        changes: {
+          ...changes,
+          transactionReference: newRef
+        },
         priceDelta: amountDelta,
         requestedBy: staff.uid,
         requestedByName: staffName,
@@ -245883,7 +246411,7 @@ async function handleCreateBookingEditRequest(req, res) {
           id: replacementRef.id,
           amount: newAmount,
           method: changes.method,
-          transactionReference: changes.transactionReference ?? null,
+          transactionReference: newRef,
           replacesPaymentId: paymentSnap.id,
           correctedBy: staff.uid,
           correctedAt: nowTs,
@@ -245903,35 +246431,25 @@ async function handleCreateBookingEditRequest(req, res) {
           approvedByName: staffName,
           approvedAt: now.toISOString()
         };
-        if (preReadAttributedBookingRef && preReadAttributedBookingSnap?.exists) {
-          const attrPaid = Number((preReadAttributedBookingSnap.data() || {}).paidAmount || 0);
-          transaction.update(preReadAttributedBookingRef, {
-            paidAmount: roundToTwoDecimals(Math.max(0, attrPaid + amountDelta)),
-            updatedAt: nowTs,
-            handledBy: staff.uid,
-            editHistory: FieldValue.arrayUnion(historyEntry)
-          });
-          transaction.update(bookingRef2, {
-            updatedAt: nowTs,
-            handledBy: staff.uid,
-            editHistory: FieldValue.arrayUnion(historyEntry)
-          });
-        } else {
-          const currentPaid = Number(booking.paidAmount || 0);
-          const nextPaid = roundToTwoDecimals(Math.max(0, currentPaid + amountDelta));
-          transaction.update(bookingRef2, {
-            paidAmount: nextPaid,
-            updatedAt: nowTs,
-            handledBy: staff.uid,
-            editHistory: FieldValue.arrayUnion(historyEntry)
-          });
-        }
+        const nextPaid = computeNextPaidAmountAfterCorrection({
+          bookingData: targetBookingData,
+          bookingId: targetBookingId,
+          reservationId,
+          amountDelta,
+          ledger: ledgerForPaidAmount
+        });
+        transaction.update(targetBookingRef, {
+          paidAmount: nextPaid,
+          updatedAt: nowTs,
+          handledBy: staff.uid,
+          editHistory: FieldValue.arrayUnion(historyEntry)
+        });
         const actor = serverAuditActor(staff, staffName);
         const auditEntry = buildServerAuditEntry({
           action: "bookings.payment-corrected",
           targetCollection: "bookings",
-          targetId: data.bookingId,
-          targetLabel: String(booking.bookingRef || data.bookingId),
+          targetId: targetBookingId,
+          targetLabel: String(targetBookingData.bookingRef || targetBookingId),
           changedFields: ["amount", "method", "transactionReference"],
           before: beforePayment,
           after: afterPayment,
@@ -246026,11 +246544,13 @@ async function handleApproveBookingEditRequest(req, res) {
     const staffName = await resolveStaffDisplayName(staff.uid) || staff.email || "Admin";
     const now = /* @__PURE__ */ new Date();
     const nowTs = Timestamp.fromDate(now);
-    const todayKey = now.toISOString().slice(0, 10);
     let emailTarget = null;
     await adminDb.runTransaction(async (transaction) => {
       const reqRef = adminDb.collection("bookingEditRequests").doc(parsed.data.requestId);
-      const reqSnap = await transaction.get(reqRef);
+      const [reqSnap, hotelConfigSnap] = await Promise.all([
+        transaction.get(reqRef),
+        transaction.get(adminDb.collection("settings").doc("hotelConfig"))
+      ]);
       if (!reqSnap.exists) {
         throw new BookingValidationError("Edit request not found.", 404);
       }
@@ -246038,6 +246558,11 @@ async function handleApproveBookingEditRequest(req, res) {
       if (reqData.status !== "pending") {
         throw new BookingValidationError("Edit request is no longer pending.", 400);
       }
+      const hotelConfig = hotelConfigSnap.data() || {};
+      const timezone = String(hotelConfig.timezone || "Asia/Manila");
+      const todayKey = getDateKeyInTimezone(timezone);
+      const maxStayNights = resolveMaxStayNights(hotelConfig.maxStayNights);
+      const roomTypesArr = Array.isArray(hotelConfig.roomTypes) ? hotelConfig.roomTypes : [];
       const bookingId = String(reqData.bookingId || "");
       const bookingRef2 = adminDb.collection("bookings").doc(bookingId);
       const bookingSnap = await transaction.get(bookingRef2);
@@ -246050,18 +246575,29 @@ async function handleApproveBookingEditRequest(req, res) {
         throw new BookingValidationError(`Bookings with status "${status}" cannot be edited.`, 400);
       }
       const reservationId = typeof booking.reservationId === "string" && booking.reservationId ? booking.reservationId : null;
-      let preReadPaymentRef = null;
-      let preReadPaymentSnap = null;
-      let preReadAttributedBookingRef = null;
-      let preReadAttributedBookingSnap = null;
+      let approvePaymentRef = null;
+      let approvePaymentSnap = null;
+      let approveTargetBookingId = bookingId;
+      let approveTargetBookingRef = bookingRef2;
+      let approveTargetBookingSnap = bookingSnap;
+      let approveLedgerForPaidAmount = null;
       if (reqData.kind === "payment-correction") {
         const paymentChanges = reqData.changes || {};
-        preReadPaymentRef = adminDb.doc(paymentChanges.paymentPath);
-        preReadPaymentSnap = await transaction.get(preReadPaymentRef);
-        const attrBookingId = preReadPaymentSnap.exists ? String((preReadPaymentSnap.data() || {}).bookingId || "").trim() : "";
-        if (attrBookingId && attrBookingId !== bookingId) {
-          preReadAttributedBookingRef = adminDb.collection("bookings").doc(attrBookingId);
-          preReadAttributedBookingSnap = await transaction.get(preReadAttributedBookingRef);
+        approvePaymentRef = adminDb.doc(paymentChanges.paymentPath);
+        approvePaymentSnap = await transaction.get(approvePaymentRef);
+        const attrId = approvePaymentSnap.exists ? String((approvePaymentSnap.data() || {}).bookingId || "").trim() : "";
+        if (attrId && attrId !== bookingId) {
+          approveTargetBookingId = attrId;
+          approveTargetBookingRef = adminDb.collection("bookings").doc(attrId);
+          approveTargetBookingSnap = await transaction.get(approveTargetBookingRef);
+        }
+        const preTargetData = approveTargetBookingSnap.exists ? approveTargetBookingSnap.data() || {} : booking;
+        if (typeof preTargetData.paidAmount !== "number" || !Number.isFinite(preTargetData.paidAmount)) {
+          approveLedgerForPaidAmount = await readLedgerForBookingInTx(
+            transaction,
+            approveTargetBookingId,
+            reservationId
+          );
         }
       }
       if (reqData.kind === "booking-edit") {
@@ -246070,20 +246606,42 @@ async function handleApproveBookingEditRequest(req, res) {
         const currentCheckOut = toYmd(booking.checkOut);
         const targetCheckIn = changes2.checkIn ?? currentCheckIn;
         const targetCheckOut = changes2.checkOut ?? currentCheckOut;
+        if (!isValidIsoDate(targetCheckIn) || !isValidIsoDate(targetCheckOut)) {
+          throw new BookingValidationError("Invalid stay date.", 400);
+        }
         const targetNights = countNights(targetCheckIn, targetCheckOut);
         if (targetNights < 1) {
           throw new BookingValidationError("Check-out date must be after check-in date.", 400);
         }
+        if (targetNights > maxStayNights) {
+          throw new BookingValidationError(
+            `Stay cannot exceed ${maxStayNights} nights.`,
+            400
+          );
+        }
         const currentRoomId = String(booking.roomId || "");
         const targetRoomId = changes2.roomId ?? currentRoomId;
-        const roomOrDatesChanged = targetRoomId !== currentRoomId || targetCheckIn !== currentCheckIn || targetCheckOut !== currentCheckOut;
+        const datesChanged = targetCheckIn !== currentCheckIn || targetCheckOut !== currentCheckOut;
+        const roomOrDatesChanged = targetRoomId !== currentRoomId || datesChanged;
+        const currentAdults = Number.isFinite(Number(booking.numAdults)) ? Math.floor(Number(booking.numAdults)) : Math.max(1, Math.floor(Number(booking.numGuests) || 1));
+        const currentChildren = Math.max(0, Math.floor(Number(booking.numChildren) || 0));
+        const currentExtraBeds = Math.max(0, Math.floor(Number(booking.extraBedCount) || 0));
+        const nextAdults = changes2.numAdults ?? currentAdults;
+        const nextChildren = changes2.numChildren ?? currentChildren;
+        const nextExtraBeds = changes2.extraBedCount ?? currentExtraBeds;
+        const occupancyChanged = nextAdults !== currentAdults || nextChildren !== currentChildren || nextExtraBeds !== currentExtraBeds;
         let targetRoomNumber = String(booking.roomNumber || "");
         let targetRoomType = changes2.roomType ?? String(booking.roomType || "");
         let targetRoomSnap = null;
         let overlapSnap = null;
         let blockSnap = null;
+        let staffHoldConflict = false;
+        let extraBedOverlapSnap = null;
         let reservationSnap = null;
         let resChildrenSnap = null;
+        let paidAmountLedger = null;
+        const checkInDate = parseYmdToDate(targetCheckIn);
+        const checkOutDate = parseYmdToDate(targetCheckOut);
         if (roomOrDatesChanged) {
           targetRoomSnap = await transaction.get(adminDb.collection("rooms").doc(targetRoomId));
           if (!targetRoomSnap.exists) {
@@ -246092,6 +246650,14 @@ async function handleApproveBookingEditRequest(req, res) {
           const targetRoom = targetRoomSnap.data() || {};
           if (targetRoom.isActive === false) {
             throw new BookingValidationError("Target room is inactive.", 400);
+          }
+          if (targetRoom.status === "blocked") {
+            const blockedFrom = toYmd(targetRoom.blockedFrom);
+            const blockedTo = toYmd(targetRoom.blockedTo);
+            const windowActive = blockedFrom && blockedTo ? datesOverlap2(targetCheckIn, targetCheckOut, blockedFrom, blockedTo) : true;
+            if (windowActive) {
+              throw new BookingValidationError("Target room is blocked for those dates.", 409);
+            }
           }
           targetRoomNumber = String(targetRoom.roomNumber || targetRoomNumber);
           if (!changes2.roomType && targetRoom.type) {
@@ -246103,6 +246669,17 @@ async function handleApproveBookingEditRequest(req, res) {
           blockSnap = await transaction.get(
             adminDb.collection("roomBlocks").where("roomId", "==", targetRoomId).where("status", "==", "active")
           );
+          staffHoldConflict = await hasActiveStaffInventoryHoldConflict(
+            transaction,
+            targetRoomId,
+            checkInDate,
+            checkOutDate
+          );
+        }
+        if (nextExtraBeds > 0 && (roomOrDatesChanged || nextExtraBeds !== currentExtraBeds)) {
+          extraBedOverlapSnap = await transaction.get(
+            adminDb.collection("bookings").where("status", "in", BOOKING_OCCUPYING_STATUSES)
+          );
         }
         if (reservationId) {
           reservationSnap = await transaction.get(
@@ -246112,15 +246689,99 @@ async function handleApproveBookingEditRequest(req, res) {
             adminDb.collection("bookings").where("reservationId", "==", reservationId)
           );
         }
+        const rawPaidAmount = Number(booking.paidAmount);
+        if (datesChanged && (!Number.isFinite(rawPaidAmount) || rawPaidAmount <= 0)) {
+          paidAmountLedger = await readLedgerForBookingInTx(transaction, bookingId, reservationId);
+        }
+        if (roomOrDatesChanged || occupancyChanged) {
+          const rawTypeEntry = roomTypesArr.find((entry) => entry && entry.value === targetRoomType);
+          if (rawTypeEntry) {
+            const typeEntry = applyRoomTypeDefaults(rawTypeEntry);
+            const totalCapCheck = checkRoomTotalOccupancy({
+              numAdults: nextAdults,
+              numChildren: nextChildren,
+              maxTotalGuests: typeEntry.maxTotalGuests
+            });
+            if (totalCapCheck.exceedsTotalCap) {
+              throw new BookingValidationError(
+                `Exceeds the room type's maximum of ${totalCapCheck.maxTotalGuests} total guest(s) per room.`,
+                400
+              );
+            }
+            const maxExtraBeds = Math.max(0, Number(typeEntry.maxExtraBeds) || 0);
+            if (nextExtraBeds > maxExtraBeds) {
+              throw new BookingValidationError(
+                `This room type allows at most ${maxExtraBeds} extra person(s).`,
+                400
+              );
+            }
+            const overflow = requiredExtraBedsFor({
+              numAdults: nextAdults,
+              numChildren: nextChildren,
+              maxCapacity: Math.max(0, Number(typeEntry.maxCapacity) || 0),
+              maxChildren: Math.max(0, Number(typeEntry.maxChildren) || 0)
+            });
+            if (overflow.requiredExtraBeds > nextExtraBeds) {
+              throw new BookingValidationError(
+                `Occupancy requires ${overflow.requiredExtraBeds} extra person(s) for this room type (currently ${nextExtraBeds}).`,
+                400
+              );
+            }
+          }
+        }
+        if (extraBedOverlapSnap) {
+          const inventoryBookings = extraBedOverlapSnap.docs.map((d) => {
+            const docData = d.data() || {};
+            return {
+              id: d.id,
+              status: docData.status,
+              holdExpiresAt: docData.holdExpiresAt,
+              checkIn: toDateOrNull3(docData.checkIn),
+              checkOut: toDateOrNull3(docData.checkOut),
+              extraBedCount: docData.extraBedCount
+            };
+          });
+          const inUse = countExtraBedsInUse(
+            inventoryBookings,
+            checkInDate,
+            checkOutDate,
+            bookingId,
+            now
+          );
+          const invCheck = checkExtraBedInventory(
+            Math.max(0, Number(hotelConfig.extraBedInventory) || 0),
+            inUse,
+            nextExtraBeds
+          );
+          if (!invCheck.ok) {
+            throw new BookingValidationError(
+              `Not enough extra persons: ${inUse} already booked across overlapping stays + ${nextExtraBeds} requested exceeds inventory (${hotelConfig.extraBedInventory}).`,
+              409
+            );
+          }
+        }
+        const expiredHoldRetirements = [];
         if (roomOrDatesChanged && overlapSnap && blockSnap) {
           for (const docSnap of overlapSnap.docs) {
             if (docSnap.id === bookingId) continue;
             const other = docSnap.data() || {};
             const oStart = toYmd(other.checkIn);
             const oEnd = toYmd(other.checkOut);
+            if (!isBookingOccupyingRoom({ status: other.status, holdExpiresAt: other.holdExpiresAt }, now)) {
+              if (oStart && oEnd && datesOverlap2(targetCheckIn, targetCheckOut, oStart, oEnd)) {
+                expiredHoldRetirements.push(docSnap.ref);
+              }
+              continue;
+            }
             if (oStart && oEnd && datesOverlap2(targetCheckIn, targetCheckOut, oStart, oEnd)) {
               throw new BookingValidationError(
                 "Target room already has a conflicting booking in that date range.",
+                409
+              );
+            }
+            if (isLingeringCheckedIn(other, targetCheckIn, todayKey)) {
+              throw new BookingValidationError(
+                "Target room is not ready because the previous guest has not checked out yet.",
                 409
               );
             }
@@ -246136,18 +246797,39 @@ async function handleApproveBookingEditRequest(req, res) {
               );
             }
           }
+          if (staffHoldConflict) {
+            throw new BookingValidationError(
+              "Target room is temporarily held for a front-desk booking.",
+              409
+            );
+          }
         }
+        const effectivePaidAmount = Number.isFinite(rawPaidAmount) && rawPaidAmount > 0 ? rawPaidAmount : paidAmountLedger ? resolvePaidSeedFromLedger(paidAmountLedger, bookingId, reservationId) : 0;
+        const redatedBreakfast = datesChanged ? redateBreakfastSelections({
+          mode: "reschedule",
+          window: { checkIn: targetCheckIn, checkOut: targetCheckOut },
+          today: todayKey,
+          selections: booking.breakfastSelections || {},
+          paidAmount: effectivePaidAmount
+        }) : null;
+        const redatedOtherAddOns = datesChanged ? redateOtherAddOnSelections({
+          mode: "reschedule",
+          window: { checkIn: targetCheckIn, checkOut: targetCheckOut },
+          today: todayKey,
+          selections: booking.otherAddOnSelections || {},
+          paidAmount: effectivePaidAmount
+        }) : null;
         const currentTotalPrice = roundToTwoDecimals(Number(booking.totalPrice || 0));
-        const nextTotalPrice = changes2.totalPriceOverride !== void 0 && changes2.totalPriceOverride !== null ? roundToTwoDecimals(changes2.totalPriceOverride) : currentTotalPrice;
-        const currentAdults = Number.isFinite(Number(booking.numAdults)) ? Math.floor(Number(booking.numAdults)) : Math.max(1, Math.floor(Number(booking.numGuests) || 1));
-        const currentChildren = Math.max(0, Math.floor(Number(booking.numChildren) || 0));
-        const currentExtraBeds = Math.max(0, Math.floor(Number(booking.extraBedCount) || 0));
-        const nextAdults = changes2.numAdults ?? currentAdults;
-        const nextChildren = changes2.numChildren ?? currentChildren;
-        const nextExtraBeds = changes2.extraBedCount ?? currentExtraBeds;
+        let nextTotalPrice = changes2.totalPriceOverride !== void 0 && changes2.totalPriceOverride !== null ? roundToTwoDecimals(changes2.totalPriceOverride) : currentTotalPrice;
+        if (datesChanged && redatedBreakfast && (changes2.totalPriceOverride === void 0 || changes2.totalPriceOverride === null)) {
+          const oldBreakfastTotal = Math.max(0, Number(booking.breakfastTotal) || 0);
+          const breakfastDrop = Math.max(0, roundToTwoDecimals(oldBreakfastTotal - redatedBreakfast.total));
+          nextTotalPrice = roundToTwoDecimals(Math.max(0, currentTotalPrice - breakfastDrop));
+        }
+        const normalizedChangesEmail = normalizeEmail(changes2.guestEmail);
         const beforeSnapshot = {
           guestName: String(booking.guestName || ""),
-          guestEmail: String(booking.guestEmail || ""),
+          guestEmail: String(booking.guestEmail || "").trim().toLowerCase(),
           guestPhone: String(booking.guestPhone || ""),
           checkIn: currentCheckIn,
           checkOut: currentCheckOut,
@@ -246161,7 +246843,7 @@ async function handleApproveBookingEditRequest(req, res) {
         };
         const afterSnapshot = {
           guestName: changes2.guestName ?? beforeSnapshot.guestName,
-          guestEmail: changes2.guestEmail ?? beforeSnapshot.guestEmail,
+          guestEmail: normalizedChangesEmail ?? beforeSnapshot.guestEmail,
           guestPhone: changes2.guestPhone ?? beforeSnapshot.guestPhone,
           checkIn: targetCheckIn,
           checkOut: targetCheckOut,
@@ -246173,8 +246855,18 @@ async function handleApproveBookingEditRequest(req, res) {
           extraBedCount: nextExtraBeds,
           totalPrice: nextTotalPrice
         };
+        const changedFields = computeChangedSnapshotKeys(beforeSnapshot, afterSnapshot);
         const priceDelta = roundToTwoDecimals(nextTotalPrice - currentTotalPrice);
-        const datesChanged = targetCheckIn !== currentCheckIn || targetCheckOut !== currentCheckOut;
+        for (const holdRef of expiredHoldRetirements) {
+          transaction.update(holdRef, {
+            status: "cancelled",
+            cancellationReason: EXPIRED_HOLD_CANCELLATION_REASON,
+            cancelledBy: "system",
+            cancellationSource: "system",
+            cancelledAt: nowTs,
+            updatedAt: nowTs
+          });
+        }
         const bookingUpdate = {
           guestName: afterSnapshot.guestName,
           guestEmail: afterSnapshot.guestEmail,
@@ -246202,31 +246894,129 @@ async function handleApproveBookingEditRequest(req, res) {
             approvedAt: now.toISOString()
           })
         };
-        if (datesChanged) {
-          bookingUpdate.checkIn = Timestamp.fromDate(parseYmdToDate(targetCheckIn));
-          bookingUpdate.checkOut = Timestamp.fromDate(parseYmdToDate(targetCheckOut));
+        const guestNameChanged = afterSnapshot.guestName !== beforeSnapshot.guestName;
+        const guestEmailChanged = afterSnapshot.guestEmail !== beforeSnapshot.guestEmail;
+        const guestPhoneChanged = afterSnapshot.guestPhone !== beforeSnapshot.guestPhone;
+        if (guestNameChanged || guestEmailChanged || guestPhoneChanged) {
+          const existingDetails = booking.guestDetails && typeof booking.guestDetails === "object" ? { ...booking.guestDetails } : {};
+          if (guestNameChanged) {
+            const split = splitGuestName(afterSnapshot.guestName || "");
+            existingDetails.firstName = split.firstName;
+            existingDetails.lastName = split.lastName;
+          }
+          if (guestEmailChanged) {
+            existingDetails.email = afterSnapshot.guestEmail;
+          }
+          if (guestPhoneChanged) {
+            existingDetails.phone = afterSnapshot.guestPhone;
+          }
+          bookingUpdate.guestDetails = existingDetails;
+        }
+        const nextBreakfastTotal = datesChanged && redatedBreakfast ? redatedBreakfast.total : Math.max(0, Number(booking.breakfastTotal) || 0);
+        const nextOtherAddOnTotal = datesChanged && redatedOtherAddOns ? redatedOtherAddOns.total : Math.max(0, Number(booking.otherAddOnTotal) || 0);
+        let rebuiltAccounting = null;
+        if (nextTotalPrice !== currentTotalPrice || roomOrDatesChanged || nextExtraBeds !== currentExtraBeds) {
+          rebuiltAccounting = buildManualOverrideBreakdownAndAllocation({
+            checkIn: targetCheckIn,
+            checkOut: targetCheckOut,
+            nights: targetNights,
+            totalPrice: nextTotalPrice,
+            breakfastTotal: nextBreakfastTotal,
+            otherAddOnTotal: nextOtherAddOnTotal
+          });
+          bookingUpdate.ratePerNight = rebuiltAccounting.ratePerNight;
+          bookingUpdate.rateBreakdown = rebuiltAccounting.rateBreakdown;
+          bookingUpdate.originalTotalPrice = rebuiltAccounting.originalTotalPrice;
+          bookingUpdate.revenueAllocation = rebuiltAccounting.revenueAllocation;
+        }
+        if (datesChanged && redatedBreakfast && redatedOtherAddOns) {
+          bookingUpdate.checkIn = Timestamp.fromDate(checkInDate);
+          bookingUpdate.checkOut = Timestamp.fromDate(checkOutDate);
           bookingUpdate.numNights = targetNights;
-          const paidAmount = Math.max(0, Number(booking.paidAmount || 0));
-          const redatedBreakfast = redateBreakfastSelections({
-            mode: "reschedule",
-            window: { checkIn: targetCheckIn, checkOut: targetCheckOut },
-            today: todayKey,
-            selections: booking.breakfastSelections || {},
-            paidAmount
-          });
-          const redatedOtherAddOns = redateOtherAddOnSelections({
-            mode: "reschedule",
-            window: { checkIn: targetCheckIn, checkOut: targetCheckOut },
-            today: todayKey,
-            selections: booking.otherAddOnSelections || {},
-            paidAmount
-          });
           bookingUpdate.breakfastSelections = redatedBreakfast.selections;
           bookingUpdate.breakfastTotal = redatedBreakfast.total;
-          bookingUpdate.hasAnyBreakfast = redatedBreakfast.total > 0;
+          bookingUpdate.hasAnyBreakfast = hasLiveBreakfastSelections(redatedBreakfast.selections);
           bookingUpdate.otherAddOnSelections = redatedOtherAddOns.selections;
           bookingUpdate.otherAddOnTotal = redatedOtherAddOns.total;
-          bookingUpdate.hasAnyOtherAddOns = redatedOtherAddOns.total > 0;
+          bookingUpdate.hasAnyOtherAddOns = redatedOtherAddOns.total > 0 || hasLiveOtherAddOnSelections(redatedOtherAddOns.selections);
+          for (const removed of redatedBreakfast.removed) {
+            auditBreakfastOp({
+              transaction,
+              bookingId: String(bookingId),
+              slotKey: removed.key,
+              action: "remove",
+              mealSnapshot: {
+                mealId: String(removed.entry.mealId || ""),
+                mealName: String(removed.entry.mealName || ""),
+                price: removed.amount
+              },
+              actorUid: staff.uid,
+              actorRole: "admin",
+              reasonOrCutoff: {
+                reason: `Auto-cancelled \u2014 booking edited to ${targetCheckIn} \u2192 ${targetCheckOut} and this date is outside the new window.`,
+                occurredAfterCutoff: false
+              }
+            });
+            if (removed.wasPaid) {
+              createBreakfastRefundLiability({
+                transaction,
+                booking: {
+                  id: String(bookingId),
+                  bookingRef: String(booking.bookingRef || "")
+                },
+                slotKey: removed.key,
+                mealEntry: {
+                  mealId: String(removed.entry.mealId || ""),
+                  mealName: String(removed.entry.mealName || ""),
+                  price: removed.amount
+                },
+                amount: removed.amount,
+                reason: "Booking edited \u2014 breakfast date is outside the new stay window.",
+                recordedBy: "admin",
+                recordedByUid: staff.uid
+              });
+            }
+          }
+          for (const removed of redatedOtherAddOns.removed) {
+            auditOtherAddOnOp({
+              transaction,
+              bookingId: String(bookingId),
+              selectionKey: removed.selectionKey,
+              action: "remove",
+              addOnSnapshot: {
+                addOnId: removed.addOnId,
+                name: String(removed.entry.nameSnapshot || ""),
+                price: Number(removed.entry.priceSnapshot) || 0,
+                quantity: Math.max(0, Math.floor(Number(removed.entry.quantity) || 0))
+              },
+              actorUid: staff.uid,
+              actorRole: "admin",
+              reasonOrCutoff: {
+                reason: `Auto-cancelled \u2014 booking edited to ${targetCheckIn} \u2192 ${targetCheckOut} and this date is outside the new window.`,
+                occurredAfterCutoff: false
+              }
+            });
+            if (removed.wasPaid) {
+              createOtherAddOnRefundLiability({
+                transaction,
+                booking: {
+                  id: String(bookingId),
+                  bookingRef: String(booking.bookingRef || "")
+                },
+                selectionKey: removed.selectionKey,
+                addOnEntry: {
+                  addOnId: removed.addOnId,
+                  nameSnapshot: String(removed.entry.nameSnapshot || ""),
+                  priceSnapshot: Number(removed.entry.priceSnapshot) || 0,
+                  quantity: Math.max(0, Math.floor(Number(removed.entry.quantity) || 0))
+                },
+                amount: removed.amount,
+                reason: "Booking edited \u2014 add-on date is outside the new stay window.",
+                recordedBy: "admin",
+                recordedByUid: staff.uid
+              });
+            }
+          }
         }
         transaction.update(bookingRef2, bookingUpdate);
         if (status === "checked-in" && targetRoomId !== currentRoomId) {
@@ -246242,6 +247032,7 @@ async function handleApproveBookingEditRequest(req, res) {
           });
         }
         if (reservationId && reservationSnap?.exists && resChildrenSnap) {
+          const resData = reservationSnap.data() || {};
           const childUpdates = resChildrenSnap.docs.map((childDoc) => {
             const childData = childDoc.data() || {};
             if (childDoc.id === bookingId) {
@@ -246249,21 +247040,32 @@ async function handleApproveBookingEditRequest(req, res) {
                 status: String(childData.status || ""),
                 checkIn: targetCheckIn,
                 checkOut: targetCheckOut,
-                totalPrice: nextTotalPrice
+                totalPrice: nextTotalPrice,
+                originalTotalPrice: rebuiltAccounting?.originalTotalPrice ?? Number(childData.originalTotalPrice ?? childData.totalPrice ?? 0),
+                revenueAllocation: rebuiltAccounting?.revenueAllocation ?? childData.revenueAllocation ?? null
               };
             }
             return {
               status: String(childData.status || ""),
               checkIn: toYmd(childData.checkIn),
               checkOut: toYmd(childData.checkOut),
-              totalPrice: Number(childData.totalPrice || 0)
+              totalPrice: Number(childData.totalPrice || 0),
+              originalTotalPrice: Number(
+                childData.originalTotalPrice ?? childData.totalPrice ?? 0
+              ),
+              revenueAllocation: childData.revenueAllocation ?? null
             };
           });
           const activeChildren = childUpdates.filter((c2) => c2.status !== "cancelled");
           const newResTotal = roundToTwoDecimals(
             activeChildren.reduce((sum, c2) => sum + c2.totalPrice, 0)
           );
-          const resData = reservationSnap.data() || {};
+          const newResSubtotal = roundToTwoDecimals(
+            activeChildren.reduce((sum, c2) => sum + c2.originalTotalPrice, 0)
+          );
+          const aggregateRevenueAllocation = sumAggregateReservationAllocation(
+            activeChildren.map((c2) => c2.revenueAllocation)
+          );
           const actualDateRange = computeReservationActualDateRange(
             toYmd(resData.checkIn) || targetCheckIn,
             toYmd(resData.checkOut) || targetCheckOut,
@@ -246272,14 +247074,27 @@ async function handleApproveBookingEditRequest(req, res) {
               checkOut: c2.checkOut
             }))
           );
-          transaction.update(adminDb.collection("reservations").doc(reservationId), {
+          const resUpdate = {
             totalPrice: newResTotal,
+            subtotal: newResSubtotal,
+            originalSubtotal: newResSubtotal,
+            aggregateRevenueAllocation,
             actualDateRange,
             updatedAt: nowTs
-          });
+          };
+          const isLeadChild = resChildrenSnap.docs.length <= 1 || Number(booking.reservationPosition || 1) === 1 || String(resData.leadGuestEmail || "").trim().toLowerCase() === (beforeSnapshot.guestEmail || "");
+          if (isLeadChild) {
+            if (guestNameChanged) resUpdate.leadGuestName = afterSnapshot.guestName;
+            if (guestEmailChanged) resUpdate.leadGuestEmail = afterSnapshot.guestEmail;
+            if (guestPhoneChanged) resUpdate.leadGuestPhone = afterSnapshot.guestPhone;
+          }
+          transaction.update(adminDb.collection("reservations").doc(reservationId), resUpdate);
         }
         transaction.update(reqRef, {
           status: "approved",
+          before: beforeSnapshot,
+          after: afterSnapshot,
+          priceDelta,
           resolvedBy: staff.uid,
           resolvedByName: staffName,
           resolvedAt: now.toISOString(),
@@ -246292,7 +247107,7 @@ async function handleApproveBookingEditRequest(req, res) {
           targetCollection: "bookings",
           targetId: bookingId,
           targetLabel: String(booking.bookingRef || bookingId),
-          changedFields: Object.keys(changes2),
+          changedFields,
           before: beforeSnapshot,
           after: afterSnapshot,
           actor: actor2,
@@ -246306,8 +247121,8 @@ async function handleApproveBookingEditRequest(req, res) {
         return;
       }
       const changes = reqData.changes || {};
-      const paymentRef = preReadPaymentRef;
-      const paymentSnap = preReadPaymentSnap;
+      const paymentRef = approvePaymentRef;
+      const paymentSnap = approvePaymentSnap;
       if (!paymentSnap.exists) {
         throw new BookingValidationError("Target payment record not found.", 404);
       }
@@ -246315,8 +247130,23 @@ async function handleApproveBookingEditRequest(req, res) {
       if (paymentData.voided === true) {
         throw new BookingValidationError("This payment record has already been voided.", 400);
       }
+      const targetBookingId = approveTargetBookingId;
+      const targetBookingRef = approveTargetBookingRef;
+      const targetBookingSnap = approveTargetBookingSnap;
+      const targetBookingData = targetBookingSnap.exists ? targetBookingSnap.data() || {} : booking;
+      if (targetBookingId !== bookingId && targetBookingSnap.exists) {
+        const targetStatus = String(targetBookingData.status || "");
+        if (!BOOKING_EDIT_ALLOWED_STATUSES.includes(targetStatus)) {
+          throw new BookingValidationError(
+            `Payments attributed to a booking with status "${targetStatus}" cannot be corrected.`,
+            400
+          );
+        }
+      }
+      const ledgerForPaidAmount = approveLedgerForPaidAmount;
       const oldAmount = roundToTwoDecimals(Number(paymentData.amount || 0));
       const newAmount = roundToTwoDecimals(changes.amount);
+      const newRef = changes.transactionReference ? changes.transactionReference.trim() || null : null;
       const amountDelta = roundToTwoDecimals(newAmount - oldAmount);
       const replacementRef = paymentRef.parent.doc();
       transaction.update(paymentRef, {
@@ -246331,7 +247161,7 @@ async function handleApproveBookingEditRequest(req, res) {
         id: replacementRef.id,
         amount: newAmount,
         method: changes.method,
-        transactionReference: changes.transactionReference ?? null,
+        transactionReference: newRef,
         replacesPaymentId: paymentSnap.id,
         correctedBy: staff.uid,
         correctedAt: nowTs,
@@ -246351,29 +247181,19 @@ async function handleApproveBookingEditRequest(req, res) {
         approvedByName: staffName,
         approvedAt: now.toISOString()
       };
-      if (preReadAttributedBookingRef && preReadAttributedBookingSnap?.exists) {
-        const attrPaid = Number((preReadAttributedBookingSnap.data() || {}).paidAmount || 0);
-        transaction.update(preReadAttributedBookingRef, {
-          paidAmount: roundToTwoDecimals(Math.max(0, attrPaid + amountDelta)),
-          updatedAt: nowTs,
-          handledBy: staff.uid,
-          editHistory: FieldValue.arrayUnion(historyEntry)
-        });
-        transaction.update(bookingRef2, {
-          updatedAt: nowTs,
-          handledBy: staff.uid,
-          editHistory: FieldValue.arrayUnion(historyEntry)
-        });
-      } else {
-        const currentPaid = Number(booking.paidAmount || 0);
-        const nextPaid = roundToTwoDecimals(Math.max(0, currentPaid + amountDelta));
-        transaction.update(bookingRef2, {
-          paidAmount: nextPaid,
-          updatedAt: nowTs,
-          handledBy: staff.uid,
-          editHistory: FieldValue.arrayUnion(historyEntry)
-        });
-      }
+      const nextPaid = computeNextPaidAmountAfterCorrection({
+        bookingData: targetBookingData,
+        bookingId: targetBookingId,
+        reservationId,
+        amountDelta,
+        ledger: ledgerForPaidAmount
+      });
+      transaction.update(targetBookingRef, {
+        paidAmount: nextPaid,
+        updatedAt: nowTs,
+        handledBy: staff.uid,
+        editHistory: FieldValue.arrayUnion(historyEntry)
+      });
       transaction.update(reqRef, {
         status: "approved",
         resolvedBy: staff.uid,
@@ -246385,8 +247205,8 @@ async function handleApproveBookingEditRequest(req, res) {
       const auditEntry = buildServerAuditEntry({
         action: "bookings.payment-corrected",
         targetCollection: "bookings",
-        targetId: bookingId,
-        targetLabel: String(booking.bookingRef || bookingId),
+        targetId: targetBookingId,
+        targetLabel: String(targetBookingData.bookingRef || targetBookingId),
         changedFields: ["amount", "method", "transactionReference"],
         before: reqData.before || {},
         after: reqData.after || {},
@@ -246455,6 +247275,20 @@ async function handleRejectBookingEditRequest(req, res) {
         resolvedAt: now.toISOString(),
         updatedAt: nowTs
       });
+      const actor = serverAuditActor(staff, staffName);
+      const auditEntry = buildServerAuditEntry({
+        action: "bookings.edit-rejected",
+        targetCollection: "bookings",
+        targetId: String(docData.bookingId || parsed.data.requestId),
+        targetLabel: String(docData.bookingRef || docData.bookingId || ""),
+        changedFields: ["editRequestStatus"],
+        before: { status: "pending", kind: String(docData.kind || "booking-edit") },
+        after: { status: "rejected", kind: String(docData.kind || "booking-edit") },
+        actor,
+        reason: parsed.data.rejectionReason,
+        timestamp: nowTs
+      });
+      if (auditEntry) stageServerAuditRow(transaction, auditEntry);
     });
     return res.status(200).json({ success: true });
   } catch (error) {

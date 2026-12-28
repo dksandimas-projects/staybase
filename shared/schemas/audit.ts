@@ -54,6 +54,7 @@ export const AUDIT_ACTIONS = [
   "bookings.update",
   "bookings.edit-approved",
   "bookings.payment-corrected",
+  "bookings.edit-rejected",
   // rooms.*
   "rooms.create",
   "rooms.update",

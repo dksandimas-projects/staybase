@@ -352,6 +352,7 @@ export interface Room {
 export interface OnsitePayment {
   id: string;
   path?: string;
+  bookingId?: string;
   type: "payment" | "refund";
   amount: number;
   method: string;
@@ -3957,7 +3958,7 @@ export function AdminProvider({ children, idleTimeoutMs }: { children: ReactNode
 
   const callBookingEditApi = async (path: string, payload: unknown) => {
     try {
-      const token = await auth.currentUser?.getIdToken(true);
+      const token = await auth.currentUser?.getIdToken(false);
       const res = await fetch(`${getApiBaseUrl().replace(/\/$/, "")}${path}`, {
         method: "POST",
         headers: {
