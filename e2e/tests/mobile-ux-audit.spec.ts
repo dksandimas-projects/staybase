@@ -10,7 +10,7 @@
 
 import { test, expect, futureStay } from "../support/qa";
 
-test.describe("Wave 5 · Mobile UX & Touch-Target Audit (Pixel 5)", () => {
+test.describe("Wave 5 · Mobile UX & Touch-Target Audit (Pixel 5) @mobile @readonly", () => {
   test.beforeEach(({}, testInfo) => {
     test.skip(testInfo.project.name !== "mobile", "Mobile UX audit runs on Pixel 5 project only.");
   });
@@ -67,6 +67,36 @@ test.describe("Wave 5 · Mobile UX & Touch-Target Audit (Pixel 5)", () => {
       ).toBeGreaterThanOrEqual(42);
     }
 
+    expect(watcher.pageErrors).toEqual([]);
+  });
+
+  test("PW-BK-13 · mobile /book Step 1 → Step 2 interactive room selection & add-ons flow has zero overflow", async ({
+    page,
+    watcher
+  }) => {
+    const stay = futureStay(35);
+    await page.goto(`/book?checkIn=${stay.checkIn}&checkOut=${stay.checkOut}&adults=2&children=0`, {
+      waitUntil: "domcontentloaded"
+    });
+
+    const selectRoom = page.getByTestId("select-room-standard-double");
+    await expect(selectRoom, "Standard Double card must render on Pixel 5").toBeVisible({ timeout: 20_000 });
+    await selectRoom.tap();
+
+    const continueLink = page.getByRole("link", { name: /continue to add-ons/i }).first();
+    await expect(continueLink).toBeVisible({ timeout: 15_000 });
+    const ctaBox = await continueLink.boundingBox();
+    expect(ctaBox?.height ?? 0, "Mobile Step 1 CTA must meet 44px touch height").toBeGreaterThanOrEqual(44);
+    await continueLink.tap();
+
+    const addonsContinue = page.getByTestId("booking-addons-continue-primary");
+    await expect(addonsContinue, "Step 2 add-ons primary CTA must render on mobile").toBeVisible({
+      timeout: 20_000
+    });
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth
+    );
+    expect(overflow, "Mobile /book Step 2 must have zero horizontal overflow").toBeLessThanOrEqual(2);
     expect(watcher.pageErrors).toEqual([]);
   });
 });

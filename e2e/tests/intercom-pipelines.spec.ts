@@ -13,8 +13,30 @@
 
 import { test, expect, staffLogin, openAdmin, requireIdentity } from "../support/qa";
 import { adminIdentity } from "../support/env";
+import { API_BASE, staffIdToken, staffHeaders } from "../support/api";
 
 test.describe("Wave 4 · Intercom, Kitchen, Pipelines & Legal (PW-COM / PW-RES)", () => {
+  test("PW-COM-06 · Add-On Prep API enforces staff auth and rejects invalid selection keys @p0", async ({
+    request
+  }, testInfo) => {
+    test.skip(testInfo.project.name !== "desktop", "API contract check runs once on desktop.");
+
+    // Unauthenticated call must be refused with 401.
+    const unauth = await request.post(`${API_BASE}/api/bookings/addons/prep-update`, {
+      headers: { "Content-Type": "application/json" },
+      data: { bookingId: "nonexistent", selectionKey: "2027-01-01::addon1", status: "arranged" }
+    });
+    expect(unauth.status(), "Unauthenticated prep-update must return 401").toBe(401);
+
+    // Authenticated call with malformed selectionKey must be refused with 400.
+    const admin = requireIdentity("admin", adminIdentity());
+    const adminToken = await staffIdToken(admin.email, admin.password);
+    const badKey = await request.post(`${API_BASE}/api/bookings/addons/prep-update`, {
+      headers: staffHeaders(adminToken),
+      data: { bookingId: "nonexistent", selectionKey: "not-a-valid-key", status: "arranged" }
+    });
+    expect(badKey.status(), "Malformed selectionKey must be refused with 400").toBe(400);
+  });
   test("PW-COM-01 / 05 / 06 / 07 & PW-RES-04 · Admin operational hubs load cleanly without page errors", async ({
     page,
     watcher

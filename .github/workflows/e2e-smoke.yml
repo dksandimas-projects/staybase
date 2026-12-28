@@ -1,0 +1,69 @@
+name: E2E Staging Smoke
+
+on:
+  workflow_dispatch:
+    inputs:
+      guest_base_url:
+        description: "Guest app base URL"
+        default: "https://stg.sparkinnbohol.com"
+      admin_base_url:
+        description: "Admin app base URL"
+        default: "https://admin-stg.sparkinnbohol.com"
+  schedule:
+    # Nightly at 02:00 Asia/Manila (18:00 UTC)
+    - cron: "0 18 * * *"
+
+concurrency:
+  group: e2e-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  readonly-smoke:
+    name: Staging Read-Only E2E Smoke (@readonly)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run @readonly smoke suite against staging
+        env:
+          QA_GUEST_BASE_URL: ${{ github.event.inputs.guest_base_url || 'https://stg.sparkinnbohol.com' }}
+          QA_ADMIN_BASE_URL: ${{ github.event.inputs.admin_base_url || 'https://admin-stg.sparkinnbohol.com' }}
+        run: npm run test:e2e:smoke
+
+      - name: Guard against silent zero-execution pass
+        if: always()
+        run: |
+          node -e '
+            const fs = require("fs");
+            const p = "e2e/.artifacts/results.json";
+            if (!fs.existsSync(p)) { console.error("Missing results.json"); process.exit(1); }
+            const r = JSON.parse(fs.readFileSync(p, "utf8"));
+            const expected = r?.stats?.expected ?? 0;
+            const unexpected = r?.stats?.unexpected ?? 0;
+            console.log(`E2E Smoke stats: expected=${expected}, unexpected=${unexpected}, skipped=${r?.stats?.skipped ?? 0}`);
+            if (expected < 5) { console.error("Too few smoke tests executed (< 5) — failing to prevent silent skip pass."); process.exit(1); }
+            if (unexpected > 0) process.exit(1);
+          '
+
+      - name: Upload Playwright report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-smoke-report
+          path: e2e/.artifacts/report
+          retention-days: 7

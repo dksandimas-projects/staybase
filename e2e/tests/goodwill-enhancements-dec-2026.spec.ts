@@ -10,7 +10,7 @@ import { test, expect } from "../support/qa";
  *   Bonus B   AI Search Readiness (/llms.txt serves 200 OK with Spark Inn Bohol details)
  */
 
-test.describe("Complimentary Enhancements & Marketing Bonuses (Dec 2026)", () => {
+test.describe("Complimentary Enhancements & Marketing Bonuses (Dec 2026) @readonly", () => {
   test("Item #8 · booking page room photos render in landscape layout on desktop", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto("/book", { waitUntil: "domcontentloaded" });
